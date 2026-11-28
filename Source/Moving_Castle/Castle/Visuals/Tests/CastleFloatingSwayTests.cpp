@@ -126,7 +126,7 @@ namespace
 			if (!Test.TestTrue(TEXT("生成正式巡逻实体与敌人"),
 				Units && NPCConfig && EnemyConfig && Units->SpawnUnits(NPCConfig, {FTransform(Stand)}, NPCs, Reason)
 				&& Units->FollowSharedPatrolRoute(NPCs, Reason)
-				&& Units->SpawnUnits(EnemyConfig, {FTransform(Center + FVector(6000, 0, 2500))}, Enemies, Reason)
+				&& Units->SpawnUnits(EnemyConfig, {FTransform(Center + FVector(400, -900, 700))}, Enemies, Reason)
 				&& NPCs.Num() == 1 && Enemies.Num() == 1))
 			{
 				Test.AddError(Reason.ToString());
@@ -134,6 +134,7 @@ namespace
 			}
 			NPC = NPCs[0];
 			Enemy = Enemies[0];
+			if (!Test.TestTrue(TEXT("保留测试敌人在相机取样范围"), Units->StopUnits(Enemies))) { return false; }
 
 			// 固定相机观察塔和相邻房间。使用正侧偏前的位置露出所有连接面与吊挂。
 			const FVector LookAt = Center + FVector(-190, 0, 1050);
@@ -230,7 +231,6 @@ namespace
 			const double Elapsed = Sway->GetSwayTime() - StartTime;
 			if (Elapsed >= 0.4 && FrameIndex == 0)
 			{
-				if (!CheckMass(World)) { return true; }
 				// 静息与退出姿态在同一帧读回，同时检查嵌套作用域不会提前恢复。
 				TArray<FTransform> Before;
 				for (const auto& Entry : Moving) { Before.Add(Entry.Key->GetComponentTransform()); }
@@ -267,6 +267,7 @@ namespace
 			}
 			if (FrameIndex == 3)
 			{
+				CheckMass(World);
 				// 使用引擎暂停入口，等待若干实际编辑器帧并验证相位与画面均保持原样。
 				PausedTime = Sway->GetSwayTime();
 				PausedTower = TowerMesh->GetComponentTransform();
@@ -301,8 +302,8 @@ namespace
 			auto* Representation = World.GetSubsystem<UMassRepresentationSubsystem>();
 			const auto* Visualization = Representation ? Representation->GetVisualizationComponent() : nullptr;
 			if (!Test.TestTrue(TEXT("Mass 正式骨骼表现 Actor 已存在"), Visualization && Visualization->GetOwner())) { return false; }
-			bool bSawNPC = false;
-			bool bSawEnemy = false;
+			TSet<const UInstancedSkinnedMeshComponent*> NPCBatches;
+			TSet<const UInstancedSkinnedMeshComponent*> EnemyBatches;
 			// 以实例 ID 认定归属，不以网格名猜测敌人与 NPC 的渲染批次。
 			for (auto* Component : TInlineComponentArray<UInstancedSkinnedMeshComponent*>(Visualization->GetOwner()))
 			{
@@ -324,11 +325,12 @@ namespace
 					const FTransform Expected = bNPC ? Rest * Sway->GetWorldSway() : Rest;
 					if (!Test.TestTrue(TEXT("Mass 仅巡逻实例采用刚体偏移，逻辑片段和敌人呈现保持原姿态"),
 						bValid && Posed.Equals(Expected, RigidTolerance) && Before.Transform.Equals(After.Transform, 0.0))) { return false; }
-					bSawNPC |= bNPC;
-					bSawEnemy |= !bNPC;
+					(bNPC ? NPCBatches : EnemyBatches).Add(Component);
 				}
 			}
-			return Test.TestTrue(TEXT("同帧找到了巡逻 NPC 与敌人的骨骼实例"), bSawNPC && bSawEnemy);
+			Test.AddInfo(FString::Printf(TEXT("同帧 Mass 骨骼批次：巡逻 %d，敌人 %d，共享 %d。"),
+				NPCBatches.Num(), EnemyBatches.Num(), NPCBatches.Intersect(EnemyBatches).Num()));
+			return Test.TestTrue(TEXT("同帧找到了巡逻 NPC 与敌人的骨骼实例"), !NPCBatches.IsEmpty() && !EnemyBatches.IsEmpty());
 		}
 
 		bool AimCursor(ACastleBoard& Board, bool bTower)
