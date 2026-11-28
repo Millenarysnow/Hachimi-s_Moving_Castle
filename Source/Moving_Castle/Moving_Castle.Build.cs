@@ -35,6 +35,8 @@ public class Moving_Castle : ModuleRules
 
 		// 主塔表现组件与导演浮空门户均引用 Niagara，由运行时模块公开导出该依赖。
 		PublicDependencyModuleNames.Add("Niagara");
+		// 独立运行在引擎切世界期间使用 MoviePlayer 的 Slate 加载线程。
+		PrivateDependencyModuleNames.Add("MoviePlayer");
 		// 几何身份在编辑器离线生成；正式游戏只读取目录，不依赖 MeshDescription 或 CPU 顶点。
 		if (Target.bBuildEditor)
 		{

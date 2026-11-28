@@ -5,9 +5,48 @@
 #include "Components/DirectionalLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInterface.h"
+
+bool ACastleMenuStage::ValidateControlModeTextures(FString& OutError) const
+{
+	constexpr const TCHAR* Names[] = {TEXT("T_ModeDialog_Frame"), TEXT("T_ModeCard_Normal"),
+		TEXT("T_ModeCard_Selected"), TEXT("T_ModePreview_Classic"), TEXT("T_ModePreview_Design")};
+	const FIntPoint Sizes[] = {{1090, 596}, {501, 388}, {501, 388}, {461, 123}, {461, 123}};
+	static_assert(UE_ARRAY_COUNT(Names) == static_cast<int32>(ECastleControlModeArt::Count));
+	static_assert(UE_ARRAY_COUNT(Names) == UE_ARRAY_COUNT(Sizes));
+	OutError.Reset();
+	if (ControlModeTextures.Num() != UE_ARRAY_COUNT(Names))
+	{
+		OutError = FString::Printf(TEXT("菜单舞台 %s 需要 5 张 ControlModeKit 贴图，实际绑定 %d 张。"),
+			*GetPathName(), ControlModeTextures.Num());
+		return false;
+	}
+
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Names); ++Index)
+	{
+		const UTexture2D* Texture = ControlModeTextures[Index];
+		const FString ExpectedPath = FString::Printf(TEXT("/Game/MovingCastle/UI/MainMenu/ControlModeKit/%s.%s"),
+			Names[Index], Names[Index]);
+		// 路径检查同时防止两张同尺寸的示意图被误换，或同一底图被重复绑定。
+		if (!IsValid(Texture) || Texture->GetPathName() != ExpectedPath
+			|| FIntPoint(Texture->GetSizeX(), Texture->GetSizeY()) != Sizes[Index]
+			|| Texture->GetNumMips() != 1 || !Texture->NeverStream || !Texture->SRGB
+			|| Texture->LODGroup != TEXTUREGROUP_UI || Texture->CompressionSettings != TC_EditorIcon
+#if WITH_EDITORONLY_DATA
+			|| Texture->MipGenSettings != TMGS_NoMipmaps
+#endif
+		)
+		{
+			OutError = FString::Printf(TEXT("菜单舞台 %s 的操作模式贴图 %s 无效。需要 %s（%dx%d、UI 压缩、sRGB、无 mip 且常驻）。"),
+				*GetPathName(), *GetPathNameSafe(Texture), *ExpectedPath, Sizes[Index].X, Sizes[Index].Y);
+			return false;
+		}
+	}
+	return true;
+}
 
 ACastleMenuStage::ACastleMenuStage()
 {

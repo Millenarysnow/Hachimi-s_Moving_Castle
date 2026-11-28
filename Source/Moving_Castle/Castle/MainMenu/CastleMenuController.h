@@ -28,7 +28,7 @@ public:
 	ACastleMenuGameMode();
 };
 
-/** 只管理本地视口与三个菜单动作；跨图时移除本世界持有的 Slate 层和旅行回调。 */
+/** 管理本地菜单与模式选择。跨图时由 GameInstance 接续加载遮罩。 */
 UCLASS()
 class ACastleMenuController : public APlayerController
 {
@@ -45,16 +45,17 @@ protected:
 private:
 	friend class FCastleStartMenuSessionTest;
 #if WITH_DEV_AUTOMATION_TESTS
-	/** 供 PIE 核对实际绘制的开始按钮尺寸和焦点。 */
+	/** 供 PIE 测试用实际布局坐标和焦点向 Slate 发送输入。 */
 	TSharedPtr<SWidget> GetPlayButtonForAutomation() const;
+	TSharedPtr<SWidget> GetModeButtonForAutomation(ECastleControlMode Mode) const;
+	TSharedPtr<SWidget> GetModeReturnForAutomation() const;
 #endif
-	/** 两个确认按钮与已确认玩家共用地图包校验和单次旅行门控。 */
+	/** 卡片选择与已确认玩家共用地图包校验和单次旅行门控。 */
 	FReply TravelTo(FName Map, TOptional<ECastleControlMode> NewMode = {});
 	void FocusMenuWidget(const TSharedPtr<SWidget>& Widget);
 	void Report(const FString& Error);
-	void TravelFailed(UWorld* World, ETravelFailure::Type Type, const FString& Detail);
+	void TravelFailed(const FString& Detail);
 	TSharedPtr<SCastleStartMenu> Menu;
-	FDelegateHandle FailureHandle;
 	bool bLeaving = false;
 	bool bModeSelectionOpen = false;
 };

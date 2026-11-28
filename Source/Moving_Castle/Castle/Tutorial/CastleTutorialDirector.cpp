@@ -8,6 +8,7 @@
 #include "Castle/Dialogue/CastleDialogueSubsystem.h"
 #include "Castle/Director/CastleDirectorSubsystem.h"
 #include "Castle/Guide/CastleGuideSubsystem.h"
+#include "Castle/Loading/CastleLoadingScreenSubsystem.h"
 #include "Castle/Tutorial/CastleTutorialConfigDataAsset.h"
 #include "Castle/Tutorial/CastleTutorialWidgets.h"
 #include "Castle/UI/Director/CastleDirectorWidgets.h"
@@ -610,19 +611,28 @@ void ACastleTutorialDirector::ClaimCopyReward()
 
 bool ACastleTutorialDirector::CompleteTutorial(FText& OutReason)
 {
-	if (!FPackageName::DoesPackageExist(TutorialReturnMap))
+	auto* Loading = UCastleLoadingScreenSubsystem::Get(GetWorld());
+	if (!Loading)
 	{
-		OutReason = FText::FromString(FString::Printf(TEXT("教程完成后无法返回主界面，缺少地图包 %s。"), TutorialReturnMap));
+		OutReason = FText::FromString(FString::Printf(TEXT("教程完成后无法返回 %s，缺少加载子系统。"), TutorialReturnMap));
 		return false;
 	}
 	if (Dispatch->IsSessionActive() && !Dispatch->EndBattleDispatchSession(OutReason)) { return false; }
-	SetShopAvailability(false);
-	RemoveTutorialPresentation();
-	bCompleted = true;
-	SetActorTickEnabled(false);
-	UE_LOG(LogMoving_Castle, Display, TEXT("教程 %s 已完成全部 14 步，返回 %s。"), *GetPathName(), TutorialReturnMap);
-	UGameplayStatics::OpenLevel(GetWorld(), FName(TutorialReturnMap));
-	return true;
+	// 校验通过才提交教程完成状态，异步失败沿用教程的显式错误展示。
+	FString Error;
+	const bool bAccepted = Loading->TravelToMap(FName(TutorialReturnMap), Error, FSimpleDelegate::CreateLambda([this]
+	{
+		SetShopAvailability(false);
+		RemoveTutorialPresentation();
+		bCompleted = true;
+		SetActorTickEnabled(false);
+		UE_LOG(LogMoving_Castle, Display, TEXT("教程 %s 已完成全部 14 步，返回 %s。"), *GetPathName(), TutorialReturnMap);
+	}), FCastleLoadingFailure::CreateWeakLambda(this, [this](const FString& Detail)
+	{
+		Fail(FText::FromString(Detail));
+	}));
+	OutReason = FText::FromString(Error);
+	return bAccepted;
 }
 
 void ACastleTutorialDirector::Fail(const FText& Reason)

@@ -4,16 +4,16 @@
 #include "CastleMenuModel.h"
 #include "CastleMenuStage.h"
 #include "Castle/Input/CastleControlMode.h"
+#include "Castle/Loading/CastleLoadingScreenSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/Texture2D.h"
 #include "EngineUtils.h"
-#include "Kismet/GameplayStatics.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Materials/MaterialInterface.h"
-#include "Misc/PackageName.h"
 #include "Moving_Castle.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Images/SImage.h"
@@ -43,6 +43,13 @@ namespace
 		TEXT("StartMarker"), TEXT("ExitLabel"), TEXT("ExitMarker"), TEXT("FocusFill"), TEXT("FocusArrow")};
 	const FName MainMap(TEXT("/Game/MovingCastle/Maps/MainMap"));
 	const FName TutorialMap(TEXT("/Game/MovingCastle/Maps/TutorialMap"));
+	const FVector2D ModeDialogSize(1090, 596);
+	const FLinearColor ModeInk = FLinearColor::FromSRGBColor(FColor(55, 42, 34));
+	const FLinearColor ModeMutedInk = FLinearColor::FromSRGBColor(FColor(103, 81, 64));
+	const FLinearColor ModeFrameInk = FLinearColor::FromSRGBColor(FColor(0x90, 0x7b, 0x60));
+	const FLinearColor ClassicAccent = FLinearColor::FromSRGBColor(FColor(0xbc, 0x66, 0x57));
+	const FLinearColor DesignAccent = FLinearColor::FromSRGBColor(FColor(0x6c, 0x8b, 0xa4));
+	const FSlateBrush* WhiteBrush() { return FCoreStyle::Get().GetBrush("WhiteBrush"); }
 
 	FMargin DesignRect(FVector2D Position, FVector2D Size)
 	{
@@ -70,7 +77,9 @@ namespace
 					*Stage.GetPathName(), SpriteNames[Index], *GetPathNameSafe(Texture));
 			}
 		}
-		return {};
+		FString ModeError;
+		Stage.ValidateControlModeTextures(ModeError);
+		return ModeError;
 	}
 
 	/** 绘制层不参与命中，Slate 按钮整行接收鼠标、键盘和手柄输入。 */
@@ -111,7 +120,7 @@ public:
 		const FSlateFontInfo ErrorFont = FCoreStyle::GetDefaultFontStyle("Regular", 16);
 		const auto Root = SNew(SOverlay);
 		ChildSlot[Root];
-		Root->AddSlot(1).VAlign(VAlign_Bottom).Padding(24)
+		Root->AddSlot(3).VAlign(VAlign_Bottom).Padding(24)
 		[
 			SAssignNew(ErrorText, STextBlock).Font(ErrorFont).Justification(ETextJustify::Center)
 			.AutoWrapText(true).ColorAndOpacity(FLinearColor(0.35f, 0.035f, 0.02f))
@@ -138,36 +147,20 @@ public:
 			[ SNew(SBox).WidthOverride(MenuCanvasSize.X).HeightOverride(MenuCanvasSize.Y).Visibility(EVisibility::SelfHitTestInvisible)[Canvas] ]
 		];
 
-		// 模态覆盖整张视口。经典/设计各自展示实际的按键映射，确认或取消后由控制器恢复焦点。
-		const FSlateFontInfo Heading(Stage.MenuFont.Get(), 28);
-		const FSlateFontInfo Body(Stage.MenuFont.Get(), 18);
-		const FLinearColor Ink(0.12f, 0.08f, 0.07f);
-		const auto Classic = MakeModeChoice(*Args._Controller, ECastleControlMode::Classic, INVTEXT("经典模式"), Heading, Body);
-		const auto Design = MakeModeChoice(*Args._Controller, ECastleControlMode::Design, INVTEXT("设计模式"), Heading, Body);
-		ModeChoice = Classic;
+		const auto Dialog = MakeModeDialog(Stage, *Args._Controller);
 		Root->AddSlot(2)
 		[
 			SAssignNew(ModeLayer, SBorder).Visibility(EVisibility::Collapsed)
-			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.02f, 0.01f, 0.01f, 0.58f))
-			.HAlign(HAlign_Center).VAlign(VAlign_Center)
+			.BorderImage(WhiteBrush()).BorderBackgroundColor(FLinearColor(0.04f, 0.026f, 0.02f, 0.44f))
+			.Padding(0)
 			[
-				SNew(SBorder).Padding(26).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-				.BorderBackgroundColor(FLinearColor(0.95f, 0.90f, 0.82f))
+				// 以原稿画布约束弹窗的最大面积。宽屏和窄窗口都保留窗框外的菜单画面。
+				SNew(SScaleBox).Stretch(EStretch::ScaleToFit).Visibility(EVisibility::SelfHitTestInvisible)
 				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, 18)
-					[ SNew(STextBlock).Text(INVTEXT("选择操作模式")).Font(Heading).ColorAndOpacity(Ink) ]
-					+ SVerticalBox::Slot().AutoHeight()
-					[
-						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 10, 0)[Classic]
-						+ SHorizontalBox::Slot().AutoWidth()[Design]
-					]
-					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 18, 0, 0)
-					[
-						SNew(SButton).OnClicked(FOnClicked::CreateUObject(Args._Controller, &ACastleMenuController::CancelControlMode))
-						[ SNew(STextBlock).Text(INVTEXT("取消")).Font(Body) ]
-					]
+					SNew(SBox).WidthOverride(MenuCanvasSize.X).HeightOverride(MenuCanvasSize.Y)
+					.HAlign(HAlign_Center).VAlign(VAlign_Center).Visibility(EVisibility::SelfHitTestInvisible)
+					[ SNew(SBox).WidthOverride(ModeDialogSize.X).HeightOverride(ModeDialogSize.Y)
+						.Visibility(EVisibility::SelfHitTestInvisible)[ Dialog ] ]
 				]
 			]
 		];
@@ -177,15 +170,48 @@ public:
 	{
 		ModeLayer->SetVisibility(bVisible ? EVisibility::Visible : EVisibility::Collapsed);
 		MenuLayer->SetEnabled(!bVisible);
+		if (bVisible)
+		{
+			// 下一次 Slate 更新再聚焦已挂载的卡片。打开弹窗的鼠标抬起事件仍在旧按钮路径上收尾。
+			RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateSP(this, &SCastleStartMenu::FocusOpenedDialog));
+		}
+	}
+
+	virtual FReply OnPreviewKeyDown(const FGeometry&, const FKeyEvent& Event) override
+	{
+		if (!ModeLayer || ModeLayer->GetVisibility() != EVisibility::Visible) { return FReply::Unhandled(); }
+		const FKey Key = Event.GetKey();
+		if (Key == EKeys::Escape)
+		{
+			return CancelMode.Execute();
+		}
+		// 左右箭头始终在两张卡片之间切换，避开 Slate 的空间导航和底部返回键。
+		if (Key == EKeys::Left || Key == EKeys::Right)
+		{
+			FSlateApplication::Get().SetKeyboardFocus(Key == EKeys::Left ? ClassicChoice : DesignChoice, EFocusCause::Navigation);
+			return FReply::Handled();
+		}
+		return FReply::Unhandled();
 	}
 
 	FString Error;
 	TSharedPtr<SWidget> TutorialChoice;
 	TSharedPtr<SWidget> FirstChoice;
-	TSharedPtr<SWidget> ModeChoice;
+	TSharedPtr<SButton> ClassicChoice;
+	TSharedPtr<SButton> DesignChoice;
+	TSharedPtr<SButton> ModeReturn;
 	TSharedPtr<STextBlock> ErrorText;
 
 private:
+	EActiveTimerReturnType FocusOpenedDialog(double CurrentTime, float DeltaTime)
+	{
+		if (ModeLayer->GetVisibility() == EVisibility::Visible)
+		{
+			FSlateApplication::Get().SetKeyboardFocus(ClassicChoice, EFocusCause::SetDirectly);
+		}
+		return EActiveTimerReturnType::Stop;
+	}
+
 	TSharedRef<SWidget> AddChoice(SConstraintCanvas& Canvas, ACastleMenuController& Controller, const FText& Label,
 		ECastleMenuAction Action, float Y, float LabelX, EMenuSprite TextSprite, EMenuSprite MarkerSprite)
 	{
@@ -216,25 +242,181 @@ private:
 		return Button;
 	}
 
-	TSharedRef<SButton> MakeModeChoice(ACastleMenuController& Controller, ECastleControlMode Mode, const FText& Label,
-		const FSlateFontInfo& Heading, const FSlateFontInfo& Body)
+	const FSlateBrush* ModeBrush(ECastleControlModeArt Art) const
 	{
-		const auto& Bindings = CastleControlInput::GetBindings(Mode);
-		const auto Key = [&](ECastleWorldInputAction Action) { return CastleControlInput::GetKeyDisplayText(Bindings.Get(Action)); };
-		const FText Look = Mode == ECastleControlMode::Classic ? INVTEXT("移动鼠标转动视角")
-			: FText::Format(INVTEXT("按住{0}转动视角"), Key(ECastleWorldInputAction::HoldCameraLook));
-		const FText Description = FText::Format(INVTEXT("{0}交互\n{1}拆除\n{2}"),
-			Key(ECastleWorldInputAction::PrimaryInteract), Key(ECastleWorldInputAction::Demolish), Look);
-		return SNew(SButton).ContentPadding(FMargin(22, 15)).Cursor(EMouseCursor::Hand)
+		return &ModeBrushes[static_cast<int32>(Art)];
+	}
+
+	TSharedRef<SWidget> MakeModeDialog(const ACastleMenuStage& Stage, ACastleMenuController& Controller)
+	{
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(ModeBrushes); ++Index)
+		{
+			UTexture2D* Texture = Stage.ControlModeTextures[Index];
+			ModeBrushes[Index].SetResourceObject(Texture);
+			ModeBrushes[Index].ImageSize = FVector2D(Texture->GetSizeX(), Texture->GetSizeY());
+		}
+		// 选中贴图内含经典模式红边。取里面的完整纸面，由 Slate 统一绘制各自的描边与色条。
+		ModeBrushes[static_cast<int32>(ECastleControlModeArt::CardSelected)].SetUVRegion(
+			FBox2f(FVector2f(8.0f / 501, 3.0f / 388), FVector2f(498.0f / 501, 385.0f / 388)));
+
+		UFont& Font = *Stage.MenuFont;
+		ClassicChoice = MakeModeChoice(Controller, Font, ECastleControlMode::Classic);
+		DesignChoice = MakeModeChoice(Controller, Font, ECastleControlMode::Design);
+		CancelMode = FOnClicked::CreateUObject(&Controller, &ACastleMenuController::CancelControlMode);
+		ModeReturn = SNew(SCastleMenuSpriteButton)
+			.ButtonStyle(&FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("NoBorder"))
+			.HAlign(HAlign_Fill).VAlign(VAlign_Fill).ContentPadding(0).Cursor(EMouseCursor::Hand)
+			.OnClicked(CancelMode);
+		ModeReturn->SetContent(
+			SNew(SBorder).BorderImage(WhiteBrush()).BorderBackgroundColor(ModeFrameInk).Padding(1)
+			[
+				SNew(SBorder).BorderImage(WhiteBrush()).Padding(0).HAlign(HAlign_Center).VAlign(VAlign_Center)
+				.BorderBackgroundColor_Lambda([this]
+				{
+					return ModeReturn->IsHovered() || ModeReturn->HasKeyboardFocus()
+						? FLinearColor(0.86f, 0.76f, 0.62f) : FLinearColor(0.96f, 0.92f, 0.83f);
+				})
+				[ SNew(STextBlock).Text(INVTEXT("返回")).Font(FSlateFontInfo(&Font, 20)).ColorAndOpacity(ModeInk) ]
+			]);
+
+		const auto Canvas = SNew(SConstraintCanvas).Visibility(EVisibility::SelfHitTestInvisible);
+		// 以设计像素放置纸框、标题和卡片，保证选中态切换时位置与点击热区恒定。
+		Canvas->AddSlot().Alignment(FVector2D::ZeroVector).Offset(DesignRect({0, 0}, ModeDialogSize))
+		[ SNew(SImage).Image(ModeBrush(ECastleControlModeArt::Frame)).Visibility(EVisibility::HitTestInvisible) ];
+		Canvas->AddSlot().Alignment(FVector2D::ZeroVector).Offset(DesignRect({36, 24}, {1018, 42}))
+		[ SNew(STextBlock).Text(INVTEXT("选择操作模式")).Font(FSlateFontInfo(&Font, 34)).ColorAndOpacity(ModeInk) ];
+		Canvas->AddSlot().Alignment(FVector2D::ZeroVector).Offset(DesignRect({36, 69}, {1018, 25}))
+		[
+			SNew(STextBlock).Text(INVTEXT("选择卡片即可开始 · 游戏内可随时切换"))
+			.Font(FSlateFontInfo(&Font, 19)).ColorAndOpacity(ModeMutedInk)
+		];
+		Canvas->AddSlot().Alignment(FVector2D::ZeroVector).Offset(DesignRect({35, 118}, {501, 388}))[ ClassicChoice.ToSharedRef() ];
+		Canvas->AddSlot().Alignment(FVector2D::ZeroVector).Offset(DesignRect({554, 118}, {501, 388}))[ DesignChoice.ToSharedRef() ];
+		Canvas->AddSlot().Alignment(FVector2D::ZeroVector).Offset(DesignRect({955, 529}, {100, 44}))[ ModeReturn.ToSharedRef() ];
+		return Canvas;
+	}
+
+	TSharedRef<SButton> MakeModeChoice(ACastleMenuController& Controller, UFont& Font, ECastleControlMode Mode)
+	{
+		const bool bClassic = Mode == ECastleControlMode::Classic;
+		const FText Label = bClassic ? INVTEXT("经典模式") : INVTEXT("设计模式");
+		const FLinearColor Accent = bClassic ? ClassicAccent : DesignAccent;
+		const auto Choice = SNew(SCastleMenuSpriteButton)
+			.ButtonStyle(&FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("NoBorder"))
+			.HAlign(HAlign_Fill).VAlign(VAlign_Fill).ContentPadding(0).Cursor(EMouseCursor::Hand)
 			.OnClicked(FOnClicked::CreateUObject(&Controller, &ACastleMenuController::ConfirmControlMode, Mode))
+			.OnHovered(FSimpleDelegate::CreateLambda([this, bClassic]
+			{
+				// 指针移入使卡片获得与键盘相同的焦点，界面始终只有一个高亮。
+				FSlateApplication::Get().SetKeyboardFocus(bClassic ? ClassicChoice : DesignChoice, EFocusCause::Mouse);
+			}));
+#if WITH_ACCESSIBILITY
+		Choice->SetAccessibleBehavior(EAccessibleBehavior::Custom, Label);
+#endif
+		const auto IsFocused = [this, bClassic]
+		{
+			return (bClassic ? ClassicChoice : DesignChoice)->HasKeyboardFocus();
+		};
+		Choice->SetContent(
+			SNew(SOverlay).Visibility(EVisibility::HitTestInvisible)
+			+ SOverlay::Slot()
+			[
+				SNew(SBorder).BorderImage(WhiteBrush()).Padding(2)
+				.BorderBackgroundColor_Lambda([IsFocused, Accent] { return IsFocused() ? Accent : FLinearColor::Transparent; })
+				[ SNew(SImage).Image(ModeBrush(ECastleControlModeArt::CardSelected)) ]
+			]
+			+ SOverlay::Slot()
+			[
+				SNew(SImage).Image(ModeBrush(ECastleControlModeArt::CardNormal))
+				.Visibility_Lambda([IsFocused] { return IsFocused() ? EVisibility::Hidden : EVisibility::HitTestInvisible; })
+			]
+			+ SOverlay::Slot().HAlign(HAlign_Left).Padding(2, 2, 0, 2)
+			[
+				SNew(SBox).WidthOverride(5)
+				[ SNew(SImage).Image(WhiteBrush()).ColorAndOpacity(Accent) ]
+			]
+			+ SOverlay::Slot().Padding(20, 16, 20, 12)
 			[
 				SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)[ SNew(STextBlock).Text(Label).Font(Heading) ]
-				+ SVerticalBox::Slot().AutoHeight()[ SNew(STextBlock).Text(Description).Font(Body) ]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 2)
+				[ SNew(STextBlock).Text(Label).Font(FSlateFontInfo(&Font, 28)).ColorAndOpacity(ModeInk) ]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)
+				[
+					SNew(STextBlock).Text(bClassic ? INVTEXT("中心准星") : INVTEXT("自由光标与目标格"))
+					.Font(FSlateFontInfo(&Font, 16)).ColorAndOpacity(ModeMutedInk)
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 9)
+				[
+					SNew(SBox).HeightOverride(123)
+					[ SNew(SImage).Image(ModeBrush(bClassic ? ECastleControlModeArt::ClassicPreview : ECastleControlModeArt::DesignPreview)) ]
+				]
+				+ SVerticalBox::Slot().AutoHeight()[ MakeModeBindings(Mode, Font) ]
+			]
+			+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(0, 22, 20, 0)
+			[
+				SNew(SBorder).BorderImage(WhiteBrush()).BorderBackgroundColor(Accent).Padding(8, 3)
+				.Visibility_Lambda([IsFocused] { return IsFocused() ? EVisibility::HitTestInvisible : EVisibility::Hidden; })
+				[ SNew(STextBlock).Text(INVTEXT("已高亮")).Font(FSlateFontInfo(&Font, 15)).ColorAndOpacity(FLinearColor::White) ]
+			]);
+		return Choice;
+	}
+
+	TSharedRef<SWidget> MakeModeBindings(ECastleControlMode Mode, UFont& Font)
+	{
+		const bool bClassic = Mode == ECastleControlMode::Classic;
+		const auto& Bindings = CastleControlInput::GetBindings(Mode);
+		const auto Key = [&](ECastleWorldInputAction Action) { return CastleControlInput::GetKeyDisplayText(Bindings.Get(Action)); };
+		const FText Look = bClassic ? INVTEXT("移动鼠标")
+			: FText::Format(INVTEXT("按住{0}"), Key(ECastleWorldInputAction::HoldCameraLook));
+		const FSlateFontInfo RowFont(&Font, 18);
+		const auto Table = SNew(SVerticalBox);
+		const auto AddRow = [&](const FText& Label, std::initializer_list<FText> Keys)
+		{
+			// 每行使用同一标签列和固定行高。键帽随文本宽度排版，映射标签变化不会挤动其他行。
+			const auto Row = SNew(SHorizontalBox);
+			Row->AddSlot().AutoWidth().VAlign(VAlign_Center)
+			[
+				SNew(SBox).WidthOverride(158)
+				[ SNew(STextBlock).Text(Label).Font(RowFont).ColorAndOpacity(ModeMutedInk) ]
 			];
+			for (const FText& Text : Keys)
+			{
+				Row->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 5, 0)
+				[
+					SNew(SBorder).BorderImage(WhiteBrush()).BorderBackgroundColor(FLinearColor(0.77f, 0.69f, 0.58f)).Padding(1)
+					[
+						SNew(SBorder).BorderImage(WhiteBrush()).BorderBackgroundColor(FLinearColor(0.96f, 0.91f, 0.82f)).Padding(5, 0)
+						[ SNew(STextBlock).Text(Text).Font(FSlateFontInfo(&Font, 16)).ColorAndOpacity(ModeInk) ]
+					]
+				];
+			}
+			Table->AddSlot().AutoHeight()
+			[
+				SNew(SBox).HeightOverride(30)
+				[
+					SNew(SOverlay)
+					+ SOverlay::Slot()[ Row ]
+					+ SOverlay::Slot().VAlign(VAlign_Bottom)
+					[
+						SNew(SBox).HeightOverride(1)
+						[ SNew(SImage).Image(WhiteBrush()).ColorAndOpacity(FLinearColor(0.29f, 0.20f, 0.14f, 0.17f)) ]
+					]
+				]
+			];
+		};
+		// 飞行键是项目固定说明，交互、拆除和设计模式相机由玩法映射实际提供。
+		AddRow(INVTEXT("飞行"), {INVTEXT("W"), INVTEXT("A"), INVTEXT("S"), INVTEXT("D")});
+		AddRow(INVTEXT("升降"), {bClassic ? INVTEXT("Space 上升") : INVTEXT("E 上升"),
+			bClassic ? INVTEXT("Ctrl 下降") : INVTEXT("Q 下降")});
+		AddRow(INVTEXT("相机"), {Look});
+		AddRow(INVTEXT("放置 / 交互"), {Key(ECastleWorldInputAction::PrimaryInteract)});
+		AddRow(INVTEXT("拆除"), {Key(ECastleWorldInputAction::Demolish)});
+		return Table;
 	}
 
 	FSlateBrush Brushes[UE_ARRAY_COUNT(SpriteSizes)];
+	FSlateBrush ModeBrushes[static_cast<int32>(ECastleControlModeArt::Count)];
+	FOnClicked CancelMode;
 	TSharedPtr<SScaleBox> MenuLayer;
 	TSharedPtr<SBorder> ModeLayer;
 };
@@ -265,6 +447,16 @@ TSharedPtr<SWidget> ACastleMenuController::GetPlayButtonForAutomation() const
 {
 	return Menu->FirstChoice;
 }
+
+TSharedPtr<SWidget> ACastleMenuController::GetModeButtonForAutomation(ECastleControlMode Mode) const
+{
+	return Mode == ECastleControlMode::Classic ? Menu->ClassicChoice : Menu->DesignChoice;
+}
+
+TSharedPtr<SWidget> ACastleMenuController::GetModeReturnForAutomation() const
+{
+	return Menu->ModeReturn;
+}
 #endif
 
 void ACastleMenuController::BeginPlay()
@@ -283,8 +475,11 @@ void ACastleMenuController::BeginPlay()
 	Menu = SNew(SCastleStartMenu).Stage(Stage).Controller(this);
 	GetWorld()->GetGameViewport()->AddViewportWidgetContent(Menu.ToSharedRef(), 10);
 	if (!Menu->Error.IsEmpty()) { Report(Menu->Error); return; }
+	// 进入菜单时设置一次视口的输入模式。弹窗内切换焦点时只操作 Slate 焦点路径。
+	FInputModeUIOnly Input;
+	Input.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	SetInputMode(Input);
 	FocusMenuWidget(Menu->FirstChoice);
-	FailureHandle = GEngine->OnTravelFailure().AddUObject(this, &ACastleMenuController::TravelFailed);
 	FString Error;
 	const UCastleMenuModel* Model = UCastleMenuModel::LoadForMenu(this, Error);
 	if (!Model || !Stage->ShowModel(*Model, Error)) { Report(Error); return; }
@@ -296,6 +491,8 @@ FReply ACastleMenuController::Choose(const ECastleMenuAction Action)
 {
 	// 同一帧的触摸和确认事件只派发一次旅行；旅行失败后恢复显式选择。
 	if (!Menu || !Menu->Error.IsEmpty() || bLeaving || bModeSelectionOpen) { return FReply::Handled(); }
+	// 新的菜单操作开始后，移除上一条已展示的旅行错误。
+	Menu->ErrorText->SetText(FText::GetEmpty());
 	UCastleAudioSubsystem::PlaySFX(GetWorld(), ECastleSFXEvent::Button);
 	if (Action == ECastleMenuAction::Quit)
 	{
@@ -321,7 +518,6 @@ FReply ACastleMenuController::Choose(const ECastleMenuAction Action)
 	if (Session->bHasChosenControlModeThisSession) { return TravelTo(MainMap); }
 	bModeSelectionOpen = true;
 	Menu->SetModeSelectionVisible(true);
-	FocusMenuWidget(Menu->ModeChoice);
 	return FReply::Handled();
 }
 
@@ -344,49 +540,54 @@ FReply ACastleMenuController::CancelControlMode()
 
 void ACastleMenuController::FocusMenuWidget(const TSharedPtr<SWidget>& Widget)
 {
-	FInputModeUIOnly Input;
-	Input.SetWidgetToFocus(Widget);
-	Input.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-	SetInputMode(Input);
+	// 卡片与返回按钮已经在 Slate 路径中处理输入。直接更新键盘焦点，
+	// 避免把焦点请求写进此事件不会处理的 LocalPlayer 视口回复。
+	FSlateApplication::Get().SetKeyboardFocus(Widget, EFocusCause::SetDirectly);
 }
 
 FReply ACastleMenuController::TravelTo(FName Map, TOptional<ECastleControlMode> NewMode)
 {
-	if (!FPackageName::DoesPackageExist(Map.ToString()))
+	auto* Loading = UCastleLoadingScreenSubsystem::Get(GetWorld());
+	if (!Loading)
 	{
-		Report(FString::Printf(TEXT("无法进入地图 %s，地图包缺失。"), *Map.ToString()));
+		Report(FString::Printf(TEXT("无法进入地图 %s，缺少加载子系统。"), *Map.ToString()));
 		return FReply::Handled();
 	}
-	if (NewMode.IsSet())
+	auto* Session = GetGameInstance()->GetSubsystem<UCastleMenuSessionSubsystem>();
+	if (NewMode.IsSet() && !Session)
 	{
-		auto* Session = GetGameInstance()->GetSubsystem<UCastleMenuSessionSubsystem>();
-		if (!Session)
-		{
-			Report(TEXT("无法确认操作模式，当前 GameInstance 缺少菜单会话。"));
-			return FReply::Handled();
-		}
-		// 仅操作预设使用既有的配置保存入口。首次确认标记随 GameInstance 跨图存在。
-		CastleControlInput::SaveMode(NewMode.GetValue());
-		Session->bHasChosenControlModeThisSession = true;
-		UE_LOG(LogMoving_Castle, Display, TEXT("开始菜单已确认操作模式：%s。"),
-			NewMode.GetValue() == ECastleControlMode::Classic ? TEXT("经典") : TEXT("设计"));
-		CancelControlMode();
+		Report(TEXT("无法确认操作模式，当前 GameInstance 缺少菜单会话。"));
+		return FReply::Handled();
 	}
-	bLeaving = true;
-	// 只有地图检查通过后才播放进入游戏的跨图短音。
-	UCastleAudioSubsystem::PlaySFX(GetWorld(), ECastleSFXEvent::EnterGame);
-	UE_LOG(LogMoving_Castle, Display, TEXT("开始菜单请求进入地图 %s。"), *Map.ToString());
-	UGameplayStatics::OpenLevel(this, Map);
+	FString Error;
+	Loading->TravelToMap(Map, Error, FSimpleDelegate::CreateLambda([this, Map, NewMode, Session]
+	{
+		// 旅行通过校验后才保存模式、收起卡片并播放进入音效。
+		if (NewMode.IsSet())
+		{
+			CastleControlInput::SaveMode(NewMode.GetValue());
+			Session->bHasChosenControlModeThisSession = true;
+			UE_LOG(LogMoving_Castle, Display, TEXT("开始菜单已确认操作模式：%s。"),
+				NewMode.GetValue() == ECastleControlMode::Classic ? TEXT("经典") : TEXT("设计"));
+			CancelControlMode();
+		}
+		bLeaving = true;
+		Menu->ErrorText->SetText(FText::GetEmpty());
+		UCastleAudioSubsystem::PlaySFX(GetWorld(), ECastleSFXEvent::EnterGame);
+		UE_LOG(LogMoving_Castle, Display, TEXT("开始菜单请求进入地图 %s。"), *Map.ToString());
+	}), FCastleLoadingFailure::CreateUObject(this, &ThisClass::TravelFailed));
+	if (!Error.IsEmpty())
+	{
+		TravelFailed(Error);
+	}
 	return FReply::Handled();
 }
 
-void ACastleMenuController::TravelFailed(UWorld* World, ETravelFailure::Type Type, const FString& Detail)
+void ACastleMenuController::TravelFailed(const FString& Detail)
 {
-	if (World == GetWorld() && bLeaving)
-	{
-		bLeaving = false;
-		Report(FString::Printf(TEXT("离开菜单失败（%s）：%s"), ETravelFailure::ToString(Type), *Detail));
-	}
+	// 加载层记录原始原因，菜单恢复输入并保留错误提示。
+	bLeaving = false;
+	Menu->ErrorText->SetText(FText::FromString(Detail));
 }
 
 void ACastleMenuController::Report(const FString& Error)
@@ -397,7 +598,6 @@ void ACastleMenuController::Report(const FString& Error)
 
 void ACastleMenuController::EndPlay(const EEndPlayReason::Type Reason)
 {
-	if (GEngine) { GEngine->OnTravelFailure().Remove(FailureHandle); }
 	if (Menu && GetWorld()->GetGameViewport()) { GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(Menu.ToSharedRef()); }
 	Menu.Reset();
 	Super::EndPlay(Reason);

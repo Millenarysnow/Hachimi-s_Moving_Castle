@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "CastleDirectorSubsystem.h"
+#include "Castle/Loading/CastleLoadingScreenSubsystem.h"
 #include "Castle/SkyIslands/CastleSkyIslandWeightsDataAsset.h"
 #include "Audio/CastleAudioSubsystem.h"
 #include "Castle/MainMenu/CastleMenuModel.h"
@@ -1412,8 +1413,26 @@ void UCastleDirectorSubsystem::RestartCurrentMap()
 		ShowMessage(RecallReason, true);
 		return;
 	}
-	ResetBattleControls(true);
-	UGameplayStatics::OpenLevel(GetWorld(), FName(*UGameplayStatics::GetCurrentLevelName(GetWorld(), true)));
+	// PIE 世界带实例前缀，重开时使用可从磁盘加载的正式地图包名。
+	const FName Map(*UWorld::RemovePIEPrefix(GetWorld()->GetOutermost()->GetName()));
+	auto* Loading = UCastleLoadingScreenSubsystem::Get(GetWorld());
+	if (!Loading)
+	{
+		const FString Error = FString::Printf(TEXT("无法重开地图 %s，缺少加载子系统。"), *Map.ToString());
+		UE_LOG(LogMoving_Castle, Error, TEXT("%s"), *Error);
+		ShowMessage(FText::FromString(Error), true);
+		return;
+	}
+	FString Error;
+	Loading->TravelToMap(Map, Error, FSimpleDelegate::CreateUObject(this, &ThisClass::ResetBattleControls, true),
+		FCastleLoadingFailure::CreateWeakLambda(this, [this](const FString& Detail)
+		{
+			ShowMessage(FText::FromString(Detail), true);
+		}));
+	if (!Error.IsEmpty())
+	{
+		ShowMessage(FText::FromString(Error), true);
+	}
 }
 
 bool UCastleDirectorSubsystem::ToggleBattlePause()
