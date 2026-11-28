@@ -33,6 +33,8 @@ public:
 	bool InitializeIsland(const FCastleSkyIslandContext& Context, FText& OutFailureReason);
 	virtual void EndPlay(EEndPlayReason::Type EndPlayReason) override;
 	FTransform GetPlayerArrivalTransform() const;
+	/** 读取初始化时由导演传入的空岛类型，供调用方查询玩法身份。 */
+	ECastleSkyIslandType GetIslandType() const { return IslandContext.Type; }
 	FSimpleMulticastDelegate OnDepartureRequested;
 	bool RequestOpenTemporaryRoomShop(FText& OutFailureReason);
 	bool GrantPendingRoomRewardUI(UCastlePendingRoomReward* Reward, FText& OutFailureReason);

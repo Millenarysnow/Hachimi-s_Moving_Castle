@@ -21,6 +21,7 @@
 #include "Castle/Components/CastleEconomyComponent.h"
 #include "Castle/Automation/CastleBuildingTestUtilities.h"
 #include "Castle/Automation/CastleTowerOverviewTestUtilities.h"
+#include "Castle/Visuals/CastleFloatingSwaySubsystem.h"
 #include "Units/Navigation/Interaction/CastlePatrolRoute.h"
 #include "Units/Navigation/Interaction/CastlePatrolWaypointMarker.h"
 #include "Units/Navigation/CastleNavigationSubsystem.h"
@@ -513,13 +514,22 @@ private:
 		const FVector End = Start + (Aim - Start).GetSafeNormal() * 100000.0;
 		const FCollisionQueryParams Query(SCENE_QUERY_STAT(PatrolObliqueFloor), true);
 		const FString Label = FloorOwner.GetClass()->GetName();
+		// 精确比较作者坐标前，先确认本关确实启用了实时摇摆。
+		const auto* Sway = World.GetSubsystem<UCastleFloatingSwaySubsystem>();
+		if (!Test->TestTrue(Label + TEXT(" 楼板所在世界的浮空摇摆相位已推进"), Sway && Sway->GetSwayTime() > 0.0)) { return false; }
 		FHitResult VisibleHit, PawnHit;
-		if (!Test->TestTrue(Label + TEXT(" 斜射线实际看见同一座塔的作者楼板"),
-			World.LineTraceSingleByChannel(VisibleHit, Start, End, ECC_Visibility, Query)
-			&& VisibleHit.GetActor() == &FloorOwner && VisibleHit.ImpactPoint.Equals(Aim, 0.1))
-			|| !Test->TestTrue(Label + TEXT(" 隐藏墙盒仍阻挡 Pawn，且位置在可见楼板之前"),
-				World.LineTraceSingleByChannel(PawnHit, Start, End, ECC_Pawn, Query) && PawnHit.GetActor() == &FloorOwner
-				&& Cast<UBoxComponent>(PawnHit.GetComponent()) && PawnHit.Distance < VisibleHit.Distance)) { return false; }
+		{
+			// 仅在原始几何射线的比较期间恢复静息姿态，离开作用域即重新应用摇摆。
+			const FScopedCastleSwayRest Rest(&World);
+			if (!Test->TestTrue(Label + TEXT(" 斜射线实际看见同一座塔的作者楼板"),
+				World.LineTraceSingleByChannel(VisibleHit, Start, End, ECC_Visibility, Query)
+				&& VisibleHit.GetActor() == &FloorOwner && VisibleHit.ImpactPoint.Equals(Aim, 0.1))
+				|| !Test->TestTrue(Label + TEXT(" 隐藏墙盒仍阻挡 Pawn，且位置在可见楼板之前"),
+					World.LineTraceSingleByChannel(PawnHit, Start, End, ECC_Pawn, Query) && PawnHit.GetActor() == &FloorOwner
+					&& Cast<UBoxComponent>(PawnHit.GetComponent()) && PawnHit.Distance < VisibleHit.Distance)) { return false; }
+		}
+		if (!Test->TestFalse(Label + TEXT(" 放点前可见楼板已恢复实时摇摆"),
+			Sway->GetHitSway(VisibleHit.GetComponent()).Equals(FTransform::Identity, UE_KINDA_SMALL_NUMBER))) { return false; }
 
 		FText Reason;
 		if (!Test->TestTrue(Label + TEXT(" 斜瞄可见楼板可放置路径点"),
@@ -532,10 +542,13 @@ private:
 
 		const FVector ShallowStart = Aim + BoardTransform.TransformVector(Side * 600.0 + FVector(0, 0, 300));
 		const FVector ShallowEnd = ShallowStart + (Aim - ShallowStart).GetSafeNormal() * 100000.0;
-		if (!Test->TestTrue(Label + TEXT(" 较浅的射线命中的是护栏顶面"),
-			World.LineTraceSingleByChannel(VisibleHit, ShallowStart, ShallowEnd, ECC_Visibility, Query)
-			&& VisibleHit.GetActor() == &FloorOwner && VisibleHit.ImpactPoint.Z > Expected.Z + 100.0
-			&& FVector::DotProduct(VisibleHit.ImpactNormal, Board.GetActorUpVector()) >= 0.99)) { return false; }
+		{
+			const FScopedCastleSwayRest Rest(&World);
+			if (!Test->TestTrue(Label + TEXT(" 较浅的射线命中的是护栏顶面"),
+				World.LineTraceSingleByChannel(VisibleHit, ShallowStart, ShallowEnd, ECC_Visibility, Query)
+				&& VisibleHit.GetActor() == &FloorOwner && VisibleHit.ImpactPoint.Z > Expected.Z + 100.0
+				&& FVector::DotProduct(VisibleHit.ImpactNormal, Board.GetActorUpVector()) >= 0.99)) { return false; }
+		}
 		// 视觉射线虽先遇到护栏顶面，纯楼板解析仍应沿原射线找到室内功能楼板。
 		FVector ShallowPoint;
 		if (!Test->TestTrue(Label + TEXT(" 射线越过护栏顶面并解析室内楼板"),

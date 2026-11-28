@@ -9,6 +9,7 @@
 #include "Castle/Guide/CastleGuideSubsystem.h"
 #include "Castle/UI/Common/CastleBuildingDemolishMenuWidget.h"
 #include "Castle/UI/Common/CastleControlSettingsWidget.h"
+#include "Castle/Visuals/CastleFloatingSwaySubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Interaction/CastlePatrolRoute.h"
 #include "Kismet/GameplayStatics.h"
@@ -111,7 +112,18 @@ ACastleBuildingBase* ACastlePlayerController::FindDemolishTargetAt(FVector2D Scr
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(CastleBuildingDemolishClick), true, GetPawn());
 	GetWorld()->LineTraceSingleByChannel(Hit, Origin, Origin + Direction * GridCursorTraceDistance, ECC_Visibility, Params);
 	auto* Building = Cast<ACastleBuildingBase>(Hit.GetActor());
-	return IsDemolishableBuilding(Building) && ActiveBoard->TryResolveBuildingCell(*Building, Hit.ImpactPoint, OutCell)
+	if (!IsDemolishableBuilding(Building)) { return nullptr; }
+	// 保留可见表面的实际遮挡关系，仅把交点换回棋盘静息系，避免多格建筑在摇摆时选错格。
+	const auto* Sway = GetWorld()->GetSubsystem<UCastleFloatingSwaySubsystem>();
+	if (!Sway)
+	{
+		UE_LOG(LogMoving_Castle, Error, TEXT("控制器 %s 无法解析建筑 %s 的拆除命中：世界缺少浮空摇摆子系统。"),
+			*GetPathName(), *Building->GetPathName());
+		return nullptr;
+	}
+	const FTransform HitSway = Sway->GetHitSway(Hit.GetComponent());
+	const FVector RestImpactPoint = HitSway.InverseTransformPosition(Hit.ImpactPoint);
+	return ActiveBoard->TryResolveBuildingCell(*Building, RestImpactPoint, OutCell)
 		? Building : nullptr;
 }
 

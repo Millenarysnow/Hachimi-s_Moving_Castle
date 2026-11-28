@@ -770,7 +770,7 @@ bool FCastlePortalRoomTraitTest::RunTest(const FString& Parameters)
 	}
 	// 逐项设置单类权重，确保四种实际门体事务都跑到。
 	Config->SkyIslandWeights = NewObject<UCastleSkyIslandWeightsDataAsset>(Config);
-	TSet<FString> IslandTypes;
+	TSet<ECastleSkyIslandType> IslandTypes;
 	for (int32 Visit = 0; Visit < 4; ++Visit)
 	{
 		Config->SkyIslandWeights->BonusShopWeight = Visit == 0 ? 100 : 0;
@@ -789,12 +789,11 @@ bool FCastlePortalRoomTraitTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("控制器标记射线直接命中门体组件"), bHitPortal);
 		ACastleSkyIslandBase* Island = Director->ActiveSkyIsland;
 		if (!TestNotNull(TEXT("本次传送创建实际空岛 Actor"), Island)) { return false; }
-		auto* Label = Island->FindComponentByClass<UTextRenderComponent>();
+		// 类型来自玩法上下文；基座夹具仍需提供离开门，且不能重新引入占位标题。
 		auto* Departure = Island->FindComponentByClass<UCastleSkyIslandDepartureComponent>();
-		if (!TestNotNull(TEXT("空岛类型标题"), Label) || !TestNotNull(TEXT("空岛离开门"), Departure)) { return false; }
-		FString Type;
-		Label->Text.ToString().Split(TEXT("  |"), &Type, nullptr);
-		IslandTypes.Add(Type);
+		if (!TestNotNull(TEXT("空岛离开门"), Departure)) { return false; }
+		TestNull(TEXT("基座空岛夹具没有残留的占位文字组件"), Island->FindComponentByClass<UTextRenderComponent>());
+		IslandTypes.Add(Island->GetIslandType());
 		TestTrue(TEXT("入岛传送位置正确并暂时关闭原节点碰撞"), Pawn->GetActorLocation().Equals(Island->GetPlayerArrivalTransform().GetLocation(), 0.1)
 			&& OriginalNode->IsHidden() && !OriginalNode->GetActorEnableCollision() && Director->GetPhase() == ECastleDirectorPhase::SkyIsland);
 		TestTrue(TEXT("成功时原地变回普通房并销毁门组件"), Room->IsNormalRoom() && Room->GetRoomTrait() == T::None
@@ -826,8 +825,9 @@ bool FCastlePortalRoomTraitTest::RunTest(const FString& Parameters)
 			if (!TestNotNull(TEXT("同一步能使用下一张新的门牌"), Room)) { AddError(Reason.ToString()); return false; }
 		}
 	}
-	TestTrue(TEXT("全四类都能通过额外空岛随机入口到达"), IslandTypes.Contains(TEXT("Shop")) && IslandTypes.Contains(TEXT("NPC"))
-		&& IslandTypes.Contains(TEXT("Gamble")) && IslandTypes.Contains(TEXT("Rest")));
+	TestTrue(TEXT("全四类都能通过额外空岛随机入口到达"),
+		IslandTypes.Contains(ECastleSkyIslandType::Shop) && IslandTypes.Contains(ECastleSkyIslandType::NPC)
+		&& IslandTypes.Contains(ECastleSkyIslandType::Gamble) && IslandTypes.Contains(ECastleSkyIslandType::Rest));
 	return true;
 }
 

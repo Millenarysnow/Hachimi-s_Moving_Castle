@@ -17,6 +17,7 @@
 #include "CastleShopComponent.h"
 #include "CastleMainTowerComponent.h"
 #include "Castle/Director/CastleDirectorConfigDataAsset.h"
+#include "Castle/SkyIslands/CastleSkyIslandWeightsDataAsset.h"
 #include "MassEntityConfigAsset.h"
 #include "Engine/StaticMesh.h"
 #include "Blueprint/UserWidget.h"
@@ -326,6 +327,12 @@ bool FCastleDirectorFoundationTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("失败回血保留生命"), Tower->CurrentHealth, 100.0f);
 
 	UCastleDirectorConfigDataAsset* Config = NewObject<UCastleDirectorConfigDataAsset>();
+	// 权重是最先校验的资产。先单独覆盖缺失权重，再验证后续配置分支。
+	AddExpectedError(TEXT("字段 SkyIslandWeights 值 None 无效"), EAutomationExpectedErrorFlags::Contains, 1);
+	TestFalse(TEXT("缺少空岛权重资产拒绝启动"), Config->ValidateConfig(Reason));
+	Config->SkyIslandWeights = LoadObject<UCastleSkyIslandWeightsDataAsset>(nullptr,
+		TEXT("/Game/MovingCastle/Data/SkyIslands/DA_SkyIslandWeights.DA_SkyIslandWeights"));
+	if (!TestNotNull(TEXT("加载正式空岛权重资产"), Config->SkyIslandWeights.Get())) { return false; }
 	TestFalse(TEXT("缺失资产和界面配置拒绝启动"), Config->ValidateConfig(Reason));
 	// 后续校验使用真实的 Niagara 圆环，保证用户参数也经过导演配置校验。
 	Config->NodePortalSystem = LoadObject<UNiagaraSystem>(nullptr,

@@ -8,6 +8,7 @@
 #include "CastleBuildingBase.h"
 #include "CastleBuildingDefinition.h"
 #include "Castle/Director/CastleDirectorSubsystem.h"
+#include "Castle/Visuals/CastleFloatingSwaySubsystem.h"
 #include "CastleNavigationSubsystem.h"
 #include "Engine/World.h"
 #include "Misc/ScopeExit.h"
@@ -157,6 +158,9 @@ bool ACastleBoard::DemolishBuildingCellToBackpack(ACastleBuildingBase* Building,
 	}
 	Remaining.Sort(IsDemolitionCellBefore);
 
+	// 先恢复旧建筑的静息姿态供重组取样。动画重置和销毁回调可以嵌套进入静息，
+	// 由此处在提交或回滚完成后统一刷新，避免它们在旧网格和贴花销毁途中读到失效条目。
+	const FScopedCastleSwayRest SwayRest(GetWorld(), true);
 	// 暂存、替换和效果注册均处在同一个导航变更范围内，回滚时也不发布未提交布局。
 	const FScopedCastleNavigationChange NavigationChange(GetWorld(), this);
 	struct FDemolitionReplacement

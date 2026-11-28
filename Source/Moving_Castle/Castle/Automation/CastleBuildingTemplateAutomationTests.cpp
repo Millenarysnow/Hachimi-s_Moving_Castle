@@ -204,7 +204,10 @@ bool FCastleBuildingNormalRoomTemplateTest::RunTest(const FString& Parameters)
 				if (!Decal->ComponentHasTag(TEXT("CastleBuildingFloorDecal"))) { continue; }
 				++FloorDecalCount;
 				const bool bIsPrimitive = Decal->GetClass()->IsChildOf(UPrimitiveComponent::StaticClass());
-				TestTrue(TEXT("地板贴花挂在功能根下且不是碰撞几何或导航数据源"), Decal->GetAttachParent() == Building->GameplayRoot
+				// 贴花随美术地板摇摆，仍不得进入功能根的碰撞与导航层级。
+				TestTrue(TEXT("地板贴花挂在视觉根下、位于功能根层级外且不参与碰撞或导航"),
+					Decal->GetAttachParent() == Building->GetRootComponent()
+					&& !UBuildingGameplayRootComponent::IsInGameplayHierarchy(Decal)
 					&& !bIsPrimitive && !Decal->CanEverAffectNavigation());
 				const FVector ExpectedProjectionDirection = Board->GetActorTransform().GetRotation().RotateVector(FVector(0, 0, -1));
 				TestTrue(TEXT("地板贴花投影方向朝向楼板"), FVector::DotProduct(

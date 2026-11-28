@@ -103,17 +103,22 @@ void ACastlePinballNPCSkyIsland::InteractForAcceptance()
 		ShowPinballAcceptanceMessage(INVTEXT("弹珠机验收失去了入岛时的玩家。"), true);
 		return;
 	}
-	FVector Start;
-	FRotator Rotation;
-	Controller->GetPlayerViewPoint(Start, Rotation);
+	// 复用正式交互的准星投影，确保按钮收到的是玩家当前看到的射线。
+	FVector Start, Direction;
+	if (!Controller->TryGetAimWorldRay(Start, Direction))
+	{
+		ShowPinballAcceptanceMessage(FText::Format(INVTEXT("空岛 {0} 无法从控制器 {1} 获取交互准星射线。"),
+			FText::FromString(GetPathName()), FText::FromString(Controller->GetPathName())), true);
+		return;
+	}
 	FHitResult Hit;
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(CastlePinballAcceptance), false, Controller->GetPawn());
-	GetWorld()->LineTraceSingleByChannel(Hit, Start, Start + Rotation.Vector() * 100000.0, ECC_Visibility, Query);
+	GetWorld()->LineTraceSingleByChannel(Hit, Start, Start + Direction * 100000.0, ECC_Visibility, Query);
 	auto* Target = Cast<ICastleSkyIslandInteractable>(Hit.GetComponent());
 	if (Hit.GetActor() != this || !Target)
 	{
 		UE_LOG(LogMoving_Castle, Verbose, TEXT("弹珠机验收射线：%s %s，命中 %s。"), *Start.ToString(),
-			*Rotation.ToString(), *GetPathNameSafe(Hit.GetComponent()));
+			*Direction.ToString(), *GetPathNameSafe(Hit.GetComponent()));
 		ShowPinballAcceptanceMessage(INVTEXT("请将中心准星对准投币台或离开传送门。"), false);
 		return;
 	}

@@ -214,7 +214,7 @@ bool FCastlePinballIslandTest::RunTest(const FString&)
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Started = FPlatformTime::Seconds(), Stage = 0,
 		ReturnLocation = FVector::ZeroVector, BeforeStep = 0, BeforeNPCCount = 0,
 		VisitedIsland = TWeakObjectPtr<ACastlePinballNPCSkyIsland>(), CoinBody = TWeakObjectPtr<UStaticMeshComponent>(),
-		bAimedAtAcceptancePortal = false]() mutable
+		bAimedAtAcceptancePortal = false, InteractPressedAt = 0.0]() mutable
 	{
 		UWorld* World = GEditor->PlayWorld;
 		auto* Director = World ? World->GetSubsystem<UCastleDirectorSubsystem>() : nullptr;
@@ -281,12 +281,17 @@ bool FCastlePinballIslandTest::RunTest(const FString&)
 			if (!bHasAim && FPlatformTime::Seconds() - Started < 30.0) { return false; }
 			if (!TestTrue(TEXT("真实交互射线命中当前步骤的目标"), bHasAim)) { return true; }
 			PinballPressKey(*Controller, InteractKey);
+			// 以实际派发按键的时刻起算，给 PIE 输入处理独立的等待窗口。
+			InteractPressedAt = FPlatformTime::Seconds();
 			++Stage;
 			return false;
 		}
 		if (Stage == 3)
 		{
-			if (!TestTrue(TEXT("命令传送后 E 键打开实际 WBP"), Island && Island->StatusWidget && Island->AcceptanceInput))
+			// 等按键进入玩家输入栈并建立瞄准层，超时仍保留原断言。
+			const bool bAimWidgetReady = Island && Island->StatusWidget && Island->AcceptanceInput;
+			if (!bAimWidgetReady && FPlatformTime::Seconds() - InteractPressedAt < 5.0) { return false; }
+			if (!TestTrue(TEXT("命令传送后 E 键打开实际 WBP"), bAimWidgetReady))
 			{
 				return true;
 			}
@@ -365,8 +370,11 @@ bool FCastlePinballIslandTest::RunTest(const FString&)
 				&& static_cast<bool>(TActorIterator<ACastleDirectorNodeActor>(World)));
 			return true;
 		}
-		if (!TestTrue(TEXT("正式 E 键交互显示 WBP 并接管输入"),
-			Island && Island->StatusWidget && Controller->IsMoveInputIgnored() && Controller->IsLookInputIgnored()))
+		// 正式入岛同样以界面和输入接管均完成为准，避免在处理 E 键前读取状态。
+		const bool bFormalAimReady = Island && Island->StatusWidget
+			&& Controller->IsMoveInputIgnored() && Controller->IsLookInputIgnored();
+		if (!bFormalAimReady && FPlatformTime::Seconds() - InteractPressedAt < 5.0) { return false; }
+		if (!TestTrue(TEXT("正式 E 键交互显示 WBP 并接管输入"), bFormalAimReady))
 		{
 			return true;
 		}
