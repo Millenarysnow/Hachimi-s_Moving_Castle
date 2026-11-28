@@ -99,17 +99,20 @@ namespace HachimisV4Import
 			: Directory(InDirectory), RebuildMesh(InRebuildMesh), bShieldDelivery(bInShieldDelivery) {}
 		bool Run(const FJsonObject& Manifest);
 		/** 独立交付只写斜撑、坡顶、宽边地板与正式规则集。 */
-		bool RunSupportDelivery();
+		bool RunSupportDelivery(bool bShieldOnly = false);
 		/** 独立交付四格屋面，已有斜撑、坡顶和梯井资源保持原引用。 */
 		bool RunQuadRoofDelivery();
 		/** 盾塔四件网格与专用调色板逐件预检后在同一事务中写入。 */
 		bool RunShieldQuadRoofDelivery();
-		bool RunRoofQuarterDelivery(const FString& DirectionalDirectory);
+		/** 盾塔增量读取正式规则中的锚点，全量交付仍读取作者放置表。 */
+		bool RunRoofQuarterDelivery(const FString& DirectionalDirectory, bool bShieldOnly = false);
 
 	private:
 		FString Directory;
 		FString RebuildMesh;
 		bool bShieldDelivery;
+		// 增量支撑件沿用既有结构材质，防止覆盖被其他家族引用的共享包。
+		bool bShieldSupportDelivery = false;
 		TMap<FString, UStaticMesh*> Meshes;
 		TMap<FName, UMaterial*> Palette;
 		TMap<FName, UCastleV4WallKit*> WallKits;
@@ -385,6 +388,26 @@ namespace HachimisV4Import
 			Fail(File, Name + TEXT(" 不是结构补件的作者材质名"));
 			return nullptr;
 		}
+		if (bShieldSupportDelivery)
+		{
+			const FString Path = FString(AssetRoot) / TEXT("Materials") / Name;
+			auto* Material = LoadObject<UMaterial>(nullptr, *(Path + TEXT(".") + Name));
+			const FbxProperty Diffuse = Source.FindProperty(FbxSurfaceMaterial::sDiffuse);
+			if (!Material || !Diffuse.IsValid())
+			{
+				Fail(File, TEXT("找不到正式结构材质或 FBX 缺少基础色：") + Path);
+				return nullptr;
+			}
+			// 使用和原全量支撑入口相同的颜色换算，核对后只引用正式材质。
+			const FbxDouble3 Color = Diffuse.Get<FbxDouble3>();
+			if (!(Color[0] >= 0 && Color[0] <= 1 && Color[1] >= 0 && Color[1] <= 1 && Color[2] >= 0 && Color[2] <= 1)
+				|| Material->GetEditorOnlyData()->BaseColor.Constant != FLinearColor(Color[0], Color[1], Color[2]).ToFColorSRGB())
+			{
+				Fail(File, TEXT("FBX 基础色与正式结构材质不符：") + Path);
+				return nullptr;
+			}
+			return Material;
+		}
 		// 该批作者材质使用独立命名空间；复用 V4 的 FBX 颜色换算及同名一致性检查。
 		return ReadMaterial(Source, File, true);
 	}
@@ -412,11 +435,13 @@ namespace HachimisV4Import
 			if (Source.Part.Group.IsNone() && Name.StartsWith(TEXT("Wall_Junction"))) { Source.Part.Group = TEXT("WallJunction"); }
 			if (Source.Part.Group.IsNone()) { return Fail(File, Name + TEXT(" 缺少 part_group")); }
 			const int32 MaterialCount = Node.GetMaterialCount();
-			// 补件预检使用 FBX 的材质槽数量校验三角索引，此时不加载或创建任何 UE 材质对象。
-			for (int32 Index = 0; !bPreflight && Index < MaterialCount; ++Index)
+			// 全量补件预检只校验槽索引，盾塔支撑入口的材质解析只读，可以在同一轮核对。
+			for (int32 Index = 0; (!bPreflight || bShieldSupportDelivery) && Index < MaterialCount; ++Index)
 			{
-				UMaterial* Material = SupportGroup.IsNone() ? ReadMaterial(*Node.GetMaterial(Index), File)
-					: ReadSupportMaterial(*Node.GetMaterial(Index), File);
+				auto* Slot = Node.GetMaterial(Index);
+				if (!Slot) { return Fail(File, FString::Printf(TEXT("%s 缺少材质槽 %d"), *Name, Index)); }
+				UMaterial* Material = SupportGroup.IsNone() ? ReadMaterial(*Slot, File)
+					: ReadSupportMaterial(*Slot, File);
 				if (!Material) { return false; }
 				Source.Materials.Add(Material);
 			}
@@ -490,6 +515,11 @@ namespace HachimisV4Import
 		Manager->SetIOSettings(FbxIOSettings::Create(Manager, IOSROOT));
 		FbxImporter* Loader = FbxImporter::Create(Manager, "HachimisV4");
 		FbxScene* Scene = FbxScene::Create(Manager, "HachimisV4");
+		if (bShieldDelivery || bShieldSupportDelivery)
+		{
+			// 盾塔主体和支撑只读取材质常量，禁止 SDK 向只读交付目录提取内嵌媒体。
+			Manager->GetIOSettings()->SetBoolProp(IMP_FBX_EXTRACT_EMBEDDED_DATA, false);
+		}
 		if (!Loader->Initialize(TCHAR_TO_UTF8(*File), -1, Manager->GetIOSettings()) || !Loader->Import(Scene))
 		{
 			return Fail(File, UTF8_TO_TCHAR(Loader->GetStatus().GetErrorString()));
@@ -639,8 +669,15 @@ namespace HachimisV4Import
 	bool FImporter::ReadSupportScene(FName Family, FName Group, FSceneSource& Out, bool bPreflight)
 	{
 		const FString AuthorName = Family.ToString() + TEXT("_") + Group.ToString();
+		FString RelativeFile = TEXT("SM_HC515_") + AuthorName + TEXT(".fbx");
+		if (bShieldSupportDelivery)
+		{
+			// 新版盾塔保留交付的两个子目录，直接读取，无需复制或改写源文件。
+			const bool bStep = Group == TEXT("Slope") || Group == TEXT("WallApron") || Group == TEXT("Deck");
+			RelativeFile = FString(bStep ? TEXT("Level_2_Step") : TEXT("Overhang")) / RelativeFile;
+		}
 		FJsonObject File;
-		File.SetStringField(TEXT("file"), TEXT("SM_HC515_") + AuthorName + TEXT(".fbx"));
+		File.SetStringField(TEXT("file"), RelativeFile);
 		File.SetStringField(TEXT("root"), TEXT("ROOT_") + AuthorName);
 		return ReadScene(File, Out, false, Group, bPreflight);
 	}
@@ -676,11 +713,14 @@ namespace HachimisV4Import
 		return true;
 	}
 
-	bool FImporter::RunSupportDelivery()
+	bool FImporter::RunSupportDelivery(bool bShieldOnly)
 	{
+		bShieldSupportDelivery = bShieldOnly;
+		const FName ShieldFamily[] = {TEXT("Shield")};
+		const TConstArrayView<FName> Families = bShieldOnly ? MakeArrayView(ShieldFamily) : CastlePCGSupport::Families();
 		// 先读取完整交付，验证每份 FBX 的场景和三角网格。哪怕最后一个墙裙缺失，也不触碰任何正式 UObject。
 		const FName StepGroups[] = { TEXT("Slope"), TEXT("WallApron"), TEXT("Deck") };
-		for (const FName Family : CastlePCGSupport::Families())
+		for (const FName Family : Families)
 		{
 			for (const ECastlePCGBraceKind Kind : CastlePCGSupport::BraceKinds())
 			{
@@ -696,11 +736,36 @@ namespace HachimisV4Import
 		const FString RuleSetPath = TEXT("/Game/MovingCastle/Data/DA_CastlePCGRuleSet.DA_CastlePCGRuleSet");
 		auto* RuleSet = LoadObject<UCastlePCGRuleSetDataAsset>(nullptr, *RuleSetPath);
 		if (!RuleSet) { return Fail(RuleSetPath, TEXT("正式 PCG 规则集不可读")); }
-		auto* Braces = NewObject<UCastlePCGOverhangBraceRule>(RuleSet);
-		auto* Step = NewObject<UCastlePCGHorizontalLevel2StepRule>(RuleSet);
+		UCastlePCGOverhangBraceRule* Braces = nullptr;
+		UCastlePCGHorizontalLevel2StepRule* Step = nullptr;
+		if (bShieldOnly)
+		{
+			// 直接更新既有盾塔条目，保留其余家族映射和规则顺序。
+			for (const auto& Entry : RuleSet->Rules)
+			{
+				if (auto* Existing = Cast<UCastlePCGOverhangBraceRule>(Entry.Get()))
+				{
+					if (Braces) { return Fail(RuleSetPath, TEXT("悬挑支撑规则重复")); }
+					Braces = Existing;
+				}
+				if (auto* Existing = Cast<UCastlePCGHorizontalLevel2StepRule>(Entry.Get()))
+				{
+					if (Step) { return Fail(RuleSetPath, TEXT("二级坡顶规则重复")); }
+					Step = Existing;
+				}
+			}
+			if (!Braces || !Step) { return Fail(RuleSetPath, TEXT("缺少现有悬挑支撑或二级坡顶规则")); }
+			FString Error;
+			if (!Braces->ValidateKits(Error) || !Step->ValidateKits(Error)) { return Fail(RuleSetPath, Error); }
+		}
+		else
+		{
+			Braces = NewObject<UCastlePCGOverhangBraceRule>(RuleSet);
+			Step = NewObject<UCastlePCGHorizontalLevel2StepRule>(RuleSet);
+		}
 		const FString BraceFolder = FString(AssetRoot) / TEXT("Overhang");
 		const FString StepFolder = FString(AssetRoot) / TEXT("Level2Step");
-		for (const FName Family : CastlePCGSupport::Families())
+		for (const FName Family : Families)
 		{
 			for (const ECastlePCGBraceKind Kind : CastlePCGSupport::BraceKinds())
 			{
@@ -731,12 +796,15 @@ namespace HachimisV4Import
 			AssemblyAssets.Add(Kits.Deck);
 		}
 		// 重跑导入只替换这两种规则实例，其他规则和资产参数保持原样。
-		RuleSet->Rules.RemoveAll([](const TObjectPtr<UCastleBuildingPCGRule>& Rule)
+		if (!bShieldOnly)
 		{
-			return Rule && (Rule->IsA<UCastlePCGOverhangBraceRule>() || Rule->IsA<UCastlePCGHorizontalLevel2StepRule>());
-		});
-		RuleSet->Rules.Add(Braces);
-		RuleSet->Rules.Add(Step);
+			RuleSet->Rules.RemoveAll([](const TObjectPtr<UCastleBuildingPCGRule>& Rule)
+			{
+				return Rule && (Rule->IsA<UCastlePCGOverhangBraceRule>() || Rule->IsA<UCastlePCGHorizontalLevel2StepRule>());
+			});
+			RuleSet->Rules.Add(Braces);
+			RuleSet->Rules.Add(Step);
+		}
 		FString Error;
 		if (!RuleSet->ValidateConfiguration(Error)) { return Fail(RuleSetPath, Error); }
 		// 缺少任何 FBX、材质不一致或网格校验失败，均在此发布边界之前返回。
@@ -1176,7 +1244,7 @@ namespace HachimisV4Import
 		return Result;
 	}
 
-	bool FImporter::RunRoofQuarterDelivery(const FString& DirectionalDirectory)
+	bool FImporter::RunRoofQuarterDelivery(const FString& DirectionalDirectory, bool bShieldOnly)
 	{
 		using namespace CastlePCGRoofQuarters;
 		const FString ManifestFile = Directory / TEXT("PCG_屋顶放置表.json");
@@ -1184,20 +1252,43 @@ namespace HachimisV4Import
 		TSharedPtr<FJsonObject> Manifest;
 		const TSharedPtr<FJsonObject>* Rows = nullptr;
 		double Schema = 0.0;
-		double Pitch = 0.0;
-		const auto Keys = FormKeys();
-		if (!FFileHelper::LoadFileToString(Json, *ManifestFile)
+		const double Pitch = UCastleHachimisV4Layout::CellPitch;
+		double DeclaredPitch = 0.0;
+		const auto Keys = bShieldOnly
+			? TArray<FName>{TEXT("Shield_L1"), TEXT("Shield_L2H"), TEXT("Shield_L2V"), TEXT("Shield_L3H"),
+				TEXT("Shield_L3V"), TEXT("Shield_L4"), TEXT("Shield_L5")}
+			: FormKeys();
+		if (!bShieldOnly && (!FFileHelper::LoadFileToString(Json, *ManifestFile)
 			|| !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json), Manifest) || !Manifest
 			|| !Manifest->TryGetNumberField(TEXT("schema"), Schema) || Schema != 1
-			|| !Manifest->TryGetNumberField(TEXT("pitch_cm"), Pitch) || Pitch != UCastleHachimisV4Layout::CellPitch
-			|| !Manifest->TryGetObjectField(TEXT("forms"), Rows) || (*Rows)->Values.Num() != Keys.Num())
+			|| !Manifest->TryGetNumberField(TEXT("pitch_cm"), DeclaredPitch) || DeclaredPitch != Pitch
+			|| !Manifest->TryGetObjectField(TEXT("forms"), Rows) || (*Rows)->Values.Num() != Keys.Num()))
 		{
 			return Fail(ManifestFile, TEXT("四分屋顶放置表版本、节距或造型集合无效"));
 		}
 		const FString RuleSetPath = TEXT("/Game/MovingCastle/Data/DA_CastlePCGRuleSet.DA_CastlePCGRuleSet");
 		auto* RuleSet = LoadObject<UCastlePCGRuleSetDataAsset>(nullptr, *RuleSetPath);
 		if (!RuleSet) { return Fail(RuleSetPath, TEXT("正式规则集不可读取")); }
-		auto* Rule = NewObject<UCastlePCGRoofQuarterRule>(RuleSet);
+		UCastlePCGRoofQuarterRule* Rule = nullptr;
+		if (bShieldOnly)
+		{
+			// 增量直接复用原规则及其造型锚点，保留全部非盾塔条目及规则顺序。
+			for (const auto& Entry : RuleSet->Rules)
+			{
+				if (auto* Existing = Cast<UCastlePCGRoofQuarterRule>(Entry.Get()))
+				{
+					if (Rule) { return Fail(RuleSetPath, TEXT("四分屋顶规则重复")); }
+					Rule = Existing;
+				}
+			}
+			if (!Rule) { return Fail(RuleSetPath, TEXT("缺少现有四分屋顶规则及盾塔锚点")); }
+			FString Error;
+			if (!Rule->ValidateKits(Error)) { return Fail(RuleSetPath, Error); }
+		}
+		else
+		{
+			Rule = NewObject<UCastlePCGRoofQuarterRule>(RuleSet);
+		}
 		TArray<UObject*> Assets;
 		double MaxError = 0.0;
 		int32 DirectionalMeshes = 0;
@@ -1211,18 +1302,22 @@ namespace HachimisV4Import
 			const TArray<TSharedPtr<FJsonValue>>* Coordinates = nullptr;
 			const TSharedPtr<FJsonObject>* Variants = nullptr;
 			FString DeclaredFamily, DeclaredForm, Selected;
-			FVector Pivot;
-			if (!(*Rows)->TryGetObjectField(Name, Row) || !(*Row)->TryGetStringField(TEXT("family"), DeclaredFamily)
-				|| !(*Row)->TryGetStringField(TEXT("form"), DeclaredForm) || DeclaredFamily != Family || DeclaredForm != FormName
-				|| !(*Row)->TryGetArrayField(TEXT("placement_anchor_blender_xyz_cm"), Coordinates) || Coordinates->Num() != 3
-				|| !(*Coordinates)[0]->TryGetNumber(Pivot.X) || !(*Coordinates)[1]->TryGetNumber(Pivot.Y)
-				|| !(*Coordinates)[2]->TryGetNumber(Pivot.Z) || Pivot.ContainsNaN()
-				|| !(*Row)->TryGetStringField(TEXT("selected_quadrant"), Selected)
-				|| !(*Row)->TryGetObjectField(TEXT("variants"), Variants))
+			// 两个入口均在校验后为同一个装配枢轴赋值，任何缺失都会提前返回。
+			FVector Pivot = FVector::ZeroVector;
+			if (!bShieldOnly)
 			{
-				return Fail(ManifestFile, Name + TEXT(" 的家族、造型、商品锚点或变体字段无效"));
+				if (!(*Rows)->TryGetObjectField(Name, Row) || !(*Row)->TryGetStringField(TEXT("family"), DeclaredFamily)
+					|| !(*Row)->TryGetStringField(TEXT("form"), DeclaredForm) || DeclaredFamily != Family || DeclaredForm != FormName
+					|| !(*Row)->TryGetArrayField(TEXT("placement_anchor_blender_xyz_cm"), Coordinates) || Coordinates->Num() != 3
+					|| !(*Coordinates)[0]->TryGetNumber(Pivot.X) || !(*Coordinates)[1]->TryGetNumber(Pivot.Y)
+					|| !(*Coordinates)[2]->TryGetNumber(Pivot.Z) || Pivot.ContainsNaN()
+					|| !(*Row)->TryGetStringField(TEXT("selected_quadrant"), Selected)
+					|| !(*Row)->TryGetObjectField(TEXT("variants"), Variants))
+				{
+					return Fail(ManifestFile, Name + TEXT(" 的家族、造型、商品锚点或变体字段无效"));
+				}
+				Pivot.Y = -Pivot.Y;
 			}
-			Pivot.Y = -Pivot.Y;
 			const FString LayoutName = TEXT("DA_") + Name;
 			const FString LayoutPath = FString(AssetRoot) / Family / LayoutName;
 			auto* Layout = LoadObject<UCastleHachimisV4Layout>(nullptr, *(LayoutPath + TEXT(".") + LayoutName));
@@ -1232,11 +1327,29 @@ namespace HachimisV4Import
 			{
 				return Fail(LayoutPath, TEXT("缺少对应作者屋顶布局或尺寸无效"));
 			}
-			auto& Form = Rule->Forms.Add(Key);
+			auto& Form = bShieldOnly ? Rule->Forms.FindChecked(Key) : Rule->Forms.Add(Key);
+			if (bShieldOnly)
+			{
+				if (Form.Layout != Layout) { return Fail(LayoutPath, TEXT("盾塔屋角规则引用的布局与正式布局不一致")); }
+				// 每个象限记录的是格底相对枢轴，恢复到同一个装配原点后必须一致。
+				const auto& FirstPiece = Form.Pieces[0];
+				Pivot = FirstPiece.PivotInOwner + Layout->CellBottom(FirstPiece.Owner);
+				for (const auto& Piece : Form.Pieces)
+				{
+					const FVector PiecePivot = Piece.PivotInOwner + Layout->CellBottom(Piece.Owner);
+					if (PiecePivot.ContainsNaN() || !PiecePivot.Equals(Pivot, UE_KINDA_SMALL_NUMBER))
+					{
+						return Fail(LayoutPath, Piece.Slot.ToString() + TEXT(" 的保存锚点与同造型其他象限不一致"));
+					}
+				}
+			}
 			Form.Layout = Layout;
 			const bool bDirectional = Family == TEXT("Farm") || Name == TEXT("Room_L4") || Name == TEXT("Shield_L5")
 				|| Name == TEXT("Balloon_L3H") || Name == TEXT("Balloon_L3V");
-			if (!bDirectional && Selected != TEXT("XP_YP")) { return Fail(ManifestFile, Name + TEXT(" 的对称代表片不在 XP_YP")); }
+			if (!bShieldOnly && !bDirectional && Selected != TEXT("XP_YP"))
+			{
+				return Fail(ManifestFile, Name + TEXT(" 的对称代表片不在 XP_YP"));
+			}
 			const FString Folder = FString(AssetRoot) / TEXT("RoofQuarters") / Family;
 			FBox Combined(ForceInit);
 			for (const int32 X : {1, -1})
@@ -1245,8 +1358,22 @@ namespace HachimisV4Import
 				// 作者命名按 Blender Y 编号，归属和收檐方向都按换算后的 UE Y 决定。
 				const FString Quadrant = FString::Printf(TEXT("X%s_Y%s"), X > 0 ? TEXT("P") : TEXT("N"), Y < 0 ? TEXT("P") : TEXT("N"));
 				const bool bSplit = RequiresFarmSplit(Key) && Y > 0;
-				const int32 FirstPiece = Form.Pieces.Num();
-				for (int32 Section = 0; Section < (bSplit ? 2 : 1); ++Section)
+				int32 FirstPiece = Form.Pieces.Num();
+				if (bShieldOnly)
+				{
+					// 增量沿用象限的归属和格底锚点。槽位、朝向与 FBX 命名逐项对应。
+					FirstPiece = Form.Pieces.IndexOfByPredicate([&Quadrant](const FCastlePCGRoofQuarterPiece& Piece)
+					{
+						return Piece.Slot == FName(Quadrant);
+					});
+					if (FirstPiece == INDEX_NONE || Form.Pieces[FirstPiece].Outward != FIntPoint(X, Y)
+						|| Form.Pieces[FirstPiece].Owner != FIntVector(X > 0 ? Layout->Grid.X - 1 : 0,
+							Y > 0 ? Layout->Grid.Y - 1 : 0, Layout->Grid.Z - 1))
+					{
+						return Fail(LayoutPath, Quadrant + TEXT(" 的保存象限或所属顶格无效"));
+					}
+				}
+				for (int32 Section = 0; !bShieldOnly && Section < (bSplit ? 2 : 1); ++Section)
 				{
 					const int32 OwnerY = bSplit && Section == 0 ? -1 : Y;
 					auto& Piece = Form.Pieces.AddDefaulted_GetRef();
@@ -1267,15 +1394,20 @@ namespace HachimisV4Import
 					}
 					else
 					{
-						const TSharedPtr<FJsonObject>* Variant = nullptr;
-						if (!(*Variants)->TryGetObjectField(StateText, Variant)
-							|| !(*Variant)->TryGetStringField(TEXT("mesh"), FbxName) || FbxName != FString::Printf(TEXT("SM_RQ_%s_%s"), *Name, StateText)
-							|| !(*Variant)->TryGetStringField(TEXT("file"), File)
-							|| File != FString::Printf(TEXT("FBX/%s/%s/%s.fbx"), *Family, *FormName, *FbxName))
+						FbxName = FString::Printf(TEXT("SM_RQ_%s_%s"), *Name, StateText);
+						const FString RelativeFile = FString::Printf(TEXT("FBX/%s/%s/%s.fbx"), *Family, *FormName, *FbxName);
+						if (!bShieldOnly)
 						{
-							return Fail(ManifestFile, Name + TEXT(" 的代表片路径非法：") + StateText);
+							const TSharedPtr<FJsonObject>* Variant = nullptr;
+							FString DeclaredMesh, DeclaredFile;
+							if (!(*Variants)->TryGetObjectField(StateText, Variant)
+								|| !(*Variant)->TryGetStringField(TEXT("mesh"), DeclaredMesh) || DeclaredMesh != FbxName
+								|| !(*Variant)->TryGetStringField(TEXT("file"), DeclaredFile) || DeclaredFile != RelativeFile)
+							{
+								return Fail(ManifestFile, Name + TEXT(" 的代表片路径非法：") + StateText);
+							}
 						}
-						File = Directory / File;
+						File = Directory / RelativeFile;
 					}
 					FPartSource Source;
 					if (!ReadRoofQuarter(File, FbxName, FName(Family), Source)) { return false; }
@@ -1331,8 +1463,11 @@ namespace HachimisV4Import
 			MaxError = FMath::Max(MaxError, Error);
 		}
 		const auto Previous = RuleSet->Rules;
-		RuleSet->Rules.RemoveAll([](const auto& Entry) { return Entry && Entry->template IsA<UCastlePCGRoofQuarterRule>(); });
-		RuleSet->Rules.Add(Rule);
+		if (!bShieldOnly)
+		{
+			RuleSet->Rules.RemoveAll([](const auto& Entry) { return Entry && Entry->template IsA<UCastlePCGRoofQuarterRule>(); });
+			RuleSet->Rules.Add(Rule);
+		}
 		bool bPublished = false;
 		ON_SCOPE_EXIT { if (!bPublished) { RuleSet->Rules = Previous; } };
 		FString Error;
@@ -1698,6 +1833,33 @@ namespace HachimisV4Import
 int32 UHachimisV4ImportCommandlet::Main(const FString& Params)
 {
 #if WITH_EDITOR
+	// 盾塔增量入口先解析带家族前缀的参数，避免误进全量交付分支。
+	FString ShieldRoofQuarterSource, ShieldRoofQuarterDirectionalSource;
+	const bool bShieldRoofQuarter = FParse::Value(*Params, TEXT("-ShieldRoofQuarterSource="), ShieldRoofQuarterSource);
+	const bool bShieldDirectional = FParse::Value(*Params, TEXT("-ShieldRoofQuarterDirectionalSource="), ShieldRoofQuarterDirectionalSource);
+	if (bShieldRoofQuarter || bShieldDirectional)
+	{
+		if (!bShieldRoofQuarter || !bShieldDirectional || FPaths::IsRelative(ShieldRoofQuarterSource)
+			|| FPaths::IsRelative(ShieldRoofQuarterDirectionalSource))
+		{
+			HachimisV4Import::Fail(ShieldRoofQuarterSource,
+				TEXT("需要同时提供 -ShieldRoofQuarterSource= 和 -ShieldRoofQuarterDirectionalSource= 的绝对路径"));
+			return 1;
+		}
+		HachimisV4Import::FImporter Importer(ShieldRoofQuarterSource, FString(), false);
+		return Importer.RunRoofQuarterDelivery(ShieldRoofQuarterDirectionalSource, true) ? 0 : 1;
+	}
+	FString ShieldSupportSource;
+	if (FParse::Value(*Params, TEXT("-ShieldSupportSource="), ShieldSupportSource))
+	{
+		if (FPaths::IsRelative(ShieldSupportSource))
+		{
+			HachimisV4Import::Fail(ShieldSupportSource, TEXT("-ShieldSupportSource= 需要盾塔交付根的绝对路径"));
+			return 1;
+		}
+		HachimisV4Import::FImporter Importer(ShieldSupportSource, FString(), false);
+		return Importer.RunSupportDelivery(true) ? 0 : 1;
+	}
 	FString RoofQuarterSource, RoofQuarterDirectionalSource;
 	if (FParse::Value(*Params, TEXT("RoofQuarterSource="), RoofQuarterSource))
 	{
