@@ -1,5 +1,7 @@
 #include "BuildingMergeComponent.h"
 
+#include "Castle/Visuals/CastleFloatingSwaySubsystem.h"
+
 #include "AssemblyFlightComponent.h"
 #include "CastleNavigationSubsystem.h"
 #include "Components/Building/BuildingGameplayRootComponent.h"
@@ -62,7 +64,8 @@ bool UBuildingMergeComponent::CaptureActor(AActor* Actor, TArray<FPartSnapshot>&
 	for (UStaticMeshComponent* Mesh : Meshes)
 	{
 		// 新旧建筑均先排除完整功能分支，不把简化地板、楼梯等当成待匹配的美术零件。
-		if (UBuildingGameplayRootComponent::IsInGameplayHierarchy(Mesh))
+		// 门体呈现副本跟随门自己的显隐，不参加建筑零件配对。
+		if (UBuildingGameplayRootComponent::IsInGameplayHierarchy(Mesh) || UCastleFloatingSwaySubsystem::IsPortalVisual(*Mesh))
 		{
 			continue;
 		}
@@ -376,6 +379,8 @@ bool UBuildingMergeComponent::StartVisualChange(const TArray<AActor*>& Sources)
 
 bool UBuildingMergeComponent::StartChangeInternal(const TArray<AActor*>& Sources, bool bObserveNavigation)
 {
+	// 源建筑和目标建筑的世界变换须处于同一静息参考系，临时动画网格不交给摇摆。
+	const FScopedCastleSwayRest SwayRest(GetWorld(), true);
 	ResetMerge();
 	LastError.Reset();
 	AActor* Owner = GetOwner();
@@ -561,6 +566,8 @@ void UBuildingMergeComponent::DestroyVisuals()
 
 void UBuildingMergeComponent::CompleteMerge()
 {
+	// 原件归位、临时副本移除后，重新登记最终的表现组件。
+	const FScopedCastleSwayRest SwayRest(GetWorld(), true);
 	RestoreTarget();
 	DestroyVisuals();
 	bIsPlaying = false;
@@ -575,6 +582,8 @@ void UBuildingMergeComponent::CompleteMerge()
 
 void UBuildingMergeComponent::ResetMerge()
 {
+	// 取消动画也会归还原件，同步刷新其静息快照。
+	const FScopedCastleSwayRest SwayRest(GetWorld(), bIsPlaying);
 	const bool bWasPlaying = bIsPlaying;
 	bIsPlaying = false;
 	SetComponentTickEnabled(false);
