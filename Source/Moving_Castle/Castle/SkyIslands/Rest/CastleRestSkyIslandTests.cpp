@@ -14,6 +14,7 @@
 #include "CastleSkyIslandAcceptance.h"
 #include "CastlePlayerController.h"
 #include "CastleShopComponent.h"
+#include "Components/TextRenderComponent.h"
 #include "Editor.h"
 #include "Engine/Engine.h"
 #include "EngineUtils.h"
@@ -118,6 +119,9 @@ private:
 		FText Reason;
 		TInlineComponentArray<UCastleRestSkyIslandStation*> Stations(Island);
 		Test.TestEqual(TEXT("三个独立实体台座"), Stations.Num(), 3);
+		// 在正式登岛后检查组件本身，隐去旧招牌无法满足此断言。
+		const TInlineComponentArray<UTextRenderComponent*> Labels(Island);
+		Test.TestEqual(TEXT("休息岛和离开门没有残留文字组件"), Labels.Num(), 0);
 		auto* Heal = FindObjectFast<UCastleRestSkyIslandStation>(Island, TEXT("HealStation"));
 		auto* Gold = FindObjectFast<UCastleRestSkyIslandStation>(Island, TEXT("GoldStation"));
 		auto* ShopStation = FindObjectFast<UCastleRestSkyIslandStation>(Island, TEXT("ShopStation"));

@@ -15,6 +15,7 @@ class UCastleMainTowerComponent;
 class UCastlePendingRoomReward;
 class UInstancedStaticMeshComponent;
 class UMaterialInterface;
+class UTextRenderComponent;
 
 enum class ECastleGambleMachine : uint8 { Roulette, Slot, Recycler };
 

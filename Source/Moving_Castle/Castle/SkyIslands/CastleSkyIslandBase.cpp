@@ -2,7 +2,6 @@
 
 #include "Castle/Director/CastleDirectorSubsystem.h"
 #include "CastlePlayerController.h"
-#include "Components/TextRenderComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Moving_Castle.h"
 #include "UObject/ConstructorHelpers.h"
@@ -63,12 +62,6 @@ ACastleSkyIslandBase::ACastleSkyIslandBase()
 	Departure->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 	Departure->SetCollisionResponseToAllChannels(ECR_Ignore);
 	Departure->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
-	Title = CreateDefaultSubobject<UTextRenderComponent>(TEXT("IslandTitle"));
-	Title->SetupAttachment(Root);
-	Title->SetWorldSize(90.0f);
-	Title->SetHorizontalAlignment(EHTA_Center);
-	Title->SetRelativeLocation(FVector(700, 0, 520));
-	Title->SetRelativeRotation(FRotator(0, 180, 0));
 }
 
 UStaticMesh* ACastleSkyIslandBase::LoadIslandArt(const TCHAR* AssetName)
@@ -137,9 +130,7 @@ bool ACastleSkyIslandBase::InitializeIsland(const FCastleSkyIslandContext& Conte
 		UE_LOG(LogMoving_Castle, Error, TEXT("空岛 %s：%s"), *GetPathName(), *OutFailureReason.ToString());
 		return false;
 	}
-	// TextRender 占位牌使用离线字体已具备的字符；准星交互使用本地化中文提示。
-	const FString Label = StaticEnum<ECastleSkyIslandType>()->GetNameStringByValue(static_cast<int64>(Context.Type));
-	Title->SetText(FText::FromString(FString::Printf(TEXT("%s  |  DEPART"), *Label)));
+	// 离开门的提示由命中门体时的交互入口提供，初始化只准备岛体和本次玩法状态。
 	IslandContext = Context;
 	bInitialized = OnInitializeIsland(Context, OutFailureReason);
 	if (bInitialized) { Context.Controller->RegisterActiveSkyIsland(this); }

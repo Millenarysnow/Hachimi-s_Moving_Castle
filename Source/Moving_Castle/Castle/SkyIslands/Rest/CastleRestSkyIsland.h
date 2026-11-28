@@ -6,7 +6,6 @@
 
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
-class UTextRenderComponent;
 
 /** 单座休息空岛的免费补给数值。配置错误时由空岛初始化拒绝进入。 */
 UCLASS(BlueprintType)
@@ -41,8 +40,7 @@ public:
 private:
 	friend class ACastleRestSkyIsland;
 	FText Prompt;
-	FString Label;
-	UPROPERTY(Transient) TObjectPtr<UTextRenderComponent> Sign;
+	/** 领取后覆盖台座的灰色材质，也是台座已完成初始化的标记。 */
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Tint;
 	bool bClaimed = false;
 	bool bClaiming = false;
@@ -72,7 +70,4 @@ private:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UCastleRestSkyIslandStation> HealStation;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UCastleRestSkyIslandStation> GoldStation;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UCastleRestSkyIslandStation> ShopStation;
-	UPROPERTY(VisibleAnywhere) TObjectPtr<UTextRenderComponent> HealSign;
-	UPROPERTY(VisibleAnywhere) TObjectPtr<UTextRenderComponent> GoldSign;
-	UPROPERTY(VisibleAnywhere) TObjectPtr<UTextRenderComponent> ShopSign;
 };
