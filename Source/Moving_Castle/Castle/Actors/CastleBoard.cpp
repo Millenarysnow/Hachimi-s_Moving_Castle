@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CastleBoard.h"
+
+#include "Castle/Visuals/CastleFloatingSwaySubsystem.h"
 #include "Algo/RandomShuffle.h"
 #include "Audio/CastleAudioSubsystem.h"
 #include "Castle/Director/CastleDirectorSubsystem.h"
@@ -365,6 +367,8 @@ bool ACastleBoard::SpawnMainTower(FText& OutFailureReason)
 			*GetPathNameSafe(TowerActor), Grid->GetCells().Num(), RunSeed);
 	}
 	MainTowerActor = TowerActor;
+	// 主塔、吊挂和侧格全部就绪后才发布给本局表现系统。
+	if (auto* Sway = GetWorld()->GetSubsystem<UCastleFloatingSwaySubsystem>()) { Sway->RegisterBoard(*this); }
 	UE_LOG(LogMoving_Castle, Display, TEXT("主塔已在棋盘中心格 (%d, %d, %d) 生成，生命 %.1f。"),
 		GetBoardCenterCoordinate().X, GetBoardCenterCoordinate().Y, GetBoardCenterCoordinate().Z,
 		TowerComponent->MaxHealth);
@@ -455,6 +459,8 @@ bool ACastleBoard::ExpandMainTowerLayers(const int32 TargetLayerCount, FText& Ou
 		return Reject(*FString::Printf(TEXT("目标塔身几何无效：%s"), *GeometryFailure));
 	}
 
+	// 扩层统一在静息坐标完成，退出后让新旧零件以同一相位恢复。
+	const FScopedCastleSwayRest SwayRest(GetWorld(), true);
 	// 先注册隐藏吊挂，再追加侧格。任一步失败都保留原等级网格、吊挂及旧房间索引。
 	if (!TowerPresentation->PrepareTier(TargetLayerCount, OutReason)) { return false; }
 	if (!TowerSideGrid->ExpandToLayerCount(TargetLayerCount, TierMaxNumber, OutReason))
@@ -904,6 +910,8 @@ ACastleBuildingBase* ACastleBoard::PlaceBuildingInternal(const FIntVector& Coord
 	}
 
 	const TArray<FIntVector> Footprint = BuildPlacementFootprint(Coordinate, Descriptor.Level);
+	// 嵌套的 PCG 和动画提交共用这一轮静息姿态。
+	const FScopedCastleSwayRest SwayRest(GetWorld(), true);
 	// 在生成带碰撞的 Actor 之前暂停导航；动画观察继续持有暂停直到原有结束信号到达。
 	const FScopedCastleNavigationChange NavigationChange(GetWorld(), this);
 	ACastleBuildingBase* NewBuilding = SpawnBuildingActor(Descriptor, Footprint, OutFailureReason);
@@ -959,6 +967,8 @@ ACastleBuildingBase* ACastleBoard::PlaceBuildingInternal(const FIntVector& Coord
 void ACastleBoard::HandlePlacementFinished(UAssemblyFlightComponent* Flight, const bool bCompleted)
 {
 	ACastleBuildingBase* Building = Cast<ACastleBuildingBase>(Flight->GetOwner());
+	// 新房落定或直接合并后，在最外层提交一次表现快照。
+	const FScopedCastleSwayRest SwayRest(GetWorld(), true);
 	const FPendingPlacement* Found = PendingPlacements.Find(Building);
 	if (!Found) { return; }
 	const FPendingPlacement Request = *Found;
@@ -1034,6 +1044,8 @@ void ACastleBoard::ForgetPlacement(ACastleBuildingBase* Building)
 
 void ACastleBoard::HandleBuildingDestroyed(AActor* Actor)
 {
+	// 直接销毁也会改变视觉快照，避免下帧读到已经拆除的部件。
+	const FScopedCastleSwayRest SwayRest(GetWorld(), true);
 	const FScopedCastleNavigationChange NavigationChange(GetWorld(), this);
 	ACastleBuildingBase* Building = CastChecked<ACastleBuildingBase>(Actor);
 	Building->BuildingEffect->OnBoardUnregistered(*this);
@@ -1054,6 +1066,8 @@ void ACastleBoard::HandleBuildingDestroyed(AActor* Actor)
 
 void ACastleBoard::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	// 棋盘退场前先清理表现登记，避免随后销毁主塔留下失效快照。
+	if (auto* Sway = GetWorld()->GetSubsystem<UCastleFloatingSwaySubsystem>()) { Sway->UnregisterBoard(*this); }
 	for (const auto& Pair : BuildingByCoordinate)
 	{
 		if (ACastleBuildingBase* Building = Pair.Value.Get(); IsValid(Building))
@@ -1140,6 +1154,8 @@ ACastleBuildingBase* ACastleBoard::PlaceBuildingFromBackpackInternal(const FIntV
 
 bool ACastleBoard::RemoveBuilding(ACastleBuildingBase* Building, FText& OutFailureReason)
 {
+	// 拆除及相邻 PCG 更新时，原件与新件均按静息姿态比较。
+	const FScopedCastleSwayRest SwayRest(GetWorld(), true);
 	OutFailureReason = FText::GetEmpty();
 
 	if (Building == nullptr)
@@ -1425,10 +1441,15 @@ bool ACastleBoard::TryResolveGridCursorTarget(const FVector& RayStart, const FVe
 		return false;
 	}
 
+	// 真的 Visibility 交点用于遮挡和命中身份。最近格、面方向和全息盒仍在静息坐标中计算。
+	const auto* Sway = GetWorld()->GetSubsystem<UCastleFloatingSwaySubsystem>();
+	const FTransform HitSway = Sway ? Sway->GetHitSway(HitResult.GetComponent()) : FTransform::Identity;
 	if (PlacementSurfaceMode == ECastlePlacementSurfaceMode::MainTowerSides && HitResult.GetActor() == MainTowerActor)
 	{
 		// 主塔装饰和其它模型碰撞不是侧格；侧格组件自行验证唯一身份和正面法线。
-		return IsValid(TowerSideGrid) && TowerSideGrid->TryResolveHit(HitResult, OutTarget);
+		if (!IsValid(TowerSideGrid) || !TowerSideGrid->TryResolveHit(HitResult, OutTarget)) { return false; }
+		OutTarget.WorldNormal = HitSway.InverseTransformVectorNoScale(OutTarget.WorldNormal);
+		return true;
 	}
 
 	FIntVector HitCell = FIntVector::ZeroValue;
@@ -1454,11 +1475,12 @@ bool ACastleBoard::TryResolveGridCursorTarget(const FVector& RayStart, const FVe
 		// 模型组件现在由建筑自身直接拥有，射线命中的 Actor 就是棋盘里的建筑。
 		if (const ACastleBuildingBase* HitBuilding = Cast<ACastleBuildingBase>(HitResult.GetActor()))
 		{
+			const FVector RestImpact = HitSway.InverseTransformPosition(HitResult.ImpactPoint);
 			float BestDistanceSquared = TNumericLimits<float>::Max();
 			for (const FIntVector& OccupiedCoordinate : HitBuilding->GetOccupiedCoordinates())
 			{
 				if (GetBuildingAt(OccupiedCoordinate) != HitBuilding) { continue; }
-				const float DistanceSquared = FVector::DistSquared(HitResult.ImpactPoint, GetGridWorldLocation(OccupiedCoordinate));
+				const float DistanceSquared = FVector::DistSquared(RestImpact, GetGridWorldLocation(OccupiedCoordinate));
 				if (DistanceSquared < BestDistanceSquared)
 				{
 					BestDistanceSquared = DistanceSquared;
@@ -1475,7 +1497,8 @@ bool ACastleBoard::TryResolveGridCursorTarget(const FVector& RayStart, const FVe
 	}
 
 	const FTransform BoardTransform = GetActorTransform();
-	const FVector LocalNormal = BoardTransform.InverseTransformVectorNoScale(HitResult.ImpactNormal).GetSafeNormal();
+	const FVector RestNormal = HitSway.InverseTransformVectorNoScale(HitResult.ImpactNormal);
+	const FVector LocalNormal = BoardTransform.InverseTransformVectorNoScale(RestNormal).GetSafeNormal();
 	if (LocalNormal.IsNearlyZero())
 	{
 		return false;
@@ -1762,6 +1785,8 @@ ACastleBuildingBase* ACastleBoard::TryMergePlacedBuilding(ACastleBuildingBase* B
 		return nullptr;
 	}
 
+	// 连续合并必须在注销旧建筑前还原其表现，后续才能采样旧建筑。
+	const FScopedCastleSwayRest SwayRest(GetWorld(), true);
 	// 连续升级的中间 Actor 不触发生成，最后一次重组的结束信号统一释放导航。
 	const FScopedCastleNavigationChange NavigationChange(GetWorld(), this);
 	ACastleBuildingBase* CurrentBuilding = Building;

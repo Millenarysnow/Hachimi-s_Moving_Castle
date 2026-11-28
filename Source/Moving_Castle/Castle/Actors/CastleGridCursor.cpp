@@ -2,6 +2,10 @@
 
 #include "CastleGridCursor.h"
 
+#include "Castle/Visuals/CastleFloatingSwaySubsystem.h"
+
+#include "Castle/Controllers/CastlePlayerController.h"
+#include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -29,7 +33,9 @@ ACastleGridCursor::ACastleGridCursor()
 	SetActorHiddenInGame(true);
 
 	CursorMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CursorMesh"));
-	SetRootComponent(CursorMesh);
+	// 独立逻辑根保留棋盘给出的姿态，只将同帧刚体偏移施加到全息网格。
+	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("CursorRoot")));
+	CursorMesh->SetupAttachment(GetRootComponent());
 	CursorMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	CursorMesh->SetCanEverAffectNavigation(false);
 	CursorMesh->SetVisibility(true, true);
@@ -139,9 +145,22 @@ void ACastleGridCursor::ApplyTarget(const FCastleGridCursorTarget& Target, bool 
 		return;
 	}
 	SetActorHiddenInGame(false);
+
+	// 正式空岛及其微缩棋盘共用这个光标，但使用自己的世界坐标。
+	if (auto* Sway = GetWorld()->GetSubsystem<UCastleFloatingSwaySubsystem>())
+	{
+		Sway->RemoveCursor(*CursorMesh);
+		const auto* Player = Cast<ACastlePlayerController>(GetOwner());
+		if (Target.Surface != ECastleGridCursorSurface::Ground && (!Player || !Player->GetInteractiveSkyIsland()))
+		{
+			Sway->UpdateCursor(*CursorMesh);
+		}
+	}
 }
 
 void ACastleGridCursor::HideCursor()
 {
+	// 隐藏时释放快照，下一次显示以新目标为静息变换。
+	if (auto* Sway = GetWorld()->GetSubsystem<UCastleFloatingSwaySubsystem>()) { Sway->RemoveCursor(*CursorMesh); }
 	SetActorHiddenInGame(true);
 }

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CastleMainTowerBalloonComponent.h"
+
+#include "Castle/Visuals/CastleFloatingSwaySubsystem.h"
 #include "Audio/CastleAudioSubsystem.h"
 #include "Castle/MainMenu/CastleMenuModel.h"
 
@@ -360,6 +362,8 @@ void UCastleMainTowerBalloonComponent::DiscardPreparedTier()
 
 void UCastleMainTowerBalloonComponent::CommitPreparedTier(const float CurrentHealth, const float MaxHealth)
 {
+	// 取代旧吊挂与喷口之前撤回摇摆，外层扩层守卫统一收集新侧格与新套件。
+	const FScopedCastleSwayRest SwayRest(GetWorld(), true);
 	check(LiftTiers[PendingTierIndex].Mounts.Num() == PendingParts.Num());
 	check(IsValid(PendingFlight.Base) && IsValid(PendingFlight.Exhaust));
 	const FTowerLiftTier& Tier = LiftTiers[PendingTierIndex];

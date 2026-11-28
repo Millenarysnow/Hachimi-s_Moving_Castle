@@ -1,5 +1,7 @@
 #include "CastleMenuModel.h"
 
+#include "Castle/Visuals/CastleFloatingSwaySubsystem.h"
+
 #include "CastleBoard.h"
 #include "CastleBuildingBase.h"
 #include "CastleMainTowerBalloonComponent.h"
@@ -93,6 +95,8 @@ UCastleMenuModel* UCastleMenuModel::LoadForMenu(UObject* Owner, FString& Error)
 
 bool UCastleMenuRecorder::CaptureTower(TArray<FCastleMenuMeshBatch>& Out, FString& Error) const
 {
+	// 菜单以静止塔根为参考系，采样前撤销本局表现姿态。
+	const FScopedCastleSwayRest SwayRest(Board->GetWorld());
 	FCastleMenuModelBuilder Builder;
 	if (!Lift->CollectMenuTower(Builder, Error)) { return false; }
 	Out = MoveTemp(Builder.Batches);
@@ -126,6 +130,8 @@ bool UCastleMenuRecorder::Start(ACastleBoard& InBoard, FString& Error)
 void UCastleMenuRecorder::RecordRooms(const ACastleBoard& Source, const TArray<ACastleBuildingBase*>& Buildings)
 {
 	if (&Source != Board) { return; }
+	// PCG 提交中调用时会嵌套守卫，房间采样完毕才交回外层布局作用域。
+	const FScopedCastleSwayRest SwayRest(Board->GetWorld());
 	FCastleMenuModelBuilder Builder;
 	FString Error;
 	for (const ACastleBuildingBase* Building : Buildings)

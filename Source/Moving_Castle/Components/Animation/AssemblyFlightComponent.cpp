@@ -1,4 +1,6 @@
 #include "AssemblyFlightComponent.h"
+
+#include "Castle/Visuals/CastleFloatingSwaySubsystem.h"
 #include "CastleNavigationSubsystem.h"
 #include "Components/Building/BuildingGameplayRootComponent.h"
 
@@ -63,7 +65,8 @@ bool UAssemblyFlightComponent::CaptureParts(FString& OutError)
 	for (UStaticMeshComponent* Mesh : Meshes)
 	{
 		// 功能分支优先排除；即使组件可见或带有参与标签，也不创建飞行副本或改动其碰撞。
-		if (UBuildingGameplayRootComponent::IsInGameplayHierarchy(Mesh))
+		// 门体呈现副本跟随门自己的显隐，不参加建筑零件配对。
+		if (UBuildingGameplayRootComponent::IsInGameplayHierarchy(Mesh) || UCastleFloatingSwaySubsystem::IsPortalVisual(*Mesh))
 		{
 			continue;
 		}
@@ -154,6 +157,8 @@ bool UAssemblyFlightComponent::CaptureParts(FString& OutError)
 
 bool UAssemblyFlightComponent::StartAssembly()
 {
+	// 起播前按静息位置读取零件，播放期间由此组件独占表现。
+	const FScopedCastleSwayRest SwayRest(GetWorld(), true);
 	// 重播先恢复上一轮；只恢复本组件保存过的状态，不重建原模型组件、不影响其他 Actor。
 	ResetAssembly();
 	LastError.Reset();
@@ -320,6 +325,8 @@ void UAssemblyFlightComponent::RestoreCapturedState()
 
 void UAssemblyFlightComponent::ResetAssembly()
 {
+	// 取消和重播会恢复原件，退出最外层作用域后恢复已落成建筑的摇摆。
+	const FScopedCastleSwayRest SwayRest(GetWorld(), bIsPlaying);
 	const bool bWasPlaying = bIsPlaying;
 	SetComponentTickEnabled(false);
 	bIsPlaying = false;

@@ -1,5 +1,7 @@
 #include "CastleBuildingPCGSubsystem.h"
 
+#include "Castle/Visuals/CastleFloatingSwaySubsystem.h"
+
 #include "CastleBoard.h"
 #include "CastleBuildingBase.h"
 #include "CastleBuildingDefinition.h"
@@ -96,6 +98,8 @@ bool UCastleBuildingPCGSubsystem::RecomputeInternal(ACastleBoard* Board, const F
 		Error = FString::Printf(TEXT("棋盘 %s 未配置有效 PCGRuleSet。"), *GetPathNameSafe(Board));
 		return false;
 	}
+	// 连接件和其动画按静息原件求解，过渡结束后再将新件纳入同一相位。
+	const FScopedCastleSwayRest SwayRest(GetWorld(), true);
 	const UCastlePCGRuleSetDataAsset& Rules = *Board->PCGRuleSet;
 	CastleV4PCG::FOccupancy Occupancy;
 	TArray<ACastleBuildingBase*> Buildings;

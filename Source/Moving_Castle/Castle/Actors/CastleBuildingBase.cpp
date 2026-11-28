@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CastleBuildingBase.h"
+
+#include "Castle/Visuals/CastleFloatingSwaySubsystem.h"
 #include "Castle/Appearance/CastleBuildingColors.h"
 #include "Castle/Appearance/CastleBuildingIconIndex.h"
 #include "Castle/Items/CastleBadgeSubsystem.h"
@@ -109,6 +111,11 @@ void ACastleBuildingBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void ACastleBuildingBase::Destroyed()
 {
+	// 门体呈现独立登记，随建筑销毁同步注销，避免下一帧把正常拆除视为坏条目。
+	if (RoomTraitComponent)
+	{
+		if (auto* Sway = GetWorld()->GetSubsystem<UCastleFloatingSwaySubsystem>()) { Sway->UnregisterPortal(*RoomTraitComponent); }
+	}
 	// 拆除或合并销毁 Actor 前撤下已发布的贴花，连同动态材质解除引用。
 	for (UDecalComponent* Decal : FloorDecals)
 	{
@@ -193,6 +200,8 @@ void ACastleBuildingBase::ConsumeSkyIslandPortal()
 	check(RoomTrait == ECastleRoomTrait::SkyIslandPortal && IsValid(RoomTraitComponent));
 	// 先清除卡牌身份。离岛回收、拆回背包和其他观察者现在都只会读到普通房间。
 	RoomTrait = ECastleRoomTrait::None;
+	// 消耗传送门同时撤下其摇摆呈现，源组件的交互生命周期照常结束。
+	if (auto* Sway = GetWorld()->GetSubsystem<UCastleFloatingSwaySubsystem>()) { Sway->UnregisterPortal(*RoomTraitComponent); }
 	RoomTraitComponent->DestroyComponent();
 	RoomTraitComponent = nullptr;
 }
@@ -474,7 +483,8 @@ bool ACastleBuildingBase::ConfigureFloorDecals(const ACastleBoard& Board, FText&
 		Material->SetScalarParameterValue(NumberParameter.Name, static_cast<float>(Number - 1));
 		Material->SetScalarParameterValue(IconParameter.Name, static_cast<float>(IconIndex));
 
-		Decal->SetupAttachment(GameplayRoot);
+		// 贴花只投影到房间美术地板。挂在 Actor 的静止根下，便于和地板使用同一视觉偏移。
+		Decal->SetupAttachment(GetRootComponent());
 		Decal->SetWorldTransform(DecalWorldTransform);
 		Decal->DecalSize = FVector(12.0f, FloorDepth * 0.5f, FloorWidth * 0.5f);
 		Decal->SetDecalMaterial(Material);
