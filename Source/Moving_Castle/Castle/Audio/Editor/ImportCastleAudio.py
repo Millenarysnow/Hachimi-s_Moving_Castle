@@ -1,5 +1,8 @@
 """在启用 Python Editor Script Plugin 的编辑器内执行：
-py "<工作区>/Source/Moving_Castle/Castle/Audio/Editor/ImportCastleAudio.py" "<含 elevenlabs-v4 和 音乐 的目录>"
+
+py "<工作区>/Source/Moving_Castle/Castle/Audio/Editor/ImportCastleAudio.py"
+省略源音目录时使用项目已导入的 SoundWave，生成 Cue、三个 DA 并重绑正式剧本。
+需要从外部重新导入录音时，显式传入含 elevenlabs-v4 和 音乐 的目录。
 """
 
 import shutil
@@ -13,7 +16,6 @@ import unreal
 AUDIO_ROOT = "/Game/MovingCastle/Audio"
 SCRIPT_ROOT = "/Game/MovingCastle/Data/Tutorial"
 CONFIG_PATH = "/Game/MovingCastle/Data/Audio"
-CONFIG_NAME = "DA_AudioConfig"
 
 # 键和枚举名称直接对应，中文原名仅用于定位交付目录中的原始录音。
 BGM = {
@@ -202,16 +204,118 @@ def save_assets(assets):
             raise RuntimeError(f"音频资产保存失败：{asset.get_path_name()}")
 
 
+def load_or_create_asset(assets, folder, name, asset_class, factory):
+    """只操作精确包路径，遇到同名的异类资产立即报错。"""
+    path = f"{folder}/{name}"
+    if assets.does_asset_exist(path):
+        asset = assets.load_asset(path)
+    else:
+        asset = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, folder, asset_class, factory)
+    if asset is None or asset.get_class().get_path_name() != asset_class.get_path_name():
+        raise RuntimeError(f"资产无法加载或创建，或类型错误：{path}")
+    if asset.get_path_name() != f"{path}.{name}":
+        raise RuntimeError(f"资产路径为 {asset.get_path_name()}，预期 {path}.{name}")
+    return asset
+
+
+def build_cues(assets, sounds):
+    """将每条源录音绑定到对应 Cue 的 Wave Player，运行时的循环由 Cue 节点控制。"""
+    cues = {group: {} for group in sounds}
+    for group, group_sounds in sounds.items():
+        for name, wave in group_sounds.items():
+            cue = load_or_create_asset(
+                assets, f"{AUDIO_ROOT}/{group}", f"SC_{group}_{name}",
+                unreal.SoundCue.static_class(), unreal.SoundCueFactoryNew(),
+            )
+            if not unreal.CastleAudioAssetAuthoringLibrary.set_cue_wave_player(cue, wave, group == "BGM"):
+                raise RuntimeError(f"Cue 接线或校验失败：{cue.get_path_name()}，源录音 {wave.get_path_name()}")
+            cues[group][name] = cue
+    return cues
+
+
+def build_configs(assets, cues):
+    """按枚举和语义键填充 DA，已有 DA 的音量和冷却由作者维护。"""
+    configs = {}
+    for group, class_name in (
+        ("BGM", "CastleBGMAudioConfigDataAsset"),
+        ("SFX", "CastleSFXAudioConfigDataAsset"),
+        ("Voice", "CastleVoiceAudioConfigDataAsset"),
+    ):
+        asset_class = unreal.load_class(None, f"/Script/Moving_Castle.{class_name}")
+        if asset_class is None:
+            raise RuntimeError(f"编辑器尚未加载音频配置类型：{class_name}")
+        factory = unreal.DataAssetFactory()
+        factory.set_editor_property("data_asset_class", asset_class)
+        asset = load_or_create_asset(assets, CONFIG_PATH, f"DA_Audio{group}", asset_class, factory)
+        asset.modify()
+        configs[group] = asset
+
+    configs["BGM"].set_editor_property(
+        "tracks",
+        {getattr(unreal.CastleBGMTrack, event): cues["BGM"][name] for event, (name, _) in BGM.items()},
+    )
+    configs["SFX"].set_editor_property(
+        "events",
+        {getattr(unreal.CastleSFXEvent, event): cues["SFX"][name] for event, (name, _) in SFX.items()},
+    )
+    configs["SFX"].set_editor_property("alternate_main_tower_hit", cues["SFX"]["MainTowerHit_02"])
+    wangcai_keys = [f"Wangcai_{index:02}" for index in range(1, 4)]
+    configs["Voice"].set_editor_property("wangcai_voices", [cues["Voice"][key] for key in wangcai_keys])
+    configs["Voice"].set_editor_property("cry_bubble_voice", cues["Voice"]["CryBubble"])
+    # 剧情键直接从已审核的逐行映射收集，旺财占位符只表示短音池。
+    dialogue_keys = {
+        script_voice_key(binding) for bindings in SCRIPTS.values() for binding in bindings if binding != W
+    }
+    configs["Voice"].set_editor_property(
+        "dialogue_voices", {unreal.Name(key): cues["Voice"][key] for key in sorted(dialogue_keys)},
+    )
+    if not unreal.CastleAudioAssetAuthoringLibrary.validate_audio_assets(
+        configs["BGM"], configs["SFX"], configs["Voice"],
+    ):
+        raise RuntimeError(f"正式音频 DA 未通过 C++ 校验：{CONFIG_PATH}")
+    return configs
+
+
+def script_voice_key(binding):
+    """将剧本映射转成 FName 的文本，旺财行显式保留 None。"""
+    if binding == W:
+        return "None"
+    return f"Tutorial_{binding:02}" if isinstance(binding, int) else binding
+
+
+def bind_script_voices(script_rows):
+    """只修改语音键及旺财标志，保存之前复核每行写回内容和完整剧本。"""
+    for script, lines, bindings in script_rows:
+        script.modify()
+        for index, binding in enumerate(bindings):
+            line = lines[index]
+            line.set_editor_property("voice_key", unreal.Name(script_voice_key(binding)))
+            line.set_editor_property("use_wangcai_voice", binding == W)
+            # Unreal Python 返回 USTRUCT 的副本，修改后必须写回数组槽。
+            lines[index] = line
+        script.set_editor_property("lines", lines)
+        script.set_editor_property("require_voice_lines", True)
+        saved_lines = script.get_editor_property("lines")
+        if not script.get_editor_property("require_voice_lines") or len(saved_lines) != len(bindings):
+            raise RuntimeError(f"{script.get_path_name()} 语音行数组或正式语音标记写回失败。")
+        for index, (line, binding) in enumerate(zip(saved_lines, bindings), 1):
+            if (line.get_editor_property("use_wangcai_voice") != (binding == W)
+                    or line.get_editor_property("voice_key") != unreal.Name(script_voice_key(binding))):
+                raise RuntimeError(f"{script.get_path_name()} 第 {index} 行 VoiceKey 或旺财标志写回失败。")
+        if not unreal.CastleAudioAssetAuthoringLibrary.validate_dialogue_script(script):
+            raise RuntimeError(f"正式剧本未通过 C++ 校验：{script.get_path_name()}")
+
+
 def main(source_root, bImportAudio=True):
     script_rows = load_script_rows()
     if len(script_rows) != 20:
         raise RuntimeError(f"正式教程和空岛对话资产必须完整配置 20 个，实际找到 {len(script_rows)} 个。")
-    config_class = unreal.load_class(None, "/Script/Moving_Castle.CastleAudioConfigDataAsset")
-    if config_class is None:
-        raise RuntimeError("编辑器尚未加载 CastleAudioConfigDataAsset 反射类型。")
-    source_root = Path(source_root)
-    # 所有源音频都在开始导入之前验证，缺少单项时不会留下半批资产。
+    assets = unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
+    if not assets:
+        raise RuntimeError("当前编辑器无法取得 EditorAssetSubsystem。")
+    # 批量导入录音前核对所有源文件，Cue 迁移则只加载磁盘上的原有录音。
     if bImportAudio:
+        source_root = Path(source_root)
         for folder, filenames in (
             (source_root / "音乐" / "bgm", [f"{source}.mp3" for _, source in BGM.values()]),
             (source_root / "音乐" / "音效", [f"{source}.mp3" for _, source in SFX.values()] + ["攻击主塔2.mp3"]),
@@ -224,57 +328,23 @@ def main(source_root, bImportAudio=True):
         sounds = import_waves(source_root)
     else:
         sounds = load_existing_waves()
-    assets = unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
-    if not assets:
-        raise RuntimeError("当前编辑器无法取得 EditorAssetSubsystem。")
-    config_path = f"{CONFIG_PATH}/{CONFIG_NAME}"
-    if assets.does_asset_exist(config_path):
-        config = assets.load_asset(config_path)
-    else:
-        factory = unreal.DataAssetFactory()
-        factory.set_editor_property("data_asset_class", config_class)
-        config = unreal.AssetToolsHelpers.get_asset_tools().create_asset(CONFIG_NAME, CONFIG_PATH, config_class, factory)
-    if config is None or config.get_class().get_path_name() != config_class.get_path_name():
-        raise RuntimeError(f"无法加载或创建音频总表：{config_path}")
-    # 按配置资产中的枚举顺序写成数组，避免依赖 Python 对 C++ UEnum 的命名封装。
-    if not config.set_imported_audio_assets(
-        [sounds["BGM"][name] for name, _ in BGM.values()],
-        [sounds["SFX"][name] for name, _ in SFX.values()],
-        sounds["SFX"]["MainTowerHit_02"],
-        [sounds["Voice"][f"Wangcai_{index:02}"] for index in range(1, 4)],
-        sounds["Voice"]["CryBubble"],
-    ):
-        raise RuntimeError(f"正式音频总表未通过 C++ 音频配置校验：{config_path}")
-    for script, lines, bindings in script_rows:
-        for index, binding in enumerate(bindings):
-            line = lines[index]
-            voice_key = f"Tutorial_{binding:02}" if isinstance(binding, int) else binding
-            line.set_editor_property("voice_line", None if binding == W else sounds["Voice"][voice_key])
-            line.set_editor_property("use_wangcai_voice", binding == W)
-            # Unreal Python 将 USTRUCT 数组元素作为值返回，修改副本后必须写回数组槽。
-            lines[index] = line
-        script.set_editor_property("lines", lines)
-        script.set_editor_property("require_voice_lines", True)
-        saved_lines = script.get_editor_property("lines")
-        if not script.get_editor_property("require_voice_lines") or len(saved_lines) != len(bindings):
-            raise RuntimeError(f"{script.get_path_name()} 语音行数组或正式语音标记写回失败。")
-        for index, binding in enumerate(bindings):
-            line = saved_lines[index]
-            uses_wangcai = line.get_editor_property("use_wangcai_voice")
-            voice = line.get_editor_property("voice_line")
-            expected_voice = None if binding == W else sounds["Voice"][f"Tutorial_{binding:02}"] if isinstance(binding, int) else sounds["Voice"][binding]
-            if uses_wangcai != (binding == W) or (expected_voice and voice.get_path_name() != expected_voice.get_path_name()):
-                raise RuntimeError(f"{script.get_path_name()} 第 {index + 1} 行配音写回校验失败。")
-            if binding == W and voice is not None:
-                raise RuntimeError(f"{script.get_path_name()} 第 {index + 1} 行旺财语音槽仍保留了固定语音。")
+    cues = build_cues(assets, sounds)
+    configs = build_configs(assets, cues)
+    bind_script_voices(script_rows)
+
+    # 完整批次通过 C++ 校验后再落盘。重绑模式绝不保存或修改源 SoundWave。
     if bImportAudio:
         save_assets([sound for group in sounds.values() for sound in group.values()])
-    save_assets([config, *(script for script, _, _ in script_rows)])
-    unreal.log(f"CastleAudio 导入完成：BGM {len(sounds['BGM'])}，SFX {len(sounds['SFX'])}，"
-               f"Voice {len(sounds['Voice'])}，正式剧本 {len(script_rows)}。")
+    save_assets([cue for group in cues.values() for cue in group.values()])
+    save_assets([*configs.values(), *(script for script, _, _ in script_rows)])
+    unreal.log(f"CastleAudio Cue 生成完成：BGM {len(cues['BGM'])}，SFX {len(cues['SFX'])}，"
+               f"Voice {len(cues['Voice'])}，配置 {len(configs)}，正式剧本 {len(script_rows)}。")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise RuntimeError("用法：py ImportCastleAudio.py <音频交付根目录>")
-    main(sys.argv[1])
+    if len(sys.argv) == 1:
+        main(None, bImportAudio=False)
+    elif len(sys.argv) == 2:
+        main(sys.argv[1])
+    else:
+        raise RuntimeError("用法：py ImportCastleAudio.py [音频交付根目录]")

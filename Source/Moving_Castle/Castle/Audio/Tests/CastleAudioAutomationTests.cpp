@@ -1,8 +1,11 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
-#include "Audio/CastleAudioConfigDataAsset.h"
+#include "Audio/CastleAudioConfigValidation.h"
 #include "Audio/CastleAudioSettings.h"
 #include "Audio/CastleAudioSubsystem.h"
+#include "Audio/CastleBGMAudioConfigDataAsset.h"
+#include "Audio/CastleSFXAudioConfigDataAsset.h"
+#include "Audio/CastleVoiceAudioConfigDataAsset.h"
 #include "Castle/Automation/CastlePIEAutomation.h"
 #include "Castle/Components/CastleMainTowerComponent.h"
 #include "Castle/Controllers/CastlePlayerController.h"
@@ -12,6 +15,9 @@
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/PackageName.h"
+#include "Sound/SoundCue.h"
+#include "Sound/SoundNodeWavePlayer.h"
 #include "Sound/SoundWave.h"
 
 namespace
@@ -31,50 +37,80 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCastleAudioAssetValidationTest, "MovingCastle.
 
 bool FCastleAudioAssetValidationTest::RunTest(const FString&)
 {
-	const auto* Config = GetDefault<UCastleAudioSettings>()->AudioConfig.LoadSynchronous();
-	if (!TestNotNull(TEXT("项目设置可加载正式音频总表"), Config)) { return false; }
-	TestEqual(TEXT("音频总表资产路径"), Config->GetPathName(), FString(TEXT("/Game/MovingCastle/Data/Audio/DA_AudioConfig.DA_AudioConfig")));
+	const auto* Settings = GetDefault<UCastleAudioSettings>();
+	const auto* BGM = Settings->BGMAudioConfig.LoadSynchronous();
+	const auto* SFX = Settings->SFXAudioConfig.LoadSynchronous();
+	const auto* Voice = Settings->VoiceAudioConfig.LoadSynchronous();
+	if (!TestNotNull(TEXT("项目设置可加载正式音乐表"), BGM)
+		|| !TestNotNull(TEXT("项目设置可加载正式音效表"), SFX)
+		|| !TestNotNull(TEXT("项目设置可加载正式语音表"), Voice))
+	{
+		return false;
+	}
+	TestEqual(TEXT("正式音乐表路径"), BGM->GetPathName(), FString(TEXT("/Game/MovingCastle/Data/Audio/DA_AudioBGM.DA_AudioBGM")));
+	TestEqual(TEXT("正式音效表路径"), SFX->GetPathName(), FString(TEXT("/Game/MovingCastle/Data/Audio/DA_AudioSFX.DA_AudioSFX")));
+	TestEqual(TEXT("正式语音表路径"), Voice->GetPathName(), FString(TEXT("/Game/MovingCastle/Data/Audio/DA_AudioVoice.DA_AudioVoice")));
+	TestFalse(TEXT("旧音频总表已从磁盘移除"), FPackageName::DoesPackageExist(TEXT("/Game/MovingCastle/Data/Audio/DA_AudioConfig")));
+
 	FText Reason;
-	if (!TestTrue(TEXT("配置有四首循环 BGM、21 条音效、三条旺财音及气泡音"), Config->ValidateConfiguration(Reason)))
+	if (!BGM->ValidateConfiguration(Reason) || !SFX->ValidateConfiguration(Reason)
+		|| !Voice->ValidateConfiguration(Reason) || !CastleAudio::ValidateDisjointOneShotConfigs(*SFX, *Voice, Reason))
 	{
 		AddError(Reason.ToString());
 		return false;
 	}
-	const TCHAR* ExpectedBGM[] = {TEXT("SW_BGM_MainMenu"), TEXT("SW_BGM_Build"), TEXT("SW_BGM_Battle"), TEXT("SW_BGM_SkyIsland")};
+	TestEqual(TEXT("音乐音量沿用 0.6"), BGM->BGMVolume, 0.6f);
+	TestEqual(TEXT("音效音量沿用 0.85"), SFX->SFXVolume, 0.85f);
+	TestEqual(TEXT("语音音量沿用 1.0"), Voice->VoiceVolume, 1.0f);
+	TestEqual(TEXT("高频节流沿用 0.08 秒"), SFX->HighFreqSFXCooldown, 0.08f);
+
+	// 从 DA 和剧本的查表结果反查资产图，分别统计 Cue 与其录音，防止不同 Cue 指向同一波形。
+	TSet<const USoundCue*> Cues;
+	TSet<const USoundWave*> Waves;
+	const auto CheckCue = [this, &Cues, &Waves](const USoundCue* Cue, const TCHAR* Group, const TCHAR* Name, const bool bLoops)
+	{
+		const FString Suffix = FString::Printf(TEXT("%s_%s"), Group, Name);
+		const FString Root = FString::Printf(TEXT("/Game/MovingCastle/Audio/%s"), Group);
+		if (!TestNotNull(Suffix, Cue)) { return; }
+		TestEqual(Suffix, Cue->GetPathName(), FString::Printf(TEXT("%s/SC_%s.SC_%s"), *Root, *Suffix, *Suffix));
+		Cues.Add(Cue);
+		const auto* Player = Cast<USoundNodeWavePlayer>(Cue->FirstNode);
+		if (!TestNotNull(Suffix + TEXT(" 的根节点是 Wave Player"), Player)) { return; }
+		TestTrue(Suffix + TEXT(" 只包含根 Wave Player"),
+			Cue->AllNodes.Num() == 1 && Cue->AllNodes[0] == Player && Player->ChildNodes.IsEmpty());
+		TestEqual(Suffix + TEXT(" 的 Wave Player 循环属性"), !!Player->bLooping, bLoops);
+		const USoundWave* Source = Player->GetSoundWave();
+		if (TestNotNull(Suffix + TEXT(" 的源录音"), Source))
+		{
+			TestEqual(Suffix, Source->GetPathName(), FString::Printf(TEXT("%s/SW_%s.SW_%s"), *Root, *Suffix, *Suffix));
+			Waves.Add(Source);
+		}
+	};
+	const TCHAR* ExpectedBGM[] = {TEXT("MainMenu"), TEXT("Build"), TEXT("Battle"), TEXT("SkyIsland")};
 	for (int32 Index = 0; Index < UE_ARRAY_COUNT(ExpectedBGM); ++Index)
 	{
-		const FString ExpectedPath = FString::Printf(TEXT("/Game/MovingCastle/Audio/BGM/%s.%s"), ExpectedBGM[Index], ExpectedBGM[Index]);
-		TestEqual(FString::Printf(TEXT("BGM 顺序槽 %d"), Index), Config->BackgroundMusicTracks[Index]->GetPathName(), ExpectedPath);
+		const auto Track = static_cast<ECastleBGMTrack>(Index + static_cast<int32>(ECastleBGMTrack::MainMenu));
+		CheckCue(BGM->FindTrack(Track), TEXT("BGM"), ExpectedBGM[Index], true);
 	}
 	const TCHAR* ExpectedSFX[] = {
-		TEXT("SW_SFX_Interact"), TEXT("SW_SFX_ClosePanel"), TEXT("SW_SFX_Gamble"), TEXT("SW_SFX_Defeat"),
-		TEXT("SW_SFX_Build"), TEXT("SW_SFX_Victory"), TEXT("SW_SFX_Demolish"), TEXT("SW_SFX_BowShot"),
-		TEXT("SW_SFX_Button"), TEXT("SW_SFX_MainTowerHit_01"), TEXT("SW_SFX_BalloonPop"), TEXT("SW_SFX_CannonFire"),
-		TEXT("SW_SFX_ArrowFlight"), TEXT("SW_SFX_CrateLanded"), TEXT("SW_SFX_PageTurn"), TEXT("SW_SFX_Reward"),
-		TEXT("SW_SFX_Gold"), TEXT("SW_SFX_Bees"), TEXT("SW_SFX_EnterGame"), TEXT("SW_SFX_DragonFire")
+		TEXT("Interact"), TEXT("ClosePanel"), TEXT("Gamble"), TEXT("Defeat"), TEXT("Build"), TEXT("Victory"),
+		TEXT("Demolish"), TEXT("BowShot"), TEXT("Button"), TEXT("MainTowerHit_01"), TEXT("BalloonPop"),
+		TEXT("CannonFire"), TEXT("ArrowFlight"), TEXT("CrateLanded"), TEXT("PageTurn"), TEXT("Reward"),
+		TEXT("Gold"), TEXT("Bees"), TEXT("EnterGame"), TEXT("DragonFire")
 	};
+	static_assert(UE_ARRAY_COUNT(ExpectedSFX) == static_cast<int32>(ECastleSFXEvent::Count));
 	for (int32 Index = 0; Index < UE_ARRAY_COUNT(ExpectedSFX); ++Index)
 	{
-		const FString ExpectedPath = FString::Printf(TEXT("/Game/MovingCastle/Audio/SFX/%s.%s"), ExpectedSFX[Index], ExpectedSFX[Index]);
-		TestEqual(FString::Printf(TEXT("SFX 枚举槽 %d"), Index), Config->SoundEffects[Index]->GetPathName(), ExpectedPath);
+		CheckCue(SFX->Events.FindRef(static_cast<ECastleSFXEvent>(Index)), TEXT("SFX"), ExpectedSFX[Index], false);
 	}
-	TestEqual(TEXT("第二条主塔受击音效"), Config->AlternateMainTowerHit->GetPathName(),
-		FString(TEXT("/Game/MovingCastle/Audio/SFX/SW_SFX_MainTowerHit_02.SW_SFX_MainTowerHit_02")));
-	for (int32 Index = 0; Index < Config->WangcaiVoices.Num(); ++Index)
+	CheckCue(SFX->AlternateMainTowerHit, TEXT("SFX"), TEXT("MainTowerHit_02"), false);
+	CheckCue(Voice->CryBubbleVoice, TEXT("Voice"), TEXT("CryBubble"), false);
+	for (int32 Index = 0; Index < Voice->WangcaiVoices.Num(); ++Index)
 	{
-		const FString Name = FString::Printf(TEXT("SW_Voice_Wangcai_%02d"), Index + 1);
-		TestEqual(FString::Printf(TEXT("旺财语音 %d"), Index + 1), Config->WangcaiVoices[Index]->GetPathName(),
-			FString::Printf(TEXT("/Game/MovingCastle/Audio/Voice/%s.%s"), *Name, *Name));
+		const FString Name = FString::Printf(TEXT("Wangcai_%02d"), Index + 1);
+		CheckCue(Voice->WangcaiVoices[Index], TEXT("Voice"), *Name, false);
 	}
-	TestEqual(TEXT("城主气泡语音"), Config->CryBubbleVoice->GetPathName(),
-		FString(TEXT("/Game/MovingCastle/Audio/Voice/SW_Voice_CryBubble.SW_Voice_CryBubble")));
 
-	TSet<const USoundWave*> Waves;
-	for (const auto& Sound : Config->BackgroundMusicTracks) { Waves.Add(Sound); }
-	for (const auto& Sound : Config->SoundEffects) { Waves.Add(Sound); }
-	for (const auto& Sound : Config->WangcaiVoices) { Waves.Add(Sound); }
-	Waves.Add(Config->AlternateMainTowerHit);
-	Waves.Add(Config->CryBubbleVoice);
 	struct FExpectedScript { const TCHAR* Name; TArray<const TCHAR*> Voices; };
 	// 空后缀表示旺财短音池。数字为原始配音文件编号，S09 按资产行存储顺序验收。
 	const FExpectedScript Scripts[] = {
@@ -101,6 +137,7 @@ bool FCastleAudioAssetValidationTest::RunTest(const FString&)
 		{TEXT("Arrival_Gamble"), {TEXT("Arrival_Gamble_01"), nullptr, TEXT("Arrival_Gamble_02")}},
 	};
 	static_assert(UE_ARRAY_COUNT(Scripts) == 20);
+	TSet<FName> DialogueKeys;
 	for (const auto& Expected : Scripts)
 	{
 		const auto* Script = LoadCastleAudioDialogueForTest(Expected.Name);
@@ -111,25 +148,21 @@ bool FCastleAudioAssetValidationTest::RunTest(const FString&)
 		for (int32 Index = 0; Index < Script->Lines.Num(); ++Index)
 		{
 			const auto& Line = Script->Lines[Index];
-			const TCHAR* Voice = Expected.Voices[Index];
+			const TCHAR* ExpectedKey = Expected.Voices[Index];
 			const FString Label = FString::Printf(TEXT("%s 第 %d 行配音"), Expected.Name, Index + 1);
-			TestEqual(Label, Line.bUseWangcaiVoice, Voice == nullptr);
-			if (!Voice)
+			TestEqual(Label, Line.bUseWangcaiVoice, ExpectedKey == nullptr);
+			TestEqual(Label, Line.VoiceKey, ExpectedKey ? FName(ExpectedKey) : NAME_None);
+			if (ExpectedKey)
 			{
-				TestNull(Label, Line.VoiceLine.Get());
-				continue;
-			}
-			const auto* Sound = Cast<USoundWave>(Line.VoiceLine.Get());
-			if (TestNotNull(Label, Sound))
-			{
-				const FString ExpectedPath = FString::Printf(TEXT("/Game/MovingCastle/Audio/Voice/SW_Voice_%s.SW_Voice_%s"), Voice, Voice);
-				TestEqual(Label, Sound->GetPathName(), ExpectedPath);
-				TestTrue(Label, !Sound->bLooping && FMath::IsFinite(Sound->Duration) && Sound->Duration > 0.0f);
-				Waves.Add(Sound);
+				const FName Key(ExpectedKey);
+				DialogueKeys.Add(Key);
+				CheckCue(Voice->FindDialogueVoice(Key), TEXT("Voice"), ExpectedKey, false);
 			}
 		}
 	}
-	TestEqual(TEXT("总表和正式剧本共同引用 55 条不同录音"), Waves.Num(), 55);
+	TestEqual(TEXT("全部正式剧本覆盖 26 个独立剧情键"), DialogueKeys.Num(), 26);
+	TestEqual(TEXT("三张音频 DA 覆盖 55 个独立 Cue"), Cues.Num(), 55);
+	TestEqual(TEXT("55 个 Cue 一一对应 55 条原始录音"), Waves.Num(), 55);
 	return true;
 }
 
@@ -177,15 +210,23 @@ bool FCastleAudioRuntimeHooksTest::RunTest(const FString&)
 
 		FText Reason;
 		if (!TestTrue(TEXT("正式语音剧本启动"), Dialogue->PlayScript(Opening, Player, Reason))) { AddError(Reason.ToString()); return true; }
-		TestEqual(TEXT("首行选中首条录音"), Audio->GetCurrentVoiceSound(), Opening->Lines[0].VoiceLine.Get());
+		TestNotNull(TEXT("对话播放使用 SoundCue"), Cast<USoundCue>(Audio->GetCurrentVoiceSound()));
+		TestEqual(TEXT("首行 VoiceKey 选中第一条 Cue"), GetNameSafe(Audio->GetCurrentVoiceSound()), FString(TEXT("SC_Voice_Tutorial_01")));
 		Dialogue->AdvanceDialogueForAutomation();
-		TestEqual(TEXT("快进切换语音，替换上一句"), Audio->GetCurrentVoiceSound(), Opening->Lines[1].VoiceLine.Get());
+		TestEqual(TEXT("快进根据 VoiceKey 切换到第二条 Cue"), GetNameSafe(Audio->GetCurrentVoiceSound()), FString(TEXT("SC_Voice_Tutorial_02")));
 		for (int32 Index = 1; Index < Opening->Lines.Num(); ++Index) { Dialogue->AdvanceDialogueForAutomation(); }
 		TestFalse(TEXT("剧本顺序播放结束"), Dialogue->IsDialoguePlaying());
 		TestNull(TEXT("对话正常结束停止语音"), Audio->GetCurrentVoiceSound());
 		if (!TestTrue(TEXT("重新开始以验证取消"), Dialogue->PlayScript(Opening, Player, Reason))) { AddError(Reason.ToString()); return true; }
 		Dialogue->CancelForController(*Player);
 		TestNull(TEXT("控制器取消立即停止语音"), Audio->GetCurrentVoiceSound());
+
+		// 显式请求未知语音键必须报错并结束当前语音，不能借用旺财短音。
+		Audio->PlayDialogueVoice(FName(TEXT("Tutorial_01")), false);
+		AddExpectedMessage(TEXT("MissingAudioAutomationKey 未指向有效的非循环 Cue"),
+			ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+		Audio->PlayDialogueVoice(FName(TEXT("MissingAudioAutomationKey")), false);
+		TestNull(TEXT("未知 VoiceKey 被拒绝且上一句已停止"), Audio->GetCurrentVoiceSound());
 
 		auto* Temporary = NewObject<UCastleDialogueScriptDataAsset>();
 		auto& Line = Temporary->Lines.AddDefaulted_GetRef();

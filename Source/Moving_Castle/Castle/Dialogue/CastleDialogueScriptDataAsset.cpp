@@ -1,7 +1,8 @@
 #include "CastleDialogueScriptDataAsset.h"
 
+#include "Audio/CastleAudioSettings.h"
+#include "Audio/CastleVoiceAudioConfigDataAsset.h"
 #include "Moving_Castle.h"
-#include "Sound/SoundBase.h"
 
 bool UCastleDialogueScriptDataAsset::ValidateScript(FText& OutFailureReason) const
 {
@@ -23,6 +24,7 @@ bool UCastleDialogueScriptDataAsset::ValidateScript(FText& OutFailureReason) con
 
 	TSet<FName> LineIds;
 	FName FirstUnvoicedLine;
+	const UCastleVoiceAudioConfigDataAsset* VoiceConfig = nullptr;
 	for (int32 Index = 0; Index < Lines.Num(); ++Index)
 	{
 		const FCastleDialogueLine& Line = Lines[Index];
@@ -41,12 +43,33 @@ bool UCastleDialogueScriptDataAsset::ValidateScript(FText& OutFailureReason) con
 			break;
 		}
 		// 正式剧本必须逐行声明语音来源，临时剧本可以只提供文案。
-		if (!IsValid(Line.VoiceLine) && !Line.bUseWangcaiVoice)
+		if (!Line.VoiceKey.IsNone())
+		{
+			if (Line.bUseWangcaiVoice)
+			{
+				OutFailureReason = FText::FromString(FString::Printf(
+					TEXT("剧本 %s 第 %d 行 %s 同时配置了 VoiceKey %s 和旺财短音池。"),
+					*GetPathName(), Index + 1, *Line.LineId.ToString(), *Line.VoiceKey.ToString()));
+				break;
+			}
+			// 第一个按键取音的台词才需要加载语音表，结构校验也能用于无配音的临时剧本。
+			const auto& ConfigPath = GetDefault<UCastleAudioSettings>()->VoiceAudioConfig;
+			if (!VoiceConfig) { VoiceConfig = ConfigPath.LoadSynchronous(); }
+			if (!IsValid(VoiceConfig) || !VoiceConfig->FindDialogueVoice(Line.VoiceKey))
+			{
+				OutFailureReason = FText::FromString(FString::Printf(
+					TEXT("剧本 %s 第 %d 行 %s 的 VoiceKey %s 无法在语音配置 %s 中找到有效 Cue。"),
+					*GetPathName(), Index + 1, *Line.LineId.ToString(), *Line.VoiceKey.ToString(), *ConfigPath.ToString()));
+				break;
+			}
+		}
+		else if (!Line.bUseWangcaiVoice)
 		{
 			if (bRequireVoiceLines)
 			{
-				OutFailureReason = FText::Format(INVTEXT("剧本 {0} 行 {1} 缺少正式语音（VoiceLine 或 bUseWangcaiVoice）。"),
-					FText::FromString(GetPathName()), FText::FromName(Line.LineId));
+				OutFailureReason = FText::FromString(FString::Printf(
+					TEXT("剧本 %s 第 %d 行 %s 缺少正式语音（VoiceKey 或 bUseWangcaiVoice）。"),
+					*GetPathName(), Index + 1, *Line.LineId.ToString()));
 				break;
 			}
 			if (FirstUnvoicedLine.IsNone()) { FirstUnvoicedLine = Line.LineId; }

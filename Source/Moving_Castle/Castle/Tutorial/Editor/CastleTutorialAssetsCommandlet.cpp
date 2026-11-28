@@ -153,7 +153,7 @@ namespace
 						*Asset->GetPathName(), NewLines.Num());
 					return nullptr;
 				}
-				Row.VoiceLine = Original.VoiceLine;
+				Row.VoiceKey = Original.VoiceKey;
 				Row.bUseWangcaiVoice = Original.bUseWangcaiVoice;
 			}
 			if (Source.Left)

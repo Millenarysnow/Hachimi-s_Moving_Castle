@@ -7,7 +7,6 @@
 #include "Castle/Dialogue/CastleDialogueWidget.h"
 #include "Engine/World.h"
 #include "Moving_Castle.h"
-#include "Sound/SoundBase.h"
 #include "UObject/SoftObjectPath.h"
 
 namespace
@@ -203,7 +202,7 @@ void UCastleDialogueSubsystem::ShowCurrentLine()
 	}
 	const FCastleDialogueLine& Line = CurrentScript->Lines[CurrentLineIndex];
 	// 只有实际切行才发出语音请求；补全文字或重新解析按键不会重播当前句。
-	if (auto* Audio = UCastleAudioSubsystem::GetForWorld(GetWorld())) { Audio->PlayDialogueVoice(Line.VoiceLine, Line.bUseWangcaiVoice); }
+	if (auto* Audio = UCastleAudioSubsystem::GetForWorld(GetWorld())) { Audio->PlayDialogueVoice(Line.VoiceKey, Line.bUseWangcaiVoice); }
 	CurrentWidget->DisplayLine(Line, GetResolvedCurrentLineText(), CurrentScript->CharactersPerSecond);
 }
 

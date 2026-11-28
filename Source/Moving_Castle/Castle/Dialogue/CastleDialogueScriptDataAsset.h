@@ -5,7 +5,6 @@
 #include "CastleDialogueScriptDataAsset.generated.h"
 
 class UTexture2D;
-class USoundBase;
 
 /** 台词由哪一侧角色发言；旁白不偏向任一立绘。 */
 UENUM(BlueprintType)
@@ -54,9 +53,9 @@ struct MOVING_CASTLE_API FCastleDialogueLine
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "对话", meta = (MultiLine = "true"))
 	FText TextTemplate;
 
-	/** 独有台词使用固定语音，旺财则在音频总表的三条短音中抽取。 */
+	/** 独有台词按 DA_AudioVoice 查找 Cue。使用旺财短音池时此键必须为空。 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "对话|语音")
-	TObjectPtr<USoundBase> VoiceLine = nullptr;
+	FName VoiceKey = NAME_None;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "对话|语音")
 	bool bUseWangcaiVoice = false;
@@ -87,7 +86,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "对话|语音")
 	bool bRequireVoiceLines = false;
 
-	/** 检查行 ID 唯一、分支目标存在且只有末行能结束剧本。 */
+	/** 检查行 ID、分支结束条件以及每行与正式语音表的绑定。 */
 	bool ValidateScript(FText& OutFailureReason) const;
 	int32 FindLineIndex(FName LineId) const;
 
