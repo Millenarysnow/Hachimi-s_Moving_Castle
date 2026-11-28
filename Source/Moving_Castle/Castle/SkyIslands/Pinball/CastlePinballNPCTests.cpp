@@ -14,6 +14,7 @@
 #include "CastleBoard.h"
 #include "CastlePlayerController.h"
 #include "Components/TextBlock.h"
+#include "Components/TextRenderComponent.h"
 #include "Editor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -242,6 +243,10 @@ bool FCastlePinballIslandTest::RunTest(const FString&)
 		if (Stage == 1)
 		{
 			if (!TestNotNull(TEXT("命令生成验收岛"), Island)) { return true; }
+			// 验收岛只创建有实际读数的文字组件，包含配置倍率牌和 NPC 命中计数。
+			const TInlineComponentArray<UTextRenderComponent*> Labels(Island);
+			TestEqual(TEXT("弹珠盘只生成闸门数值牌和 NPC 命中牌"), Labels.Num(),
+				Island->Config->MultiplierGates.Num() + Island->NPCLabels.Num());
 			// 只看水平投影，避免到达点本身位于高处而掩盖盘面朝反方向的回归。
 			FVector ToArrival = Island->GetPlayerArrivalTransform().GetLocation() - Island->Playfield->GetComponentLocation();
 			ToArrival.Z = 0.0;

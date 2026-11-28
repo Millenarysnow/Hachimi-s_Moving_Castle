@@ -90,13 +90,11 @@ bool ACastlePinballNPCSkyIsland::OnInitializeIsland(const FCastleSkyIslandContex
 	// 飞行 Pawn 的相机臂把眼睛沿视角 Up 抬高 64 cm，预扣这段偏移让入岛准星对准控制台。
 	ArrivalView.Pitch -= FMath::RadiansToDegrees(FMath::Asin(64.0 / ToConsole.Size()));
 	Arrival->SetRelativeLocationAndRotation(ArrivalLocation, ArrivalView);
-	AddLabel({HalfLength + 65.0, 0.0, 88.0}, INVTEXT("PINBALL  |  E"), 28.0f);
 	// 滑车横移，导向套以同一枢轴偏航，预装的展示金币随套筒移动。
 	LauncherCarriage = AddPlayfieldMesh(CarriageMesh, {LaunchX, 0.0, 52.0});
 	LauncherBarrel = AddPlayfieldMesh(GuideMesh, {LaunchX, 0.0, 52.0});
 	LauncherAngle = (Config->LauncherMinAngle + Config->LauncherMaxAngle) * 0.5;
 	UpdateLauncher(0.0f);
-	AddLabel({HalfLength, 0.0, 28.0}, INVTEXT("COLLECTOR"), 23.0f);
 	for (const FCastlePinballPeg& Peg : Config->Pegs)
 	{
 		// 原作挡钉半径为 19 厘米，水平缩放后与本次模拟的圆形反弹区对齐。
@@ -105,6 +103,7 @@ bool ACastlePinballNPCSkyIsland::OnInitializeIsland(const FCastleSkyIslandContex
 	for (const FCastlePinballGate& Gate : Config->MultiplierGates)
 	{
 		const bool bMultiply = Gate.Mode == ECastlePinballGateMode::Multiply;
+		// 场景文字显示闸门的配置数值和 NPC 命中进度。投币方式由准星交互提示说明。
 		// 以原作 150 厘米门宽为基准，顶部数字由当前配置生成。
 		AddPlayfieldMesh(GateMesh, {Gate.Center.X, Gate.Center.Y, 0}, {1.0, Gate.Width / 150.0, 1.0});
 		AddLabel({Gate.Center.X + 9.0, Gate.Center.Y, 74.0},

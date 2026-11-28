@@ -202,9 +202,7 @@ ACastleGambleSkyIsland::ACastleGambleSkyIsland()
 	Roulette = MakeMachine(TEXT("Roulette"), ECastleGambleMachine::Roulette, RouletteMesh.Object, {-80, -550, 66});
 	Slot = MakeMachine(TEXT("SlotMachine"), ECastleGambleMachine::Slot, SlotMachineMesh.Object, {-10, 10, 114});
 	Recycler = MakeMachine(TEXT("BalloonRecycler"), ECastleGambleMachine::Recycler, BalloonRecyclerMesh.Object, {-40, 530, 116});
-	MakeLabel(TEXT("RouletteSign"), TEXT("ROULETTE"), {-120, -550, 250}, 36);
-	MakeLabel(TEXT("SlotSign"), TEXT("SLOT MACHINE"), {-50, 10, 295}, 33);
-	MakeLabel(TEXT("RecyclerSign"), TEXT("BALLOON RECYCLER"), {-70, 530, 295}, 32);
+	// 机台用途由准星交互提示说明，场景内的文字组件仅显示会变化的结算读数。
 	SlotResultLabel = MakeLabel(TEXT("SlotResult"), TEXT("READY"), {-106, 10, 155}, 24);
 	RecyclerResultLabel = MakeLabel(TEXT("RecyclerResult"), TEXT("READY"), {-126, 530, 155}, 24);
 	WheelCenter = CreateDefaultSubobject<USceneComponent>(TEXT("WheelCenter"));

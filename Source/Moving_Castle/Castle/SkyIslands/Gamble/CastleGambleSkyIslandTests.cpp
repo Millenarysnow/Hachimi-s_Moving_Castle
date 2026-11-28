@@ -23,6 +23,7 @@
 #include "Components/InputComponent.h"
 #include "Components/PanelWidget.h"
 #include "Components/TextBlock.h"
+#include "Components/TextRenderComponent.h"
 #include "Engine/Font.h"
 #include "Editor.h"
 #include "Engine/Engine.h"
@@ -103,6 +104,11 @@ bool FCastleGambleIslandAutomationTest::RunTest(const FString& Parameters)
 
 	auto* Island = World->SpawnActor<ACastleGambleSkyIsland>();
 	if (!TestNotNull(TEXT("原生赌博岛"), Island)) { return false; }
+	// 赌注未放置时只保留两块会随交易更新的机台结果屏。
+	const TInlineComponentArray<UTextRenderComponent*> Labels(Island);
+	TestEqual(TEXT("赌博岛只生成两块机台结果屏"), Labels.Num(), 2);
+	TestNotNull(TEXT("老虎机的动态结果屏"), Island->SlotResultLabel.Get());
+	TestNotNull(TEXT("回收机的动态结果屏"), Island->RecyclerResultLabel.Get());
 	// 只为隔离机台接上真实组件，生产入口从当前游戏世界解析这几项依赖。
 	Island->Config = DuplicateObject(Config, Island);
 	Island->Backpack = NewObject<UCastleBackpackComponent>(Island);

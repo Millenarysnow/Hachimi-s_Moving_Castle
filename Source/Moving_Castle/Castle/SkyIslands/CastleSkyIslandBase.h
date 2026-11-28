@@ -7,7 +7,6 @@
 
 class UCastleBadgeDataAsset;
 class UCastlePendingRoomReward;
-class UTextRenderComponent;
 struct FCastleGridCursorTarget;
 
 /** 基座的离开按钮只负责报告玩家意图，离岛、传送与关数提交由导演拥有。 */
@@ -64,7 +63,6 @@ private:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Platform;
 	/** 整座岛屿的合并视觉网格不参与碰撞，交互射线仍由玩法组件独立接收。 */
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> IslandArt;
-	UPROPERTY(VisibleAnywhere) TObjectPtr<UTextRenderComponent> Title;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> ArrivalAnchor;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UCastleSkyIslandDepartureComponent> Departure;
 	/** 保存预期资产路径，使初始化失败日志能指出缺失的具体美术网格。 */
