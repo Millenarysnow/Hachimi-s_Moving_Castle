@@ -301,7 +301,8 @@ def inventory(d, layouts):
     root = d.panel("CardRoot", None)
     d.pictures("CardFrames", FRAMES, root, (0, 0, 74, 104))
     d.image("EmptyFrame", "Card_Empty", root, (0, 0, 74, 104))
-    d.pictures("CardThumbs", THUMBS, root, (5, 19, 64, 56))
+    # 缩略图上移 4 个逻辑像素，给下方的数字和等级留出独立的行距。
+    d.pictures("CardThumbs", THUMBS, root, (5, 15, 64, 56))
     d.text("CardStats", root, (3, 77, 68, 24), 15, color=WARM, justify=ue.TextJustify.CENTER)
     d.image("SelectedFrame", "Card_Selected", root, (0, 0, 74, 104))
     card = d.finish()
@@ -367,10 +368,14 @@ def bench_slot(d):
     return d.finish()
 
 
+SHOP_DETAIL_HEIGHT = 264
+
+
 def shop_detail(d):
     d.begin("Shop/WBP_ShopCardDetail")
     root = d.panel("DetailRoot", None)
-    d.image("PanelBg", "Panel_Paper", root, (0, 0, 254, 248))
+    # 文本布局保持原高度，底板向下延伸 16 个逻辑像素以留出下边距。
+    d.image("PanelBg", "Panel_Paper", root, (0, 0, 254, SHOP_DETAIL_HEIGHT))
     accent = d.add(ue.Image, "ColorAccent", root, (16, 12, 222, 4))
     d.library.configure_image_brush(accent, None, vector(222, 4), False, ue.Margin(), WHITE)
     d.text("BuildingNameText", root, (16, 20, 222, 27), 18, color=DARK)
@@ -409,7 +414,7 @@ def shop(d, layouts):
         d.image("PeekIcon" if icon == "peek" else "TopCloseIcon", f"Icon_{icon}", header, (x + 11, 19, 30, 30))
         d.button(name, header, (x, 11, 52, 46)).set_tool_tip_text(tooltip)
 
-    detail_rect = {**rects["#shop-detail"], "height": 248}
+    detail_rect = {**rects["#shop-detail"], "height": SHOP_DETAIL_HEIGHT}
     place(d, detail, "CardDetailPanel", root, detail_rect, PASS)
     toast = d.add(ue.Border, "ToastContainer", root, (0, 121, 490, 42), anchor=(.5, 0), align=(.5, 0))
     toast.set_padding(ue.Margin(8, 7, 8, 6))

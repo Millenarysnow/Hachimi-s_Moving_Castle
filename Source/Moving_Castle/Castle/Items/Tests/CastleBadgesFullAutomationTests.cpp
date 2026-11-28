@@ -736,6 +736,15 @@ bool FCastleBadgeEnemyAttackIntegrationTest::RunTest(const FString&)
 	bool bReplacement = false;
 	if (!TestTrue(TEXT("装备正式气球扣"), UCastleItemGrantLibrary::TryGrantBadge(Clasp, Game.Badges, bReplacement, Reason))) { return false; }
 	const FVector TowerTarget = Tower->GetTargetLocation();
+	FCastleTowerPrism TowerPrism;
+	FString GeometryError;
+	if (!TestTrue(TEXT("读取正式塔身几何"), Tower->GetTowerShaftPrism(TowerPrism, GeometryError)))
+	{
+		AddError(GeometryError);
+		return false;
+	}
+	// 飞行敌人按实际塔身表面判定射程。在侧面外 50 cm 生成，进入近战射程且不会出生在塔体内部。
+	const FVector AttackOrigin = TowerTarget + TowerPrism.Rotation.GetAxisX() * (TowerPrism.HalfSize.X + 50.0);
 	const float LethalDamage = Tower->MaxHealth;
 
 	// 护盾在敌人的选目标范围外，但仍已展开。若阻止死亡，必然由主塔敌伤入口消耗该盾。
@@ -747,7 +756,7 @@ bool FCastleBadgeEnemyAttackIntegrationTest::RunTest(const FString&)
 			&& Shields->UpsertActiveShield(ShieldOwner, TowerTarget + FVector(12000, 0, 0), 200, 9, 0) != 0)) { return false; }
 		TArray<FCastleMassUnitHandle> Spawned;
 		if (!TestTrue(Name + TEXT(" 生成真实攻击实体"), Game.Units().SpawnUnits(Enemy,
-			{FTransform(TowerTarget + FVector(100, 0, 0))}, Spawned, Reason))) { return false; }
+			{FTransform(AttackOrigin)}, Spawned, Reason))) { return false; }
 		ResolveAttack();
 		Game.Manager().DestroyEntity(Spawned[0].Entity);
 		int32 Live = 0, Capacity = 0;

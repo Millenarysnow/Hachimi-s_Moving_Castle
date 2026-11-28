@@ -90,6 +90,7 @@ namespace
 			{
 			case EAction::Up:
 			case EAction::Down:
+			case EAction::ScrollThenCloseShop:
 			{
 				// 从真实视口入口注入滚轮，覆盖引擎方向事件和轴事件的分发；不直接调用被测切换函数。
 				const FGeometry& Geometry = Viewport->GetCachedGeometry();
@@ -97,6 +98,14 @@ namespace
 				const float Delta = Step.Action == EAction::Up ? 1.0f : -1.0f;
 				const FPointerEvent Event(0u, 0u, Position, Position, TSet<FKey>(), FKey(), Delta, FModifierKeysState());
 				Viewport->OnMouseWheel(Geometry, Event);
+				if (Step.Action == EAction::ScrollThenCloseShop)
+				{
+					// 刻意在 PlayerInput 消费滚轮前关店，复现同帧由模态输入切回游戏的边界。
+					bActionSucceeded = Test.TestTrue(TEXT("滚轮入队前商店拥有模态输入"),
+						Shop.IsShopOpen() && Controller->IsModalInputActive());
+					Shop.CloseShop();
+					bActionSucceeded &= Test.TestFalse(TEXT("关闭商店后恢复游戏输入"), Controller->IsModalInputActive());
+				}
 				break;
 			}
 			case EAction::EnterDesignMode:
@@ -155,11 +164,6 @@ namespace
 				if (!bActionSucceeded) { Test.AddError(Reason.ToString()); }
 				break;
 			}
-			case EAction::CloseShop:
-				Shop.CloseShop();
-				// 游戏输入模式重设会清空本帧的输入队列。等视口恢复后再注入下一次真实滚轮事件。
-				ResumeInputAfterFrame = GFrameCounter + 3;
-				break;
 			case EAction::RestoreCards:
 				bActionSucceeded = RestoreCards(Backpack);
 				break;
@@ -167,13 +171,16 @@ namespace
 				checkNoEntry(); // 第一项只验证初始状态，没有输入动作。
 				break;
 			}
+			// 自动化命令与 PIE Tick 的频率不同，跨过完整的帧后再读取输入结果或提交下一项。
+			// 关店后 Slate 还需执行玩家提交的聚焦与捕获操作，等视口完成输入模式交接后再注入下一格滚轮。
+			ResumeInputAfterFrame = GFrameCounter + (Step.Action == EAction::ScrollThenCloseShop ? 5 : 2);
 			if (!bActionSucceeded) { Finish(Backpack, Shop); }
 			return !bActionSucceeded;
 		}
 
 	private:
 		enum class EAction { Initial, Up, Down, EnterDesignMode, EnterClassicMode, ClickFirstSlot, ClickSecondSlot,
-			Zero, One, ReduceCards, RestoreCards, OpenShop, CloseShop };
+			Zero, One, ReduceCards, RestoreCards, OpenShop, ScrollThenCloseShop };
 		struct FStep
 		{
 			EAction Action;
@@ -207,7 +214,7 @@ namespace
 			{EAction::RestoreCards, 0, TEXT("还原测试库存")},
 			{EAction::OpenShop, 0, TEXT("实际商店接管游戏输入")},
 			{EAction::Down, 0, TEXT("商店开启时滚轮不移动建造栏选中项")},
-			{EAction::CloseShop, 0, TEXT("关闭商店不修改选中项")},
+			{EAction::ScrollThenCloseShop, 0, TEXT("滚轮与关闭商店同帧不修改选中项")},
 			{EAction::Down, 1, TEXT("关闭商店后滚轮恢复切换")},
 			{EAction::One, 0, TEXT("数字键 1 仍直选首槽")}
 		};

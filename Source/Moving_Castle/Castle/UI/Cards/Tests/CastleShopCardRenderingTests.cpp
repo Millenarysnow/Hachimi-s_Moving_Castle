@@ -490,11 +490,30 @@ namespace
 		bool ReadCardSpans(bool bHorizontal, int32& OutNegativeSide, int32& OutPositiveSide) const
 		{
 			// 读取最终经过 Retainer、材质和 UMG 绘制的牌位，而不是把材质参数本身当成视觉结果。
+			FSlateApplication& Slate = FSlateApplication::Get();
+			const TSharedRef<SWidget> CardWidget = Card->GetCachedWidget().ToSharedRef();
 			TArray<FColor> Pixels;
 			FIntVector Size;
 			if (!Test.TestTrue(TEXT("能读回最终的 UMG 牌面像素"), FSlateApplication::Get().TakeScreenshot(
-				Card->GetCachedWidget().ToSharedRef(), Pixels, Size) && Size.X > 32 && Size.Y > 32)) { return false; }
-			const FColor Background = Pixels[0]; // 圆角之外是等色商店底板。
+				CardWidget, Pixels, Size) && Size.X > 32 && Size.Y > 32)) { return false; }
+
+			// 只隐藏透视合成层，立即读取同一取景区的衬底、切角框和价格条，再原样恢复牌面。
+			// 对应像素相减才能量出活动牌的边界，角落的单个参照颜色会把固定卡座算入轮廓。
+			const FName OpacityParameter(TEXT("CardOpacity"));
+			float OriginalOpacity = 0.0f;
+			if (!Test.TestTrue(TEXT("透视材质提供卡牌合成透明度"), Projection->GetScalarParameterValue(
+				FMaterialParameterInfo(OpacityParameter), OriginalOpacity) && OriginalOpacity > 0.0f)) { return false; }
+			TArray<FColor> BackgroundPixels;
+			FIntVector BackgroundSize;
+			Projection->SetScalarParameterValue(OpacityParameter, 0.0f);
+			const bool bCapturedBackground = Slate.TakeScreenshot(CardWidget, BackgroundPixels, BackgroundSize);
+			Projection->SetScalarParameterValue(OpacityParameter, OriginalOpacity);
+			// Slate 截图接口只写入 X 和 Y，像素缓冲没有第三维。
+			if (!Test.TestTrue(TEXT("能读取相同尺寸的卡座参照图"), bCapturedBackground
+				&& BackgroundSize.X == Size.X && BackgroundSize.Y == Size.Y))
+			{
+				return false;
+			}
 			// 横拖比较左右两列的高度，纵拖比较上下两行的宽度；避开圆角最外沿。
 			const int32 SliceCount = bHorizontal ? Size.X : Size.Y;
 			const int32 SpanLength = bHorizontal ? Size.Y : Size.X;
@@ -503,9 +522,11 @@ namespace
 				int32 First = SpanLength, Last = -1;
 				for (int32 Index = 0; Index < SpanLength; ++Index)
 				{
-					const FColor Pixel = Pixels[bHorizontal ? Index * Size.X + Slice : Slice * Size.X + Index];
+					const int32 PixelIndex = bHorizontal ? Index * Size.X + Slice : Slice * Size.X + Index;
+					const FColor Pixel = Pixels[PixelIndex];
+					const FColor Background = BackgroundPixels[PixelIndex];
 					if (FMath::Max3(FMath::Abs(Pixel.R - Background.R), FMath::Abs(Pixel.G - Background.G),
-						FMath::Abs(Pixel.B - Background.B)) > 36)
+						FMath::Abs(Pixel.B - Background.B)) > 18)
 					{
 						First = FMath::Min(First, Index);
 						Last = FMath::Max(Last, Index);
