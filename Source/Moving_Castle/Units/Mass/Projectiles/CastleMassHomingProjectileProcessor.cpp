@@ -11,6 +11,7 @@
 #include "MassExecutionContext.h"
 #include "MassMovementFragments.h"
 #include "Moving_Castle.h"
+#include "VFX/CastleCombatVFXSubsystem.h"
 
 namespace CastleMassHomingProjectile
 {
@@ -29,7 +30,7 @@ UCastleMassHomingProjectileProcessor::UCastleMassHomingProjectileProcessor()
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::All);
 	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::Movement;
 	ExecutionOrder.ExecuteAfter.Add(UCastleMassMovementProcessor::StaticClass()->GetFName());
-	// 命中循环只读数值并累计吸血基数；在游戏线程离开查询后才访问主塔与生命委托。
+	// 命中循环在游戏线程提交受击表现；离开查询后才访问主塔与生命委托。
 	bRequiresGameThreadExecution = true;
 }
 
@@ -77,7 +78,8 @@ void UCastleMassHomingProjectileProcessor::Execute(FMassEntityManager& EntityMan
 		}
 	});
 
-	ProjectileQuery.ForEachEntityChunk(Context, [&Enemies, &EntityManager, DeltaTime, LifestealFraction, &ArrowHitDamage](FMassExecutionContext& Chunk)
+	UCastleCombatVFXSubsystem* VFX = GetWorld()->GetSubsystem<UCastleCombatVFXSubsystem>();
+	ProjectileQuery.ForEachEntityChunk(Context, [&Enemies, &EntityManager, DeltaTime, LifestealFraction, &ArrowHitDamage, VFX](FMassExecutionContext& Chunk)
 	{
 		const auto Homings = Chunk.GetFragmentView<FCastleMassHomingProjectileFragment>();
 		const auto Projectiles = Chunk.GetMutableFragmentView<FCastleMassProjectileFragment>();
@@ -145,6 +147,12 @@ void UCastleMassHomingProjectileProcessor::Execute(FMassEntityManager& EntityMan
 				if (Homings[It].bArcherTowerArrow && LifestealFraction > 0.0f) { ArrowHitDamage += Projectile.Damage; }
 				// 复用生命归零的死亡约定；比较后减法避免负生命，也不通过上限夹紧修正输入伤害。
 				Enemy->Unit->Health = Projectile.Damage >= Enemy->Unit->Health ? 0.0f : Enemy->Unit->Health - Projectile.Damage;
+				if (Projectile.Damage > 0.0f)
+				{
+					// 粒子取被命中敌人的中心，避免高速弹的帧末位置越过目标。
+					VFX->NotifyEnemyHit(Target, Enemy->Location,
+						Homings[It].bArcherTowerArrow ? ECastleEnemyHitVFX::Arrow : ECastleEnemyHitVFX::Cannon);
+				}
 				Units[It].Health = 0.0f;
 				Velocity = FVector::ZeroVector;
 			}

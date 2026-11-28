@@ -23,6 +23,7 @@
 #include "Enemies/CastleMassEnemyRangedAttackFragments.h"
 #include "CastleMainTowerComponent.h"
 #include "Moving_Castle.h"
+#include "VFX/CastleCombatVFXSubsystem.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogCastleMassHomingProjectile, Log, All);
 
@@ -207,6 +208,16 @@ bool UCastleMassUnitSubsystem::ApplyImmediateDamageToEnemy(const FCastleMassUnit
 		{
 			// 这是契约要求的死亡归零规则；输入事先验证，不用夹紧修复非法伤害。
 			Unit->Health = FMath::Max(0.0f, Unit->Health - Damage);
+			if (Damage > 0.0f)
+			{
+				// 即时战斗伤害按当前实体位置反馈。批量伤害与清场仍走独立路径。
+				const auto* Transform = View.GetFragmentDataPtr<FTransformFragment>();
+				if (ensureMsgf(Transform, TEXT("世界 %s 的受击敌人 %d 缺少 Transform Fragment。"), *GetPathNameSafe(GetWorld()), Enemy.Entity.Index))
+				{
+					GetWorld()->GetSubsystem<UCastleCombatVFXSubsystem>()->NotifyEnemyHit(Enemy.Entity,
+						Transform->GetTransform().GetLocation(), ECastleEnemyHitVFX::Immediate);
+				}
+			}
 			return true;
 		}
 	}
