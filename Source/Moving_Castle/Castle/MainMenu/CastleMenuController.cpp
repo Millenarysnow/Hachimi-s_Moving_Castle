@@ -4,16 +4,15 @@
 #include "CastleMenuModel.h"
 #include "CastleMenuStage.h"
 #include "Castle/Input/CastleControlMode.h"
+#include "Castle/Loading/CastleLoadingScreenSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/Texture2D.h"
 #include "EngineUtils.h"
-#include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Materials/MaterialInterface.h"
-#include "Misc/PackageName.h"
 #include "Moving_Castle.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Images/SImage.h"
@@ -284,7 +283,6 @@ void ACastleMenuController::BeginPlay()
 	GetWorld()->GetGameViewport()->AddViewportWidgetContent(Menu.ToSharedRef(), 10);
 	if (!Menu->Error.IsEmpty()) { Report(Menu->Error); return; }
 	FocusMenuWidget(Menu->FirstChoice);
-	FailureHandle = GEngine->OnTravelFailure().AddUObject(this, &ACastleMenuController::TravelFailed);
 	FString Error;
 	const UCastleMenuModel* Model = UCastleMenuModel::LoadForMenu(this, Error);
 	if (!Model || !Stage->ShowModel(*Model, Error)) { Report(Error); return; }
@@ -352,41 +350,47 @@ void ACastleMenuController::FocusMenuWidget(const TSharedPtr<SWidget>& Widget)
 
 FReply ACastleMenuController::TravelTo(FName Map, TOptional<ECastleControlMode> NewMode)
 {
-	if (!FPackageName::DoesPackageExist(Map.ToString()))
+	auto* Loading = UCastleLoadingScreenSubsystem::Get(GetWorld());
+	if (!Loading)
 	{
-		Report(FString::Printf(TEXT("无法进入地图 %s，地图包缺失。"), *Map.ToString()));
+		Report(FString::Printf(TEXT("无法进入地图 %s，缺少加载子系统。"), *Map.ToString()));
 		return FReply::Handled();
 	}
-	if (NewMode.IsSet())
+	auto* Session = GetGameInstance()->GetSubsystem<UCastleMenuSessionSubsystem>();
+	if (NewMode.IsSet() && !Session)
 	{
-		auto* Session = GetGameInstance()->GetSubsystem<UCastleMenuSessionSubsystem>();
-		if (!Session)
-		{
-			Report(TEXT("无法确认操作模式，当前 GameInstance 缺少菜单会话。"));
-			return FReply::Handled();
-		}
-		// 仅操作预设使用既有的配置保存入口。首次确认标记随 GameInstance 跨图存在。
-		CastleControlInput::SaveMode(NewMode.GetValue());
-		Session->bHasChosenControlModeThisSession = true;
-		UE_LOG(LogMoving_Castle, Display, TEXT("开始菜单已确认操作模式：%s。"),
-			NewMode.GetValue() == ECastleControlMode::Classic ? TEXT("经典") : TEXT("设计"));
-		CancelControlMode();
+		Report(TEXT("无法确认操作模式，当前 GameInstance 缺少菜单会话。"));
+		return FReply::Handled();
 	}
-	bLeaving = true;
-	// 只有地图检查通过后才播放进入游戏的跨图短音。
-	UCastleAudioSubsystem::PlaySFX(GetWorld(), ECastleSFXEvent::EnterGame);
-	UE_LOG(LogMoving_Castle, Display, TEXT("开始菜单请求进入地图 %s。"), *Map.ToString());
-	UGameplayStatics::OpenLevel(this, Map);
+	FString Error;
+	Loading->TravelToMap(Map, Error, FSimpleDelegate::CreateLambda([this, Map, NewMode, Session]
+	{
+		// 旅行通过校验后才保存模式、收起卡片并播放进入音效。
+		if (NewMode.IsSet())
+		{
+			CastleControlInput::SaveMode(NewMode.GetValue());
+			Session->bHasChosenControlModeThisSession = true;
+			UE_LOG(LogMoving_Castle, Display, TEXT("开始菜单已确认操作模式：%s。"),
+				NewMode.GetValue() == ECastleControlMode::Classic ? TEXT("经典") : TEXT("设计"));
+			CancelControlMode();
+		}
+		bLeaving = true;
+		Menu->ErrorText->SetText(FText::GetEmpty());
+		UCastleAudioSubsystem::PlaySFX(GetWorld(), ECastleSFXEvent::EnterGame);
+		UE_LOG(LogMoving_Castle, Display, TEXT("开始菜单请求进入地图 %s。"), *Map.ToString());
+	}), FCastleLoadingFailure::CreateUObject(this, &ThisClass::TravelFailed));
+	if (!Error.IsEmpty())
+	{
+		TravelFailed(Error);
+	}
 	return FReply::Handled();
 }
 
-void ACastleMenuController::TravelFailed(UWorld* World, ETravelFailure::Type Type, const FString& Detail)
+void ACastleMenuController::TravelFailed(const FString& Detail)
 {
-	if (World == GetWorld() && bLeaving)
-	{
-		bLeaving = false;
-		Report(FString::Printf(TEXT("离开菜单失败（%s）：%s"), ETravelFailure::ToString(Type), *Detail));
-	}
+	// 加载层记录原始原因，菜单恢复输入并保留错误提示。
+	bLeaving = false;
+	Menu->ErrorText->SetText(FText::FromString(Detail));
 }
 
 void ACastleMenuController::Report(const FString& Error)
@@ -397,7 +401,6 @@ void ACastleMenuController::Report(const FString& Error)
 
 void ACastleMenuController::EndPlay(const EEndPlayReason::Type Reason)
 {
-	if (GEngine) { GEngine->OnTravelFailure().Remove(FailureHandle); }
 	if (Menu && GetWorld()->GetGameViewport()) { GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(Menu.ToSharedRef()); }
 	Menu.Reset();
 	Super::EndPlay(Reason);

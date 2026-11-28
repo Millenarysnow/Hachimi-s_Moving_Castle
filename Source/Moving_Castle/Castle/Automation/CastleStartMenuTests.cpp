@@ -2,13 +2,13 @@
 
 #include "Castle/Automation/CastlePIEAutomation.h"
 #include "Castle/Input/CastleControlMode.h"
+#include "Castle/Loading/CastleLoadingScreenSubsystem.h"
 #include "Castle/MainMenu/CastleMenuController.h"
 #include "Castle/MainMenu/CastleMenuStage.h"
 #include "CastlePlayerController.h"
 #include "Engine/Texture2D.h"
 #include "EngineUtils.h"
 #include "HAL/FileManager.h"
-#include "Kismet/GameplayStatics.h"
 #include "Misc/ConfigCacheIni.h"
 #include "UnrealClient.h"
 #include "Widgets/SWidget.h"
@@ -40,15 +40,19 @@ bool FCastleStartMenuSessionTest::RunTest(const FString& Parameters)
 		APlayerController* Player = World->GetFirstPlayerController();
 		auto* Session = World->GetGameInstance()->GetSubsystem<UCastleMenuSessionSubsystem>();
 		if (!TestNotNull(TEXT("PIE 已注册菜单会话子系统"), Session)) { return true; }
+		auto* Loading = UCastleLoadingScreenSubsystem::Get(World);
+		if (!TestNotNull(TEXT("PIE 已注册后台加载子系统"), Loading)) { return true; }
 		if (Phase == 3)
 		{
 			auto* MainPlayer = Cast<ACastlePlayerController>(Player);
-			if (!MainPlayer || !World->GetMapName().EndsWith(TEXT("MainMap"))) { return false; }
+			if (!MainPlayer || !World->GetMapName().EndsWith(TEXT("MainMap")) || Loading->IsTravelInProgress()) { return false; }
 			FString StoredMode;
 			const bool bLoadedMode = GConfig->GetString(Section, Key, StoredMode, GGameUserSettingsIni);
 			TestTrue(TEXT("确认模式后立即进入主地图"), World->GetMapName().EndsWith(TEXT("MainMap")));
 			TestTrue(TEXT("确认的设计模式已写入既有设置入口"), bLoadedMode && StoredMode == TEXT("Design"));
-			UGameplayStatics::OpenLevel(World, FName(TEXT("/Game/MovingCastle/Maps/StartMenu")));
+			FString Error;
+			const bool bAccepted = Loading->TravelToMap(FName(StartMap), Error);
+			if (!TestTrue(FString::Printf(TEXT("主地图可异步回到开始菜单 %s"), *Error), bAccepted)) { return true; }
 			++Phase;
 			return false;
 		}
@@ -78,6 +82,10 @@ bool FCastleStartMenuSessionTest::RunTest(const FString& Parameters)
 		}
 		if (Phase == 1)
 		{
+			// 从菜单请求一个不存在的地图，下一次点击验证错误后仍能操作。
+			AddExpectedError(TEXT("目标地图包缺失或不是长包名"), EAutomationExpectedErrorFlags::Contains, 1);
+			Menu->TravelTo(FName(TEXT("/Game/MovingCastle/Maps/W2_SessionMissingMap")));
+			TestFalse(TEXT("地图路径非法时菜单不会锁定"), Menu->bLeaving || Loading->IsTravelInProgress());
 			Menu->Choose(ECastleMenuAction::Play);
 			TestTrue(TEXT("首次点击开始只打开模式选择层"), Menu->bModeSelectionOpen && !Menu->bLeaving);
 			Menu->CancelControlMode();
@@ -97,10 +105,12 @@ bool FCastleStartMenuSessionTest::RunTest(const FString& Parameters)
 			Menu->ConfirmControlMode(ECastleControlMode::Design);
 			TestTrue(TEXT("确认设置会话标记并请求进入正式地图"), Session->bHasChosenControlModeThisSession && Menu->bLeaving);
 			TestFalse(TEXT("确认后收起模式面板"), Menu->bModeSelectionOpen);
+			TestTrue(TEXT("确认后同一帧挂载加载层"), Loading->IsTravelInProgress());
 			++Phase;
 			return false;
 		}
 		// 经过实际 MainMap → StartMenu 旅行，验证新控制器仍读取同一个会话的标记。
+		if (Loading->IsTravelInProgress()) { return false; }
 		Menu->Choose(ECastleMenuAction::Play);
 		TestTrue(TEXT("同一次运行返回后直接再次进入正式地图"), Menu->bLeaving);
 		TestFalse(TEXT("第二次开始不挂载模式面板"), Menu->bModeSelectionOpen);

@@ -52,9 +52,8 @@ private:
 	FReply TravelTo(FName Map, TOptional<ECastleControlMode> NewMode = {});
 	void FocusMenuWidget(const TSharedPtr<SWidget>& Widget);
 	void Report(const FString& Error);
-	void TravelFailed(UWorld* World, ETravelFailure::Type Type, const FString& Detail);
+	void TravelFailed(const FString& Detail);
 	TSharedPtr<SCastleStartMenu> Menu;
-	FDelegateHandle FailureHandle;
 	bool bLeaving = false;
 	bool bModeSelectionOpen = false;
 };
