@@ -7,7 +7,10 @@
 #include "Components/Image.h"
 #include "Components/PanelWidget.h"
 #include "Components/ProgressBar.h"
+#include "Components/TextBlock.h"
 #include "Components/Widget.h"
+#include "Animation/WidgetAnimation.h"
+#include "Engine/Font.h"
 #include "Engine/Texture2D.h"
 #include "Moving_Castle.h"
 
@@ -15,6 +18,60 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "WidgetBlueprint.h"
 #endif
+
+bool UCastleShopWBPBuilderLibrary::ResetWidgetTree(UObject* WidgetBlueprintObject)
+{
+#if WITH_EDITOR
+	UWidgetBlueprint* Blueprint = Cast<UWidgetBlueprint>(WidgetBlueprintObject);
+	if (!IsValid(Blueprint) || !IsValid(Blueprint->WidgetTree))
+	{
+		UE_LOG(LogMoving_Castle, Error, TEXT("无法清空 WBP %s 的设计器树。"), *GetPathNameSafe(WidgetBlueprintObject));
+		return false;
+	}
+	// 收集树的直接 Outer 对象。用新树释放所有旧对象名称，避免蓝图重发时产生重复绑定。
+	Blueprint->Modify();
+	UWidgetTree* OldTree = Blueprint->WidgetTree;
+	OldTree->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
+	Blueprint->WidgetTree = NewObject<UWidgetTree>(Blueprint, TEXT("WidgetTree"), RF_Transactional);
+	return IsValid(Blueprint->WidgetTree);
+#else
+	UE_LOG(LogMoving_Castle, Error, TEXT("ResetWidgetTree 仅允许在编辑器环境中调用。"));
+	return false;
+#endif
+}
+
+void UCastleShopWBPBuilderLibrary::ConfigureHUDText(UTextBlock* Text, UFont* Font, const int32 Size, const FLinearColor Color)
+{
+	if (!IsValid(Text) || !IsValid(Font) || Size <= 0)
+	{
+		UE_LOG(LogMoving_Castle, Error, TEXT("HUD 控件 %s 的字体或字号无效。"), *GetPathNameSafe(Text));
+		return;
+	}
+	Text->SetFont(FSlateFontInfo(Font, Size, TEXT("Regular")));
+	Text->SetColorAndOpacity(FSlateColor(Color));
+}
+
+void UCastleShopWBPBuilderLibrary::ConfigureClippedFill(UProgressBar* Progress, UTexture2D* Texture,
+	const FVector2D ImageSize, const FMargin Margin)
+{
+	if (!IsValid(Progress) || !IsValid(Texture) || !(ImageSize.X > 0 && ImageSize.Y > 0))
+	{
+		UE_LOG(LogMoving_Castle, Error, TEXT("HUD 进度填充 %s 的切图或尺寸无效。"), *GetPathNameSafe(Progress));
+		return;
+	}
+	FProgressBarStyle Style;
+	Style.BackgroundImage.DrawAs = ESlateBrushDrawType::NoDrawType;
+	Style.MarqueeImage.DrawAs = ESlateBrushDrawType::NoDrawType;
+	Style.FillImage.SetResourceObject(Texture);
+	Style.FillImage.SetImageSize(ImageSize);
+	Style.FillImage.DrawAs = ESlateBrushDrawType::Box;
+	Style.FillImage.Margin = Margin;
+	Progress->SetWidgetStyle(Style);
+	Progress->SetBarFillStyle(EProgressBarFillStyle::Mask);
+	Progress->SetBarFillType(EProgressBarFillType::LeftToRight);
+	Progress->SetBorderPadding(FVector2D::ZeroVector);
+	Progress->SetFillColorAndOpacity(FLinearColor::White);
+}
 
 UWidget* UCastleShopWBPBuilderLibrary::ConstructAndAttachWidget(UObject* WidgetBlueprintObject,
 	const TSubclassOf<UWidget> WidgetClass, const FName WidgetName, UPanelWidget* ParentPanel, const bool bIsVariable)
@@ -127,6 +184,31 @@ bool UCastleShopWBPBuilderLibrary::CompileWidgetBlueprintAsset(UObject* WidgetBl
 		UE_LOG(LogMoving_Castle, Error, TEXT("CompileWidgetBlueprintAsset 失败：对象 %s 不是有效 WidgetBlueprint。"),
 			*GetPathNameSafe(WidgetBlueprintObject));
 		return false;
+	}
+	// 保留既有同名控件和动画的 GUID。批量重建跳过了设计器事件，因此编译前要同步新增及移除的名字。
+	TSet<FName> SourceNames;
+	WidgetBlueprint->ForEachSourceWidget([&SourceNames, WidgetBlueprint](UWidget* Widget)
+	{
+		const FName Name = Widget->GetFName();
+		SourceNames.Add(Name);
+		if (!WidgetBlueprint->WidgetVariableNameToGuidMap.Contains(Name))
+		{
+			WidgetBlueprint->WidgetVariableNameToGuidMap.Add(Name, FGuid::NewDeterministicGuid(Widget->GetPathName()));
+		}
+	});
+	for (const UWidgetAnimation* Animation : WidgetBlueprint->Animations)
+	{
+		if (IsValid(Animation))
+		{
+			SourceNames.Add(Animation->GetFName());
+		}
+	}
+	for (auto It = WidgetBlueprint->WidgetVariableNameToGuidMap.CreateIterator(); It; ++It)
+	{
+		if (!SourceNames.Contains(It.Key()))
+		{
+			It.RemoveCurrent();
+		}
 	}
 	FKismetEditorUtilities::CompileBlueprint(WidgetBlueprint, EBlueprintCompileOptions::None);
 	if (WidgetBlueprint->Status == BS_Error)

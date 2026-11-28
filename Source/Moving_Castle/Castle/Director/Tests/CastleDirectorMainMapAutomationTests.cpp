@@ -9,6 +9,7 @@
 #include "Castle/SkyIslands/Rest/CastleRestSkyIsland.h"
 #include "Castle/UI/BuildBar/CastleBuildBarWidget.h"
 #include "Castle/UI/Common/CastleHUDControls.h"
+#include "Castle/UI/Common/CastleClippedProgressBarWidget.h"
 #include "Castle/UI/Director/CastleDirectorWidgets.h"
 #include "Castle/UI/Economy/CastleEconomyHUDWidget.h"
 #include "CastlePlayerController.h"
@@ -131,39 +132,58 @@ namespace
 		FOutputDeviceNull Output;
 		if (UCastleDirectorHUDWidget* Status = FindMainMapWidget<UCastleDirectorHUDWidget>(*Test, World))
 		{
-			// 核对 20 格心形血条与 20 格骷髅进度条的离散比例算法边界。
-			int32 FilledCount = 0;
-			Test->TestTrue(TEXT("满血为 20 颗心"), UCastleDirectorHUDWidget::ComputeFilledHearts(1000.0f, 1000.0f, FilledCount) && FilledCount == 20);
-			Test->TestTrue(TEXT("半血为 10 颗心"), UCastleDirectorHUDWidget::ComputeFilledHearts(500.0f, 1000.0f, FilledCount) && FilledCount == 10);
-			Test->TestTrue(TEXT("残血存活至少 1 颗心"), UCastleDirectorHUDWidget::ComputeFilledHearts(1.0f, 1000.0f, FilledCount) && FilledCount == 1);
-			Test->TestTrue(TEXT("归零为 0 颗心"), UCastleDirectorHUDWidget::ComputeFilledHearts(0.0f, 1000.0f, FilledCount) && FilledCount == 0);
-			Test->TestTrue(TEXT("开战 0 击杀为 0 颗骷髅"), UCastleDirectorHUDWidget::ComputeFilledSkulls(0, 40, FilledCount) && FilledCount == 0);
-			Test->TestTrue(TEXT("击杀 1 敌至少点亮 1 颗骷髅"), UCastleDirectorHUDWidget::ComputeFilledSkulls(1, 40, FilledCount) && FilledCount == 1);
-			Test->TestTrue(TEXT("半程点亮 10 颗骷髅"), UCastleDirectorHUDWidget::ComputeFilledSkulls(20, 40, FilledCount) && FilledCount == 10);
-			Test->TestTrue(TEXT("清场点亮 20 颗骷髅"), UCastleDirectorHUDWidget::ComputeFilledSkulls(40, 40, FilledCount) && FilledCount == 20);
+			// 用连续比例覆盖教程锁血、任意单次受击、零预算和清场边界。
+			float Fraction = -1.f;
+			Test->TestTrue(TEXT("满血比例为 100%"), UCastleDirectorHUDWidget::ComputeHealthFraction(1000.f, 1000.f, Fraction) && Fraction == 1.f);
+			Test->TestTrue(TEXT("教学锁血比例为 5%"), UCastleDirectorHUDWidget::ComputeHealthFraction(50.f, 1000.f, Fraction) && Fraction == .05f);
+			Test->TestTrue(TEXT("零生命为空轨"), UCastleDirectorHUDWidget::ComputeHealthFraction(0.f, 1000.f, Fraction) && Fraction == 0.f);
+			Test->TestTrue(TEXT("零预算为空轨"), UCastleDirectorHUDWidget::ComputeBattleFraction(0, 0, Fraction) && Fraction == 0.f);
+			Test->TestTrue(TEXT("首个击退保持精确比例"), UCastleDirectorHUDWidget::ComputeBattleFraction(1, 40, Fraction) && Fraction == .025f);
+			Test->TestTrue(TEXT("半程比例为 50%"), UCastleDirectorHUDWidget::ComputeBattleFraction(20, 40, Fraction) && Fraction == .5f);
+			Test->TestTrue(TEXT("清场比例为 100%"), UCastleDirectorHUDWidget::ComputeBattleFraction(40, 40, Fraction) && Fraction == 1.f);
+			Test->AddExpectedError(TEXT("主塔血条计算失败"), EAutomationExpectedErrorFlags::Contains, 1);
+			Test->TestFalse(TEXT("无效生命上限不绘制"), UCastleDirectorHUDWidget::ComputeHealthFraction(1.f, 0.f, Fraction));
+			Test->AddExpectedError(TEXT("战斗击退进度计算失败"), EAutomationExpectedErrorFlags::Contains, 1);
+			Test->TestFalse(TEXT("击退超过总数为非法"), UCastleDirectorHUDWidget::ComputeBattleFraction(2, 1, Fraction));
 
 			const UCastleMainTowerComponent* MainTower = World->GetSubsystem<UCastleMainTowerSubsystem>()->GetRegisteredMainTower();
 			UCastleBuildBarWidget* BuildBar = FindMainMapWidget<UCastleBuildBarWidget>(*Test, World);
 			const UWidgetSwitcher* RightSwitcher = Cast<UWidgetSwitcher>(Status->GetWidgetFromName(TEXT("RightActionSwitcher")));
-			const UCastleIconBarWidget* BattleBar = Cast<UCastleIconBarWidget>(Status->GetWidgetFromName(TEXT("BattleProgressBar")));
+			const UCastleClippedProgressBarWidget* BattleBar = Status->GetBattleBar();
+			const UCastleClippedProgressBarWidget* HealthBar = Status->GetHealthBar();
+			const UTextBlock* Phase = Cast<UTextBlock>(Status->GetWidgetFromName(TEXT("PhaseText")));
 			const UCastleHUDIconButtonWidget* BuildRedo = Cast<UCastleHUDIconButtonWidget>(Status->GetWidgetFromName(TEXT("BuildRedoButton")));
 			const UCastleHUDIconButtonWidget* PathRedo = Cast<UCastleHUDIconButtonWidget>(Status->GetWidgetFromName(TEXT("PathRedoButton")));
 			const UCastleHUDIconButtonWidget* GuideBtn = Cast<UCastleHUDIconButtonWidget>(Status->GetWidgetFromName(TEXT("GuideButton")));
 
 			if (Test->TestNotNull(TEXT("已有注册主塔"), MainTower)
 				&& Test->TestNotNull(TEXT("右下三态切换器存在"), RightSwitcher)
-				&& Test->TestNotNull(TEXT("战斗骷髅进度条存在"), BattleBar)
+				&& Test->TestNotNull(TEXT("战斗击退进度条存在"), BattleBar)
+				&& Test->TestNotNull(TEXT("主塔生命条存在"), HealthBar)
+				&& Test->TestNotNull(TEXT("阶段胶囊文字存在"), Phase)
 				&& Test->TestNotNull(TEXT("建造重做按钮存在"), BuildRedo)
 				&& Test->TestNotNull(TEXT("路径重做按钮存在"), PathRedo)
 				&& Test->TestNotNull(TEXT("左下攻略按钮存在"), GuideBtn))
 			{
-				Test->TestEqual(TEXT("开局满血显示 20 颗亮心"), Status->GetFilledHeartCount(), 20);
+				Test->TestEqual(TEXT("开局满血填满"), HealthBar->GetDisplayedFraction(), 1.f);
+				Test->TestEqual(TEXT("开局显示确切生命读数"), HealthBar->GetDisplayedReadout().ToString(), FString(TEXT("1000 / 1000")));
+				Test->TestEqual(TEXT("开局阶段胶囊"), Phase->GetText().ToString(), FString(TEXT("第 01 关 · 建造")));
 				Test->TestEqual(TEXT("开局为建造页面模式"), Status->GetCurrentScreenMode(), ECastleHUDScreenMode::Build);
 				Test->TestEqual(TEXT("开局右下动作栏在建造页(0)"), RightSwitcher->GetActiveWidgetIndex(), 0);
-				Test->TestEqual(TEXT("建造页隐藏战斗骷髅进度条"), BattleBar->GetVisibility(), ESlateVisibility::Collapsed);
-				Test->TestEqual(TEXT("建造重做无步骤时显示灰态(2)"), BuildRedo->GetActiveIconIndex(), 2);
-				Test->TestEqual(TEXT("路径重做无步骤时显示灰态(2)"), PathRedo->GetActiveIconIndex(), 2);
-				CheckActionIconStates(*Test, const_cast<UCastleHUDIconButtonWidget*>(GuideBtn), TEXT("ActionButton"), TEXT("IconStates"));
+				Test->TestEqual(TEXT("建造页隐藏战斗击退进度条"), BattleBar->GetVisibility(), ESlateVisibility::Collapsed);
+				Test->TestEqual(TEXT("建造重做底板为禁用态"), BuildRedo->GetActiveBackgroundIndex(), 4);
+				Test->TestEqual(TEXT("路径重做底板为禁用态"), PathRedo->GetActiveBackgroundIndex(), 4);
+				if (UButton* Action = Cast<UButton>(GuideBtn->GetWidgetFromName(TEXT("ActionButton"))))
+				{
+					Action->OnHovered.Broadcast();
+					Test->TestEqual(TEXT("悬停底板"), GuideBtn->GetActiveBackgroundIndex(), 1);
+					Action->OnPressed.Broadcast();
+					Test->TestEqual(TEXT("按压底板"), GuideBtn->GetActiveBackgroundIndex(), 2);
+					Test->TestEqual(TEXT("图标在按压时不变"), GuideBtn->GetActiveIconIndex(), 0);
+					Action->OnReleased.Broadcast();
+					Action->OnUnhovered.Broadcast();
+					Test->TestEqual(TEXT("离开后恢复常态"), GuideBtn->GetActiveBackgroundIndex(), 0);
+				}
 				if (BuildBar)
 				{
 					Test->TestEqual(TEXT("建造页显示且仅卡槽接收鼠标的建造栏"),
@@ -171,7 +191,8 @@ namespace
 				}
 
 				Test->TestTrue(TEXT("非致死伤害走原生命入口"), IConsoleManager::Get().ProcessUserConsoleInput(TEXT("CastleDamageMainTower 25"), Output, World));
-				Test->TestEqual(TEXT("受击 25 点后顶部血条立即降至 19 颗心"), Status->GetFilledHeartCount(), 19);
+				Test->TestEqual(TEXT("受击 25 点后填充立即显示 97.5%"), HealthBar->GetDisplayedFraction(), .975f);
+				Test->TestEqual(TEXT("受击后读数与比例同步"), HealthBar->GetDisplayedReadout().ToString(), FString(TEXT("975 / 1000")));
 			}
 		}
 
@@ -197,7 +218,14 @@ namespace
 			{
 				Test->TestEqual(TEXT("右下动作栏切到路径编辑页(1)"), RightSwitcher->GetActiveWidgetIndex(), 1);
 			}
-			Test->TestEqual(TEXT("路径编辑界面保持顶部 19 颗心"), Status->GetFilledHeartCount(), 19);
+			if (const UCastleClippedProgressBarWidget* HealthBar = Status->GetHealthBar())
+			{
+				Test->TestEqual(TEXT("路径编辑保留此前血量"), HealthBar->GetDisplayedFraction(), .975f);
+			}
+			if (const UTextBlock* Phase = Cast<UTextBlock>(Status->GetWidgetFromName(TEXT("PhaseText"))))
+			{
+				Test->TestEqual(TEXT("路径编辑阶段胶囊"), Phase->GetText().ToString(), FString(TEXT("第 01 关 · 路径编辑")));
+			}
 			if (BuildBar)
 			{
 				Test->TestEqual(TEXT("路径编辑界面隐藏建造栏"), BuildBar->GetVisibility(), ESlateVisibility::Collapsed);

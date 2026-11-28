@@ -8,13 +8,14 @@
 #include "CastleBuildingTestUtilities.h"
 #include "CastleBuildingDefinition.h"
 #include "Components/Button.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Components/PanelWidget.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
-#include "Components/WrapBox.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -358,24 +359,42 @@ bool FCastleItemWidgetAssetTest::RunTest(const FString& Parameters)
 	const auto* BadgeBarClass = Cast<UWidgetBlueprintGeneratedClass>(LoadClass<UCastleBadgeBarWidget>(nullptr,
 		TEXT("/Game/MovingCastle/UI/Items/WBP_BadgeBar.WBP_BadgeBar_C")));
 	const UWidgetTree* BadgeBarTree = BadgeBarClass ? BadgeBarClass->GetWidgetTreeArchetype() : nullptr;
-	const auto* BadgeSlots = BadgeBarTree ? Cast<UWrapBox>(BadgeBarTree->RootWidget) : nullptr;
-	if (TestNotNull(TEXT("徽章栏根控件为六槽换行容器"), BadgeSlots))
+	const auto* BadgeSlots = BadgeBarTree ? Cast<UHorizontalBox>(BadgeBarTree->RootWidget) : nullptr;
+	if (TestNotNull(TEXT("徽章栏根控件为单排横向容器"), BadgeSlots))
 	{
+		TestEqual(TEXT("横向容器是正式绑定 BadgeSlots"), BadgeSlots->GetFName(), FName(TEXT("BadgeSlots")));
 		TestEqual(TEXT("根容器保留子槽命中"), BadgeSlots->GetVisibility(), ESlateVisibility::SelfHitTestInvisible);
-		TestEqual(TEXT("六个正式徽章槽"), BadgeSlots->GetChildrenCount(), UCastleBadgeSubsystem::MaxBadges);
-		TestTrue(TEXT("三列换行且左偏移 24 后仍在 220 安全边距内"), BadgeSlots->UseExplicitWrapSize()
-			&& BadgeSlots->GetWrapSize() == 186.f && BadgeSlots->GetInnerSlotPadding() == FVector2D(6, 6));
+		TestEqual(TEXT("一行恰有六个正式徽章槽"), BadgeSlots->GetChildrenCount(), 6);
+		const FSoftObjectPath RequiredFrame(TEXT("/Game/MovingCastle/UI/Textures/T_UI_BadgeSlot.T_UI_BadgeSlot"));
+		// 自动宽度由各槽的 47×47 底框与 2 像素间距组成，核对美术交付的整条尺寸。
+		FVector2D RowSize = FVector2D::ZeroVector;
 		for (int32 Index = 0; Index < BadgeSlots->GetChildrenCount(); ++Index)
 		{
 			const auto* BadgeSlot = Cast<UOverlay>(BadgeSlots->GetChildAt(Index));
+			const auto* RowSlot = BadgeSlot ? Cast<UHorizontalBoxSlot>(BadgeSlot->Slot) : nullptr;
+			const auto* Frame = BadgeSlot ? Cast<UImage>(BadgeSlot->GetChildAt(0)) : nullptr;
+			if (TestNotNull(TEXT("徽章在横向槽内使用叠层底框"), RowSlot)
+				&& TestNotNull(TEXT("徽章槽的第一层为正式底框"), Frame))
+			{
+				const FMargin Padding = RowSlot->GetPadding();
+				const FVector2D FrameSize = Frame->GetBrush().GetImageSize();
+				TestTrue(TEXT("每槽保留固定宽度及相邻 2 像素间距"), RowSlot->GetSize().SizeRule == ESlateSizeRule::Automatic
+					&& Padding == FMargin(Index == 0 ? 0.f : 2.f, 0.f, 0.f, 0.f));
+				TestEqual(TEXT("每槽使用原六边形底框 T_UI_BadgeSlot"),
+					FSoftObjectPath(Frame->GetBrush().GetResourceObject()), RequiredFrame);
+				TestEqual(TEXT("六边形底框保持 47×47"), FrameSize, FVector2D(47, 47));
+				RowSize.X += FrameSize.X + Padding.Left + Padding.Right;
+				RowSize.Y = FMath::Max(RowSize.Y, FrameSize.Y + Padding.Top + Padding.Bottom);
+			}
 			const auto* Icon = BadgeSlot ? Cast<UImage>(BadgeSlot->GetChildAt(1)) : nullptr;
 			const auto* IconLayout = Icon ? Cast<UOverlaySlot>(Icon->Slot) : nullptr;
 			if (TestNotNull(TEXT("图标位于叠层布局中"), IconLayout))
 			{
-				TestTrue(TEXT("36 像素图标水平垂直居中"), Icon->GetBrush().GetImageSize() == FVector2D(36, 36)
+				TestTrue(TEXT("30 像素图标水平垂直居中"), Icon->GetBrush().GetImageSize() == FVector2D(30, 30)
 					&& IconLayout->GetHorizontalAlignment() == HAlign_Center && IconLayout->GetVerticalAlignment() == VAlign_Center);
 			}
 		}
+		TestEqual(TEXT("单排徽章总尺寸为 292×47"), RowSize, FVector2D(292, 47));
 	}
 	Verify(TEXT("WBP_BadgeReplaceModal"), UCastleBadgeReplaceModalWidget::StaticClass(),
 		{TEXT("PendingBadgeLabel"), TEXT("ReplaceSlots"), TEXT("DiscardButton")});

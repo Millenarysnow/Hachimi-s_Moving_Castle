@@ -36,6 +36,7 @@
 #include "Castle/UI/Items/CastleTempBuildBarWidget.h"
 #include "Castle/UI/Common/CastleControlSettingsWidget.h"
 #include "Components/InputComponent.h"
+#include "InputKeyEventArgs.h"
 
 ACastlePlayerController::ACastlePlayerController()
 {
@@ -45,6 +46,18 @@ ACastlePlayerController::ACastlePlayerController()
 	Economy = CreateDefaultSubobject<UCastleEconomyComponent>(TEXT("Economy"));
 	Shop = CreateDefaultSubobject<UCastleShopComponent>(TEXT("Shop"));
 	InitializePopupClasses();
+}
+
+bool ACastlePlayerController::InputKey(const FInputKeyEventArgs& Params)
+{
+	// Slate 可以先消费模态控件内的滚轮。若事件继续传到游戏视口，仍把它归给接收瞬间的模态，
+	// 避免鼠标方向键先排入 PlayerInput、同帧闭店后才执行回调，导致底层建造栏跳到相邻槽。
+	if (bModalInputActive && (Params.Key == EKeys::MouseScrollUp || Params.Key == EKeys::MouseScrollDown
+		|| Params.Key == EKeys::MouseWheelAxis))
+	{
+		return true;
+	}
+	return Super::InputKey(Params);
 }
 
 void ACastlePlayerController::BeginPlay()

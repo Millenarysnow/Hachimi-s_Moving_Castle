@@ -3,31 +3,16 @@
 #include "CastleShopBenchSlotWidget.h"
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Castle/UI/Common/CastleHUDCardArt.h"
 #include "Castle/UI/Common/CastleHUDControls.h"
 #include "Castle/UI/Shop/CastleShopSellDragDropOperation.h"
 #include "CastleBuildingDefinition.h"
 #include "CastleBuildingPreviewWidget.h"
 #include "Components/Image.h"
-#include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
+#include "Components/WidgetSwitcher.h"
 #include "InputCoreTypes.h"
 #include "Moving_Castle.h"
-
-namespace
-{
-	/** 备战席色条玩法色映射，与卡牌及棋盘完全一致。 */
-	bool TryResolveBenchGameplayTint(const ECastleTileColor Color, FLinearColor& OutColor)
-	{
-		switch (Color)
-		{
-		case ECastleTileColor::Red: OutColor = FLinearColor(FColor::FromHex(TEXT("D54548"))); return true;
-		case ECastleTileColor::Blue: OutColor = FLinearColor(FColor::FromHex(TEXT("287ADB"))); return true;
-		case ECastleTileColor::Green: OutColor = FLinearColor(FColor::FromHex(TEXT("36A86F"))); return true;
-		case ECastleTileColor::Yellow: OutColor = FLinearColor(FColor::FromHex(TEXT("E4AB31"))); return true;
-		default: return false;
-		}
-	}
-}
 
 void UCastleShopBenchSlotWidget::NativeOnInitialized()
 {
@@ -37,15 +22,15 @@ void UCastleShopBenchSlotWidget::NativeOnInitialized()
 
 bool UCastleShopBenchSlotWidget::ValidatePresentation() const
 {
-	if (!CastleHUDControls::HasValidTextureBrush(SlotNormalBg)
-		|| !CastleHUDControls::HasValidTextureBrush(SlotEmptyBg))
+	if (!CastleHUDCardArt::ValidateFrames(CardFrames) || !CastleHUDCardArt::ValidateThumbs(CardThumbs)
+		|| !CastleHUDControls::HasHUDKitBrush(SlotEmptyBg, TEXT("Card_Empty")))
 	{
-		UE_LOG(LogMoving_Castle, Error, TEXT("商店备战席槽位 WBP %s 缺少 SlotNormalBg 或 SlotEmptyBg 有效贴图。"),
+		UE_LOG(LogMoving_Castle, Error, TEXT("商店备战席槽位 WBP %s 缺少有效卡框或建筑缩略图。"),
 			*GetClass()->GetPathName());
 		return false;
 	}
-	if (!IsValid(ColorStrip) || !IsValid(PreviewHost) || !IsValid(HotkeyText)
-		|| !IsValid(CardBadgeText) || !IsValid(SellPriceText))
+	if (!CastleHUDControls::HasHUDFont(HotkeyText)
+		|| !CastleHUDControls::HasHUDFont(CardBadgeText) || !CastleHUDControls::HasHUDFont(SellPriceText))
 	{
 		UE_LOG(LogMoving_Castle, Error, TEXT("商店备战席槽位 WBP %s 缺少必需控件绑定。"), *GetClass()->GetPathName());
 		return false;
@@ -73,47 +58,32 @@ bool UCastleShopBenchSlotWidget::ConfigureBenchSlot(const int32 InSlotIndex, con
 		bCanSell = false;
 		QuotedSellPrice = 0;
 		CachedDescriptor = FCastleBuildingDescriptor();
-		if (IsValid(PreviewWidget))
-		{
-			PreviewWidget->ClearPreview();
-		}
-		SlotNormalBg->SetVisibility(ESlateVisibility::Collapsed);
+		CardFrames->SetVisibility(ESlateVisibility::Collapsed);
 		SlotEmptyBg->SetVisibility(ESlateVisibility::HitTestInvisible);
-		ColorStrip->SetVisibility(ESlateVisibility::Collapsed);
-		PreviewHost->SetVisibility(ESlateVisibility::Collapsed);
+		CardThumbs->SetVisibility(ESlateVisibility::Collapsed);
 		CardBadgeText->SetVisibility(ESlateVisibility::Collapsed);
 		SellPriceText->SetVisibility(ESlateVisibility::Collapsed);
 		SetToolTipText(FText::GetEmpty());
 		return true;
 	}
 
-	FLinearColor GameplayTint;
-	if (!TryResolveBenchGameplayTint(Card->Color, GameplayTint))
+	FText Reason;
+	if (!Card->Validate(Reason))
 	{
-		UE_LOG(LogMoving_Castle, Error, TEXT("商店备战席槽位 %d 收到非法玩法色 %d。"),
-			InSlotIndex, static_cast<int32>(Card->Color));
+		UE_LOG(LogMoving_Castle, Error, TEXT("商店备战席 %s 的槽位 %d 卡牌无效：%s。"),
+			*GetClass()->GetPathName(), InSlotIndex, *Reason.ToString());
 		return false;
 	}
-
-	if (!IsValid(PreviewWidget))
+	const int32 Frame = CastleHUDCardArt::GetFrameIndex(Card->Color);
+	const int32 Thumb = CastleHUDCardArt::GetThumbIndex(Card->GetBuildingType());
+	if (Frame == INDEX_NONE || Thumb == INDEX_NONE)
 	{
-		UCastleBuildingPreviewWidget* NewPreview = CreateWidget<UCastleBuildingPreviewWidget>(GetOwningPlayer());
-		if (!IsValid(NewPreview) || PreviewHost->AddChild(NewPreview) == nullptr)
-		{
-			UE_LOG(LogMoving_Castle, Error, TEXT("商店备战席槽位 %d 无法创建建筑预览控件。"), InSlotIndex);
-			return false;
-		}
-		NewPreview->SetVisibility(ESlateVisibility::HitTestInvisible);
-		PreviewWidget = NewPreview;
-	}
-
-	PreviewWidget->SetBuildingDescriptor(*Card);
-	if (!PreviewWidget->HasPreviewDescriptor())
-	{
-		UE_LOG(LogMoving_Castle, Error, TEXT("商店备战席槽位 %d 无法显示建筑 %s Lv%d 预览。"),
-			InSlotIndex, *GetPathNameSafe(Card->Definition.Get()), Card->Level);
+		UE_LOG(LogMoving_Castle, Error, TEXT("商店备战席 %s 的槽位 %d 缺少建筑 %s 的颜色或缩略图映射。"),
+			*GetClass()->GetPathName(), InSlotIndex, *GetPathNameSafe(Card->Definition.Get()));
 		return false;
 	}
+	CardFrames->SetActiveWidgetIndex(Frame);
+	CardThumbs->SetActiveWidgetIndex(Thumb);
 
 	bHasCard = true;
 	bCanSell = bCanQuoteSell;
@@ -122,11 +92,9 @@ bool UCastleShopBenchSlotWidget::ConfigureBenchSlot(const int32 InSlotIndex, con
 
 	// 备战席蓝图里的槽位默认自身不参与命中。填入卡牌后由槽位本身接收鼠标按下和拖拽检测。
 	SetVisibility(ESlateVisibility::Visible);
-	SlotNormalBg->SetVisibility(ESlateVisibility::HitTestInvisible);
+	CardFrames->SetVisibility(ESlateVisibility::HitTestInvisible);
 	SlotEmptyBg->SetVisibility(ESlateVisibility::Collapsed);
-	ColorStrip->SetColorAndOpacity(GameplayTint);
-	ColorStrip->SetVisibility(ESlateVisibility::HitTestInvisible);
-	PreviewHost->SetVisibility(ESlateVisibility::HitTestInvisible);
+	CardThumbs->SetVisibility(ESlateVisibility::HitTestInvisible);
 	CardBadgeText->SetText(FText::Format(NSLOCTEXT("CastleShopBench", "CardBadge", "{0}·Lv{1}"),
 		FText::AsNumber(Card->Number), FText::AsNumber(Card->Level)));
 	CardBadgeText->SetVisibility(ESlateVisibility::HitTestInvisible);
@@ -206,7 +174,7 @@ void UCastleShopBenchSlotWidget::NativeOnDragDetected(const FGeometry& InGeometr
 	DragOp->QuotedSellPrice = QuotedSellPrice;
 	DragOp->Pivot = EDragPivot::CenterCenter;
 
-	// 使用同一建筑预览控件作为跟随鼠标的轻量拖影，不复制任何新资源路径。
+	// 保留原随鼠标移动的出售拖影，备战席本身显示静态缩略图。
 	UCastleBuildingPreviewWidget* DragVisual = CreateWidget<UCastleBuildingPreviewWidget>(GetOwningPlayer());
 	if (IsValid(DragVisual))
 	{

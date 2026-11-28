@@ -7,10 +7,9 @@
 #include "CoreMinimal.h"
 #include "CastleShopBenchSlotWidget.generated.h"
 
-class UCastleBuildingPreviewWidget;
 class UImage;
-class USizeBox;
 class UTextBlock;
+class UWidgetSwitcher;
 
 /** 备战席槽位直接请求出售（右键点击触发）。 */
 DECLARE_MULTICAST_DELEGATE_OneParam(FCastleShopBenchSellRequested, int32);
@@ -23,7 +22,7 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FCastleShopBenchHovered, int32, bool);
 
 /**
  * 商店备战席单个槽位（共 10 格，对应玩家背包槽位 0～9）：
- * 复用 UCastleBuildingPreviewWidget 展示与建造栏同源的建筑轮廓，
+ * 使用与建造栏同源的四色卡框和建筑缩略图，
  * 支持左键拖拽到下方出售区变卖、右键快捷出售以及悬停查看详情。
  */
 UCLASS(Abstract)
@@ -59,21 +58,17 @@ protected:
 	virtual void NativeOnDragCancelled(const FDragDropEvent& InDragDropEvent,
 		UDragDropOperation* InOperation) override;
 
-	/** 有卡态槽位框（T_Shop_BenchSlot）。 */
+	/** 有卡时切换四色卡框；空槽使用独立切图。 */
 	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<UImage> SlotNormalBg;
+	TObjectPtr<UWidgetSwitcher> CardFrames;
 
-	/** 空槽态槽位框（T_Shop_BenchSlot_Empty）。 */
+	/** 空槽态切角卡框。 */
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UImage> SlotEmptyBg;
 
-	/** 顶部玩法色色条；空槽隐藏。 */
+	/** 与建造栏一致的七类建筑缩略图。 */
 	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<UImage> ColorStrip;
-
-	/** 正方形建筑预览宿主，复用 UCastleBuildingPreviewWidget。 */
-	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<USizeBox> PreviewHost;
+	TObjectPtr<UWidgetSwitcher> CardThumbs;
 
 	/** 槽位快捷键编号（1～9、0）。 */
 	UPROPERTY(meta = (BindWidget))
@@ -88,10 +83,7 @@ protected:
 	TObjectPtr<UTextBlock> SellPriceText;
 
 private:
-	/** 缓存单个建筑预览控件，避免频繁刷新重建材质与渲染目标绑定。 */
-	UPROPERTY(Transient)
-	TObjectPtr<UCastleBuildingPreviewWidget> PreviewWidget;
-
+	/** 拖拽操作读取最近一次成功绑定的槽位和报价。 */
 	int32 SlotIndex = INDEX_NONE;
 	FCastleBuildingDescriptor CachedDescriptor;
 	int32 QuotedSellPrice = 0;

@@ -108,26 +108,39 @@ bool UCastleShopWidget::IsSellDropOverlayVisible() const
 
 bool UCastleShopWidget::ValidatePresentation() const
 {
-	const struct { const TCHAR* Name; const UImage* Image; } RequiredImages[] = {
-		{TEXT("TopBarBg"), TopBarBg},
-		{TEXT("TopCoinIcon"), TopCoinIcon},
-		{TEXT("TopTowerIcon"), TopTowerIcon},
-		{TEXT("PeekIcon"), PeekIcon},
-		{TEXT("TopCloseIcon"), TopCloseIcon},
-		{TEXT("BenchBg"), BenchBg},
-		{TEXT("DockBg"), DockBg},
-		{TEXT("LeftTowerIcon"), LeftTowerIcon},
-		{TEXT("RefreshIcon"), RefreshIcon},
-		{TEXT("SellDropBg"), SellDropBg},
-		{TEXT("SellDropIcon"), SellDropIcon},
-		{TEXT("RightSellIcon"), RightSellIcon}
+	// 面板、图标分别核对真实资源路径和切角留边，才允许显示购物入口。
+	const struct { const TCHAR* Name; const UImage* Image; bool bPanel; } RequiredImages[] = {
+		{TEXT("Panel_Ink"), TopBarBg, true},
+		{TEXT("Coin"), TopCoinIcon, false},
+		{TEXT("Icon_tower"), TopTowerIcon, false},
+		{TEXT("Icon_peek"), PeekIcon, false},
+		{TEXT("Icon_close"), TopCloseIcon, false},
+		{TEXT("Panel_Tray"), BenchBg, true},
+		{TEXT("Panel_Tray"), DockBg, true},
+		{TEXT("Icon_tower"), LeftTowerIcon, false},
+		{TEXT("Icon_refresh"), RefreshIcon, false},
+		{TEXT("Panel_Ink"), SellDropBg, true},
+		{TEXT("Icon_sell"), SellDropIcon, false},
+		{TEXT("Icon_sell"), RightSellIcon, false}
 	};
 	for (const auto& Entry : RequiredImages)
 	{
-		if (!CastleHUDControls::HasValidTextureBrush(Entry.Image))
+		if (!CastleHUDControls::HasHUDKitBrush(Entry.Image, Entry.Name, Entry.bPanel ? 16 : 0, 160, 80))
 		{
 			UE_LOG(LogMoving_Castle, Error, TEXT("商店 WBP %s 缺少贴图控件 %s 或其切图/绘制尺寸无效。"),
 				*GetClass()->GetPathName(), Entry.Name);
+			return false;
+		}
+	}
+	const UTextBlock* Texts[] = {GoldValueText, TowerRoomSummaryText, WavePhaseText, FoilLabel, StatusText,
+		BenchHeaderText, TowerLevelText, RoomLimitText, RefreshLabel, RefreshCostText, SellDropTitleText,
+		SellDropPriceText, CloseLabel, RightSellText};
+	for (const UTextBlock* Text : Texts)
+	{
+		if (!CastleHUDControls::HasHUDFont(Text))
+		{
+			UE_LOG(LogMoving_Castle, Error, TEXT("商店 WBP %s 的文字控件 %s 缺少中文字体或字号无效。"),
+				*GetClass()->GetPathName(), *GetNameSafe(Text));
 			return false;
 		}
 	}
@@ -311,7 +324,7 @@ void UCastleShopWidget::RefreshShop()
 		return;
 	}
 
-	const bool bWasVisible = GetVisibility() == ESlateVisibility::Visible;
+	const bool bWasVisible = IsVisible();
 	const bool bIsOpen = Shop->IsShopOpen();
 
 	// 换牌或关闭前先归还旧卡捕获与拖拽遮罩，防止悬空鼠标路由吞掉后续事件。
@@ -321,7 +334,8 @@ void UCastleShopWidget::RefreshShop()
 		HandleBenchDragEnded();
 	}
 
-	SetVisibility(bIsOpen ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	// 只有实际控件参与鼠标命中，视口左上角留给独立徽章栏。焦点仍由商店根控件持有。
+	SetVisibility(bIsOpen ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	if (IsValid(Portraits))
 	{
 		Portraits->SetShopVisible(this, bIsOpen);
@@ -388,8 +402,12 @@ void UCastleShopWidget::RefreshShop()
 		const FCastleShopOffer& Offer = Offers[Index];
 		const bool bCanAfford = CurrentGold >= Offer.Price;
 		const int32 MatchingCount = CountMatchingLv1CardsInBackpack(BackpackItems, Offer.Descriptor);
-		OfferSlots[Index]->ConfigureOffer(*this, Index, Offer, BoundBoard,
-			bCanAfford, bHasRoomAndBagCapacity, bFoilPreview, MatchingCount);
+		if (!OfferSlots[Index]->ConfigureOffer(*this, Index, Offer, BoundBoard,
+			bCanAfford, bHasRoomAndBagCapacity, bFoilPreview, MatchingCount))
+		{
+			SetVisibility(ESlateVisibility::Collapsed);
+			return;
+		}
 	}
 	if (Shop->UsesScriptedOffers() && Offers.IsEmpty())
 	{
@@ -398,7 +416,7 @@ void UCastleShopWidget::RefreshShop()
 
 	// 同步 10 格备战席。
 	BenchHeaderText->SetText(FText::Format(
-		NSLOCTEXT("CastleShop", "BenchHeader", "备战席  {0} / {1}     ·     左键拖入下方回收区或右键出售  ·  快捷键 Shift+1~0"),
+		NSLOCTEXT("CastleShop", "BenchHeader", "备战席  {0} / {1}"),
 		FText::AsNumber(BackpackItems.Num()), FText::AsNumber(BackpackCapacity)));
 
 	const auto BenchSlots = GetBenchSlots();
@@ -408,7 +426,11 @@ void UCastleShopWidget::RefreshShop()
 		int32 SellPrice = 0;
 		FText QuoteReason;
 		const bool bCanQuote = (Card != nullptr) && Shop->TryGetSellPrice(Index, SellPrice, QuoteReason);
-		BenchSlots[Index]->ConfigureBenchSlot(Index, Card, bCanQuote, SellPrice, QuoteReason);
+		if (!BenchSlots[Index]->ConfigureBenchSlot(Index, Card, bCanQuote, SellPrice, QuoteReason))
+		{
+			SetVisibility(ESlateVisibility::Collapsed);
+			return;
+		}
 	}
 
 	RefreshHoverDetail();

@@ -57,9 +57,9 @@ public:
 protected:
 	virtual void NativeOnInitialized() override;
 
-	/** 卡座外框背景（T_Shop_CardPedestal，内部保持统一深黑蓝衬底以突出 5 种玩法色）。 */
+	/** WBP 中显式绑定红、黄、蓝、绿四张切角卡框。 */
 	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<UImage> PedestalBackground;
+	TObjectPtr<UWidgetSwitcher> CardFrames;
 
 	/** 卡座顶部玩法色灯条，强化第一眼色号识别。 */
 	UPROPERTY(meta = (BindWidget))

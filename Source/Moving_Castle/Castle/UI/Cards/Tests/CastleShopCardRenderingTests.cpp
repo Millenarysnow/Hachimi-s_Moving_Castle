@@ -4,9 +4,11 @@
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Blueprint/WidgetTree.h"
+#include "Castle/Automation/CastlePIEAutomation.h"
 #include "Castle/UI/Cards/CastleCardPortraitSubsystem.h"
 #include "Castle/UI/Cards/CastleShopCardWidget.h"
 #include "Castle/UI/Shop/CastleShopBenchSlotWidget.h"
+#include "Castle/UI/Shop/CastleShopOfferSlotWidget.h"
 #include "CastleBoard.h"
 #include "CastleEconomyComponent.h"
 #include "CastlePlayerController.h"
@@ -14,6 +16,7 @@
 #include "CastleShopWidget.h"
 #include "Components/Button.h"
 #include "Components/Image.h"
+#include "Components/WidgetSwitcher.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -36,6 +39,15 @@
 
 namespace
 {
+	/** 受管 Editor 与独立客户端都读取实际游戏视口。 */
+	UGameViewportClient* GetShopCardTestViewport()
+	{
+#if WITH_EDITOR
+		if (GEditor && GEditor->PlayWorld) { return GEditor->PlayWorld->GetGameViewport(); }
+#endif
+		return GEngine->GameViewport;
+	}
+
 	/** 使用正式商店的 Slate 输入路由和真实 RHI，检查建筑 Alpha 以及整张牌的实际屏幕投影。 */
 	class FCastleCheckShopCardPresentation final : public IAutomationLatentCommand
 	{
@@ -44,7 +56,8 @@ namespace
 
 		virtual bool Update() override
 		{
-			UWorld* World = IsValid(GEngine->GameViewport) ? GEngine->GameViewport->GetWorld() : nullptr;
+			UGameViewportClient* Viewport = GetShopCardTestViewport();
+			UWorld* World = IsValid(Viewport) ? Viewport->GetWorld() : nullptr;
 			ACastlePlayerController* Controller = World ? Cast<ACastlePlayerController>(World->GetFirstPlayerController()) : nullptr;
 			if (!Test.TestNotNull(TEXT("商店卡片使用 MainMap 的城堡控制器"), Controller))
 			{
@@ -112,6 +125,14 @@ namespace
 				}
 				TArray<UCastleShopCardWidget*> Widgets = ShopUI->GetOfferCards();
 				if (!Test.TestEqual(TEXT("实际 UMG 商品 Widget 数"), Widgets.Num(), 6)) { return true; }
+				// 同一视口卡座校验切角卡框和 3D 宿主，防止只替换一层后误报完成。
+				for (const UCastleShopOfferSlotWidget* Slot : ShopUI->GetOfferSlots())
+				{
+					const auto* Frames = Cast<UWidgetSwitcher>(Slot->GetWidgetFromName(TEXT("CardFrames")));
+					const auto* Active = Frames ? Cast<UImage>(Frames->GetActiveWidget()) : nullptr;
+					Test.TestTrue(TEXT("商品卡座使用四色框并托管原生卡牌"), Active
+						&& GetNameSafe(Active->GetBrush().GetResourceObject()).StartsWith(TEXT("Card_")) && Slot->GetCardWidget());
+				}
 				RoomShop = ShopUI;
 				Card = Widgets[0];
 				OtherCard = Widgets[1];
@@ -168,6 +189,7 @@ namespace
 				// 方案 A：位移超过拖拽阈值进入 3D 赏牌，不触发购买。
 				Slate.RoutePointerMoveEvent(HitAt(Outside), MakePointer(Outside, Start, true), false);
 				Test.TestTrue(TEXT("越过卡位边界仍由抓住的卡持有鼠标"), Card->HasMouseCapture());
+				PaintAfterFrame = GFrameCounter + 3;
 				++Phase;
 				return false;
 			}
@@ -175,7 +197,8 @@ namespace
 			{
 				UTextureRenderTarget2D* Dynamic = Studio->GetDynamicTexture(Card.Get());
 				UTexture* BoundTexture = nullptr;
-				if (Dynamic == nullptr || !Face->GetTextureParameterValue(FMaterialParameterInfo(TEXT("Portrait")), BoundTexture)
+				if (GFrameCounter < PaintAfterFrame || Dynamic == nullptr
+					|| !Face->GetTextureParameterValue(FMaterialParameterInfo(TEXT("Portrait")), BoundTexture)
 					|| Dynamic != BoundTexture) { return false; }
 				TArray<FFloat16Color> DynamicPixels;
 				if (!CheckTransparentPixels(Dynamic, DynamicPixels)) { return true; }
@@ -226,6 +249,7 @@ namespace
 				FVector2D Previous = Outside;
 				if (DragProbeCount > 0)
 				{
+					if (GFrameCounter < PaintAfterFrame) { return false; }
 					const FDragProbe& Last = Probes[DragProbeCount - 1];
 					if (!CheckDragDirection(Last.Name, Last.bHorizontal, Last.bDragPositive)) { Shop.CloseShop(); return true; }
 					Previous = WidgetScreenPoint(*Card.Get(), Last.UV);
@@ -235,6 +259,8 @@ namespace
 				{
 					const FVector2D Next = WidgetScreenPoint(*Card.Get(), Probes[DragProbeCount].UV);
 					Slate.RoutePointerMoveEvent(HitAt(Next), MakePointer(Next, Previous, true), false);
+					// 等待 Retainer 提交新画面后读取屏幕像素，避免拿到前一个拖动方向的缓冲。
+					PaintAfterFrame = GFrameCounter + 3;
 					++DragProbeCount;
 					return false;
 				}
@@ -412,7 +438,7 @@ namespace
 
 		FWidgetPath HitAt(const FVector2D& Position) const
 		{
-			const TSharedPtr<SWindow> Window = GEngine->GameViewport->GetWindow();
+			const TSharedPtr<SWindow> Window = GetShopCardTestViewport()->GetWindow();
 			if (!Test.TestTrue(TEXT("游戏视口存在真实 Slate 命中窗口"), Window.IsValid())) { return FWidgetPath(); }
 			return FSlateApplication::Get().LocateWindowUnderMouse(Position, {Window.ToSharedRef()}, false, 0);
 		}
@@ -464,11 +490,30 @@ namespace
 		bool ReadCardSpans(bool bHorizontal, int32& OutNegativeSide, int32& OutPositiveSide) const
 		{
 			// 读取最终经过 Retainer、材质和 UMG 绘制的牌位，而不是把材质参数本身当成视觉结果。
+			FSlateApplication& Slate = FSlateApplication::Get();
+			const TSharedRef<SWidget> CardWidget = Card->GetCachedWidget().ToSharedRef();
 			TArray<FColor> Pixels;
 			FIntVector Size;
 			if (!Test.TestTrue(TEXT("能读回最终的 UMG 牌面像素"), FSlateApplication::Get().TakeScreenshot(
-				Card->GetCachedWidget().ToSharedRef(), Pixels, Size) && Size.X > 32 && Size.Y > 32)) { return false; }
-			const FColor Background = Pixels[0]; // 圆角之外是等色商店底板。
+				CardWidget, Pixels, Size) && Size.X > 32 && Size.Y > 32)) { return false; }
+
+			// 只隐藏透视合成层，立即读取同一取景区的衬底、切角框和价格条，再原样恢复牌面。
+			// 对应像素相减才能量出活动牌的边界，角落的单个参照颜色会把固定卡座算入轮廓。
+			const FName OpacityParameter(TEXT("CardOpacity"));
+			float OriginalOpacity = 0.0f;
+			if (!Test.TestTrue(TEXT("透视材质提供卡牌合成透明度"), Projection->GetScalarParameterValue(
+				FMaterialParameterInfo(OpacityParameter), OriginalOpacity) && OriginalOpacity > 0.0f)) { return false; }
+			TArray<FColor> BackgroundPixels;
+			FIntVector BackgroundSize;
+			Projection->SetScalarParameterValue(OpacityParameter, 0.0f);
+			const bool bCapturedBackground = Slate.TakeScreenshot(CardWidget, BackgroundPixels, BackgroundSize);
+			Projection->SetScalarParameterValue(OpacityParameter, OriginalOpacity);
+			// Slate 截图接口只写入 X 和 Y，像素缓冲没有第三维。
+			if (!Test.TestTrue(TEXT("能读取相同尺寸的卡座参照图"), bCapturedBackground
+				&& BackgroundSize.X == Size.X && BackgroundSize.Y == Size.Y))
+			{
+				return false;
+			}
 			// 横拖比较左右两列的高度，纵拖比较上下两行的宽度；避开圆角最外沿。
 			const int32 SliceCount = bHorizontal ? Size.X : Size.Y;
 			const int32 SpanLength = bHorizontal ? Size.Y : Size.X;
@@ -477,9 +522,11 @@ namespace
 				int32 First = SpanLength, Last = -1;
 				for (int32 Index = 0; Index < SpanLength; ++Index)
 				{
-					const FColor Pixel = Pixels[bHorizontal ? Index * Size.X + Slice : Slice * Size.X + Index];
+					const int32 PixelIndex = bHorizontal ? Index * Size.X + Slice : Slice * Size.X + Index;
+					const FColor Pixel = Pixels[PixelIndex];
+					const FColor Background = BackgroundPixels[PixelIndex];
 					if (FMath::Max3(FMath::Abs(Pixel.R - Background.R), FMath::Abs(Pixel.G - Background.G),
-						FMath::Abs(Pixel.B - Background.B)) > 36)
+						FMath::Abs(Pixel.B - Background.B)) > 18)
 					{
 						First = FMath::Min(First, Index);
 						Last = FMath::Max(Last, Index);
@@ -530,6 +577,7 @@ namespace
 		FVector2D DiagonalPoint;
 		FVector2D DragPoint;
 		uint64 CaptureBeforeDiagonal = 0;
+		uint64 PaintAfterFrame = 0;
 		int32 DragProbeCount = 0;
 		int32 InitialGold = 0;
 		int32 BackpackCountBeforeSale = 0;
@@ -541,15 +589,27 @@ namespace
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCastleShopCardPresentationTest, "MovingCastle.Shop.CardPresentation",
-	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
 bool FCastleShopCardPresentationTest::RunTest(const FString& Parameters)
 {
-	if (!TestTrue(TEXT("此测试必须由真实 RHI 执行，不能使用 NullRHI"), FApp::CanEverRender())
-		|| !AutomationOpenMap(TEXT("/Game/MovingCastle/Maps/MainMap"), true))
+	if (!TestTrue(TEXT("此测试必须由真实 RHI 执行，不能使用 NullRHI"), FApp::CanEverRender()))
 	{
 		return false;
 	}
+	// 受管编辑器运行同一套卡牌像素与 Slate 输入断言。
+#if WITH_EDITOR
+	if (GIsEditor)
+	{
+		// 像素轮廓断言使用美术基准分辨率，避免 720p 下每侧边界因像素取整损失一格。
+		if (!CastlePIEAutomation::StartPIE(*this, TEXT("/Game/MovingCastle/Maps/MainMap"), FIntPoint(1920, 1080))) { return false; }
+		ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(0.3f));
+		ADD_LATENT_AUTOMATION_COMMAND(FCastleCheckShopCardPresentation(*this));
+		FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FFunctionLatentCommand>(CastlePIEAutomation::StopPIE()));
+		return true;
+	}
+#endif
+	if (!AutomationOpenMap(TEXT("/Game/MovingCastle/Maps/MainMap"), true)) { return false; }
 	ADD_LATENT_AUTOMATION_COMMAND(FCastleCheckShopCardPresentation(*this));
 	return true;
 }

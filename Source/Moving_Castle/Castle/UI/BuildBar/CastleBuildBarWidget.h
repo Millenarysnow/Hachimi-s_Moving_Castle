@@ -16,6 +16,7 @@ class UCastleDirectorSubsystem;
 class UCastleDialogueSubsystem;
 class UCastleShopComponent;
 class UTextBlock;
+class UImage;
 enum class ECastleDirectorPhase : uint8;
 
 /** 建造栏的原生数据绑定。WBP 管理排版，本类读取现有背包和快捷键选中项，不写入玩法状态。 */
@@ -58,6 +59,9 @@ private:
 	TObjectPtr<UCastleBuildBarSlotWidget> Slot10;
 
 	/** 显示当前背包使用量与选中建筑名（编号徽章仍表示槽位，不用于描述建筑）。 */
+	/** 建造栏托盘按设计稿的九宫格切图拉伸。 */
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UImage> DeckPanel;
+
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> BuildBarStatus;
 

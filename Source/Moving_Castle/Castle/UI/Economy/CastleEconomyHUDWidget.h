@@ -32,6 +32,9 @@ private:
 	/** WBP 提供徽标与数值标签；绑定与资源缺失均视为资产错误。 */
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UImage> CoinIcon;
+	/** 面板保留素材定义的九宫格边宽。 */
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UImage> WalletPanel;
 
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> GoldText;

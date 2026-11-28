@@ -9,17 +9,19 @@
 
 class UButton;
 class UImage;
+class UTextBlock;
 class UWidgetSwitcher;
+struct FSlateBrush;
 
-/** 按钮控件的切图状态模式；不同按钮在 WBP 中的 IconStates 子项数量必须严格匹配。 */
+/** 按钮内容模式。所有按钮共用五态底板，只有双态动作切换图标或文字。 */
 UENUM(BlueprintType)
 enum class ECastleHUDButtonPresentationMode : uint8
 {
-	/** 普通单态按钮：IconStates 固定包含 [0=普通, 1=按下]。 */
+	/** 单个图标。 */
 	Standard,
-	/** 支持不可用态的按钮（如复原/重做）：IconStates 固定包含 [0=普通, 1=按下, 2=不可用]。 */
+	/** 同样显示单个图标，父 HUD 根据操作可用性禁用。 */
 	WithDisabledState,
-	/** 双状态切换按钮（如暂停/继续、一倍速/二倍速）：IconStates 固定包含 [0=状态A普通, 1=状态A按下, 2=状态B普通, 3=状态B按下]。 */
+	/** 依次存放两个动作图标或两个倍速文本。 */
 	TwoStateToggle
 };
 
@@ -31,6 +33,15 @@ namespace CastleHUDControls
 {
 	/** 检查 UImage 是否绑定了有效贴图且具备非零绘制尺寸与合法绘制类型；不补占位图。 */
 	MOVING_CASTLE_API bool HasValidTextureBrush(const UImage* Image);
+
+	/** 校验切图路径、导入属性和绘制尺寸。指定留边时同时验证九宫格比例。 */
+	MOVING_CASTLE_API bool HasHUDKitBrush(const FSlateBrush& Brush, const TCHAR* Name, int32 Slice = 0,
+		int32 Width = 0, int32 Height = 0);
+	MOVING_CASTLE_API bool HasHUDKitBrush(const UImage* Image, const TCHAR* Name, int32 Slice = 0,
+		int32 Width = 0, int32 Height = 0);
+
+	/** 中文 HUD 文案必须使用明确绑定的中文字体及正字号。 */
+	MOVING_CASTLE_API bool HasHUDFont(const UTextBlock* Text);
 }
 
 /**
@@ -152,7 +163,7 @@ public:
 	/** 配置按钮的展示模式并刷新当前图标；应在父级 HUD 初始化阶段调用。 */
 	bool ConfigurePresentationMode(ECastleHUDButtonPresentationMode InMode);
 
-	/** 切换按钮是否可用；WithDisabledState 模式下禁用时展示索引 2 的灰态切图。 */
+	/** 切换按钮是否可用，同时更新输入与禁用态贴图。 */
 	void SetActionEnabled(bool bInEnabled);
 
 	/** 切换双态按钮的第二状态（例如暂停态/二倍速态）；仅 TwoStateToggle 模式生效。 */
@@ -166,6 +177,8 @@ public:
 
 	/** 返回当前激活的 IconStates 索引，便于自动化测试直接核对表现状态。 */
 	int32 GetActiveIconIndex() const;
+	/** 返回五态底板的当前索引，供自动化测试核对。 */
+	int32 GetActiveBackgroundIndex() const;
 
 	/** 按钮有效点击通知，由父 HUD 接入具体业务入口。 */
 	UPROPERTY(BlueprintAssignable, Category = "移动城堡|HUD")
@@ -179,9 +192,13 @@ protected:
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UButton> ActionButton;
 
-	/** 按模式存放普通/按下/不可用/第二态切图的切换器。 */
+	/** 内容层独立于底板，悬停和按压不会改变动作图标。 */
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UWidgetSwitcher> IconStates;
+
+	/** 依次放普通、悬停、按压、激活、禁用的九宫格底板。 */
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UWidgetSwitcher> BackgroundStates;
 
 private:
 	UFUNCTION()
@@ -193,6 +210,12 @@ private:
 	UFUNCTION()
 	void HandleReleased();
 
+	UFUNCTION()
+	void HandleHovered();
+
+	UFUNCTION()
+	void HandleUnhovered();
+
 	/** 根据模式、启用态、第二态与按压态计算唯一目标索引并应用。 */
 	void RefreshIconState();
 
@@ -200,4 +223,5 @@ private:
 	bool bActionEnabled = true;
 	bool bAlternateState = false;
 	bool bPressed = false;
+	bool bHovered = false;
 };

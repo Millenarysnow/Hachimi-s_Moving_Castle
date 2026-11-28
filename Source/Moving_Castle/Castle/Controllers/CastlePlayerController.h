@@ -41,6 +41,9 @@ public:
 	/** 初始化中心指针和游戏输入模式。 */
 	ACastlePlayerController();
 
+	/** 在 PlayerInput 入队前按当前模态归属处理滚轮，避免同帧关闭界面后将旧滚轮交给建造栏。 */
+	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
+
 	ECastleControlMode GetControlMode() const { return ControlMode; }
 	/** 设置界面保存本地偏好；自动化可显式指定模式且不写入配置。 */
 	void SetControlMode(ECastleControlMode NewMode, bool bSaveConfig = true);

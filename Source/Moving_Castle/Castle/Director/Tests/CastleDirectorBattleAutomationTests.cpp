@@ -32,6 +32,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Castle/UI/BuildBar/CastleBuildBarWidget.h"
 #include "Castle/UI/Common/CastleHUDControls.h"
+#include "Castle/UI/Common/CastleClippedProgressBarWidget.h"
 #include "Castle/UI/Director/CastleDirectorWidgets.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Components/WidgetComponent.h"
@@ -281,29 +282,33 @@ public:
 			if (Test->TestEqual(TEXT("战斗时视口存在唯一主界面 HUD"), DirectorHUDs.Num(), 1))
 			{
 				UCastleDirectorHUDWidget* BattleHUD = Cast<UCastleDirectorHUDWidget>(DirectorHUDs[0]);
-				const UCastleIconBarWidget* SkullBar = Cast<UCastleIconBarWidget>(BattleHUD->GetWidgetFromName(TEXT("BattleProgressBar")));
+				const UCastleClippedProgressBarWidget* EnemyProgress = BattleHUD->GetBattleBar();
 				const UCastleHUDIconButtonWidget* PauseBtn = Cast<UCastleHUDIconButtonWidget>(BattleHUD->GetWidgetFromName(TEXT("BattlePauseButton")));
 				const UCastleHUDIconButtonWidget* SpeedBtn = Cast<UCastleHUDIconButtonWidget>(BattleHUD->GetWidgetFromName(TEXT("BattleSpeedButton")));
 				Test->TestEqual(TEXT("开战后 HUD 切到战斗模式"), BattleHUD->GetCurrentScreenMode(), ECastleHUDScreenMode::Battle);
-				Test->TestEqual(TEXT("开战后顶部主塔血条持续显示 20 颗心"), BattleHUD->GetFilledHeartCount(), 20);
-				Test->TestEqual(TEXT("开战瞬间骷髅已击杀进度为 0"), BattleHUD->GetFilledSkullCount(), 0);
-				if (Test->TestNotNull(TEXT("战斗骷髅进度条存在"), SkullBar))
+				if (const UCastleClippedProgressBarWidget* HealthBar = BattleHUD->GetHealthBar())
 				{
-					Test->TestEqual(TEXT("战斗模式显示底部骷髅进度条"), SkullBar->GetVisibility(), ESlateVisibility::HitTestInvisible);
+					Test->TestEqual(TEXT("开战后主塔生命满格"), HealthBar->GetDisplayedFraction(), 1.f);
+				}
+				// 开战的读数和可见性来自同一个实际 WBP 填充控件。
+				if (Test->TestNotNull(TEXT("战斗击退进度条存在"), EnemyProgress))
+				{
+					Test->TestEqual(TEXT("开战瞬间击退比例为零"), EnemyProgress->GetDisplayedFraction(), 0.f);
+					Test->TestEqual(TEXT("战斗模式显示底部击退条"), EnemyProgress->GetVisibility(), ESlateVisibility::HitTestInvisible);
 				}
 				if (Test->TestNotNull(TEXT("战斗倍速按钮存在"), SpeedBtn))
 				{
 					Test->TestEqual(TEXT("初始为一倍速图标(0)"), SpeedBtn->GetActiveIconIndex(), 0);
 					Test->TestTrue(TEXT("切换至 2x 倍速"), Director->ToggleBattleSpeed());
 					Test->TestEqual(TEXT("全局时间缩放变为 2.0"), UGameplayStatics::GetGlobalTimeDilation(World), 2.0f);
-					Test->TestEqual(TEXT("图标切至二倍速(2)"), SpeedBtn->GetActiveIconIndex(), 2);
+					Test->TestEqual(TEXT("图标切至二倍速"), SpeedBtn->GetActiveIconIndex(), 1);
 				}
 				if (Test->TestNotNull(TEXT("战斗暂停按钮存在"), PauseBtn))
 				{
 					Test->TestEqual(TEXT("初始为暂停图标(0)"), PauseBtn->GetActiveIconIndex(), 0);
 					Test->TestTrue(TEXT("战斗暂停成功"), Director->ToggleBattlePause());
 					Test->TestTrue(TEXT("世界已进入战斗暂停"), World->IsPaused());
-					Test->TestEqual(TEXT("暂停后图标切至继续(2)"), PauseBtn->GetActiveIconIndex(), 2);
+					Test->TestEqual(TEXT("暂停后图标切至继续"), PauseBtn->GetActiveIconIndex(), 1);
 					Test->TestTrue(TEXT("战斗恢复继续成功"), Director->ToggleBattlePause());
 					Test->TestFalse(TEXT("世界已恢复运行"), World->IsPaused());
 					Test->TestEqual(TEXT("继续后图标切回暂停(0)"), PauseBtn->GetActiveIconIndex(), 0);

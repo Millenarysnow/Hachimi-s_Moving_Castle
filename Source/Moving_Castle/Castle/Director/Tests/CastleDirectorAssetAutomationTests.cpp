@@ -6,6 +6,7 @@
 #include "Castle/Director/CastleDirectorSettings.h"
 #include "Castle/SkyIslands/CastleSkyIslandWeightsDataAsset.h"
 #include "Castle/UI/Director/CastleDirectorWidgets.h"
+#include "Castle/UI/Common/CastleClippedProgressBarWidget.h"
 #include "Blueprint/UserWidget.h"
 #include "Engine/World.h"
 #include "NiagaraSystem.h"
@@ -118,6 +119,12 @@ bool FCastleDirectorAssetsTest::RunTest(const FString& Parameters)
 	UCastleGameOverWidget* GameOver = CreateWidget<UCastleGameOverWidget>(World, Config->GameOverWidgetClass);
 	UCastleDirectorNodeLabelWidget* NodeLabel = CreateWidget<UCastleDirectorNodeLabelWidget>(World, Config->NodeLabelWidgetClass);
 	TestTrue(TEXT("HUD必需控件均绑定到C++字段"), HUD && HUD->HasRequiredBindings());
+	if (HUD && HUD->HasRequiredBindings())
+	{
+		// 两种进度条分别校验本套件的层级、字体、固定切角与裁切方式。
+		TestTrue(TEXT("主塔生命使用完整九宫格后裁切"), HUD->GetHealthBar()->ValidatePresentation(false));
+		TestTrue(TEXT("敌人击退使用独立怪物切图和完整九宫格裁切"), HUD->GetBattleBar()->ValidatePresentation(true));
+	}
 	TestTrue(TEXT("奖励必需控件均绑定到C++字段"), Reward && Reward->HasRequiredBindings());
 	TestTrue(TEXT("结束界面必需控件均绑定到C++字段"), GameOver && GameOver->HasRequiredBindings());
 	TestTrue(TEXT("节点标签必需LabelText绑定到C++字段"), NodeLabel && NodeLabel->HasRequiredBindings());

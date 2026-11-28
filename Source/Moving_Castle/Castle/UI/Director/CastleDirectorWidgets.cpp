@@ -7,6 +7,7 @@
 #include "Castle/Guide/CastleGuideSubsystem.h"
 #include "Castle/Director/CastleDirectorSubsystem.h"
 #include "Castle/UI/Common/CastleHUDControls.h"
+#include "Castle/UI/Common/CastleClippedProgressBarWidget.h"
 #include "CastleMainTowerComponent.h"
 #include "CastleShopComponent.h"
 #include "Components/Button.h"
@@ -59,64 +60,28 @@ bool UCastleDirectorNodeLabelWidget::TryGetNodeLabel(FText& OutText, FLinearColo
 	return true;
 }
 
-bool UCastleDirectorHUDWidget::ComputeFilledHearts(const float CurrentHealth, const float MaxHealth, int32& OutFilledCount)
+bool UCastleDirectorHUDWidget::ComputeHealthFraction(const float CurrentHealth, const float MaxHealth, float& OutFraction)
 {
-	OutFilledCount = 0;
 	if (!FMath::IsFinite(CurrentHealth) || !FMath::IsFinite(MaxHealth)
 		|| MaxHealth <= 0.0f || CurrentHealth < 0.0f || CurrentHealth > MaxHealth)
 	{
 		UE_LOG(LogMoving_Castle, Error, TEXT("主塔血条计算失败：生命参数无效（Current=%.3f, Max=%.3f）。"), CurrentHealth, MaxHealth);
 		return false;
 	}
-	if (CurrentHealth <= 0.0f)
-	{
-		OutFilledCount = 0;
-		return true;
-	}
-	if (CurrentHealth >= MaxHealth)
-	{
-		OutFilledCount = UCastleIconBarWidget::FixedIconCount;
-		return true;
-	}
-	// 任意受击即可体现格数下降，同时存活时至少保留 1 颗亮心避免误判为已死亡。
-	const int32 Floored = FMath::FloorToInt((CurrentHealth / MaxHealth) * static_cast<float>(UCastleIconBarWidget::FixedIconCount));
-	OutFilledCount = FMath::Max(1, Floored);
+	OutFraction = CurrentHealth / MaxHealth;
 	return true;
 }
 
-bool UCastleDirectorHUDWidget::ComputeFilledSkulls(const int32 DefeatedCount, const int32 TotalCount, int32& OutFilledCount)
+bool UCastleDirectorHUDWidget::ComputeBattleFraction(const int32 DefeatedCount, const int32 TotalCount, float& OutFraction)
 {
-	OutFilledCount = 0;
-	if (TotalCount <= 0 || DefeatedCount < 0 || DefeatedCount > TotalCount)
+	if (TotalCount < 0 || DefeatedCount < 0 || DefeatedCount > TotalCount)
 	{
-		UE_LOG(LogMoving_Castle, Error, TEXT("战斗骷髅进度计算失败：进度参数无效（Defeated=%d, Total=%d）。"), DefeatedCount, TotalCount);
+		UE_LOG(LogMoving_Castle, Error, TEXT("战斗击退进度计算失败：进度参数无效（Defeated=%d, Total=%d）。"), DefeatedCount, TotalCount);
 		return false;
 	}
-	if (DefeatedCount == 0)
-	{
-		OutFilledCount = 0;
-		return true;
-	}
-	if (DefeatedCount == TotalCount)
-	{
-		OutFilledCount = UCastleIconBarWidget::FixedIconCount;
-		return true;
-	}
-	// 开战为 0 颗亮骷髅，击杀至少 1 名敌人后至少点亮 1 颗，清场点亮全部 20 颗。
-	const int32 Floored = FMath::FloorToInt((static_cast<float>(DefeatedCount) / static_cast<float>(TotalCount))
-		* static_cast<float>(UCastleIconBarWidget::FixedIconCount));
-	OutFilledCount = FMath::Max(1, Floored);
+	// 合法范围已严格检查，正总数的商自然位于设计规定的 0～1。
+	OutFraction = TotalCount == 0 ? 0.f : static_cast<float>(DefeatedCount) / static_cast<float>(TotalCount);
 	return true;
-}
-
-int32 UCastleDirectorHUDWidget::GetFilledHeartCount() const
-{
-	return IsValid(MainTowerHealthBar) ? MainTowerHealthBar->GetFilledCount() : INDEX_NONE;
-}
-
-int32 UCastleDirectorHUDWidget::GetFilledSkullCount() const
-{
-	return IsValid(BattleProgressBar) ? BattleProgressBar->GetFilledCount() : INDEX_NONE;
 }
 
 void UCastleDirectorHUDWidget::NativeOnInitialized()
@@ -168,11 +133,22 @@ void UCastleDirectorHUDWidget::NativeOnInitialized()
 	}
 
 	// 初始化时战斗进度条先置空并隐藏，等待进入战斗后显示。
-	BattleProgressBar->SetFilledCount(0);
+	BattleProgressBar->SetProgress(0.f, 0, 0);
 	BattleProgressBar->SetVisibility(ESlateVisibility::Collapsed);
 	// 路点文案在进入路径页并读取到实际数据后才显示。
+	WaypointPanel->SetVisibility(ESlateVisibility::Collapsed);
 	RemainingWaypointText->SetVisibility(ESlateVisibility::Collapsed);
 	RightActionSwitcher->SetActiveWidgetIndex(static_cast<int32>(ECastleHUDScreenMode::Build));
+}
+
+const UCastleClippedProgressBarWidget* UCastleDirectorHUDWidget::GetHealthBar() const
+{
+	return MainTowerHealthBar;
+}
+
+const UCastleClippedProgressBarWidget* UCastleDirectorHUDWidget::GetBattleBar() const
+{
+	return BattleProgressBar;
 }
 
 bool UCastleDirectorHUDWidget::BindMainTowerHealth(UCastleMainTowerComponent* MainTower)
@@ -183,9 +159,16 @@ bool UCastleDirectorHUDWidget::BindMainTowerHealth(UCastleMainTowerComponent* Ma
 			*GetClass()->GetPathName(), *GetPathNameSafe(MainTower));
 		return false;
 	}
+	if (!SyncTowerHealth(MainTower->CurrentHealth, MainTower->MaxHealth))
+	{
+		return false;
+	}
+	if (UCastleMainTowerComponent* PreviousSource = HealthSource.Get())
+	{
+		PreviousSource->OnHealthChanged.RemoveDynamic(this, &UCastleDirectorHUDWidget::HandleTowerHealthChanged);
+	}
 	HealthSource = MainTower;
 	MainTower->OnHealthChanged.AddUniqueDynamic(this, &UCastleDirectorHUDWidget::HandleTowerHealthChanged);
-	HandleTowerHealthChanged(MainTower->CurrentHealth, MainTower->CurrentHealth, 0.0f);
 
 	if (UWorld* World = GetWorld())
 	{
@@ -253,7 +236,7 @@ void UCastleDirectorHUDWidget::EnsurePatrolRouteBinding()
 
 void UCastleDirectorHUDWidget::SyncScreenMode()
 {
-	if (!IsValid(RightActionSwitcher) || !IsValid(BattleProgressBar) || !IsValid(RemainingWaypointText))
+	if (!IsValid(RightActionSwitcher) || !IsValid(BattleProgressBar) || !IsValid(PhaseText) || !IsValid(WaypointPanel))
 	{
 		return;
 	}
@@ -274,6 +257,7 @@ void UCastleDirectorHUDWidget::SyncScreenMode()
 
 	const bool bModeChanged = CurrentScreenMode != TargetMode;
 	CurrentScreenMode = TargetMode;
+	SyncPhaseText(Director);
 	RightActionSwitcher->SetActiveWidgetIndex(static_cast<int32>(CurrentScreenMode));
 	if (bModeChanged)
 	{
@@ -287,21 +271,40 @@ void UCastleDirectorHUDWidget::SyncScreenMode()
 	{
 		SyncBattleProgress();
 	}
-	else
+}
+
+void UCastleDirectorHUDWidget::SyncPhaseText(const UCastleDirectorSubsystem* Director)
+{
+	// 教学即使正在独立战斗，也只显示固定的两个字。
+	FText Text = NSLOCTEXT("CastleDirectorHUD", "TutorialPhase", "教学");
+	if (IsValid(Director) && Director->IsRunning())
 	{
-		BattleProgressBar->SetFilledCount(0);
+		FText Phase;
+		switch (CurrentScreenMode)
+		{
+		case ECastleHUDScreenMode::Build: Phase = NSLOCTEXT("CastleDirectorHUD", "BuildPhase", "建造"); break;
+		case ECastleHUDScreenMode::PathEdit: Phase = NSLOCTEXT("CastleDirectorHUD", "PathPhase", "路径编辑"); break;
+		case ECastleHUDScreenMode::Battle: Phase = NSLOCTEXT("CastleDirectorHUD", "BattlePhase", "战斗"); break;
+		}
+		Text = FText::Format(NSLOCTEXT("CastleDirectorHUD", "FormalPhase", "第 {0} 关 · {1}"),
+			FText::FromString(FString::Printf(TEXT("%02d"), Director->GetNextStep())), Phase);
+	}
+	if (!PhaseText->GetText().EqualTo(Text))
+	{
+		PhaseText->SetText(Text);
 	}
 }
 
 void UCastleDirectorHUDWidget::SyncPathWaypointCount()
 {
-	if (!IsValid(RemainingWaypointText))
+	if (!IsValid(RemainingWaypointText) || !IsValid(WaypointPanel))
 	{
 		UE_LOG(LogMoving_Castle, Error, TEXT("主界面 HUD %s 缺少 RemainingWaypointText，无法同步路径点。"), *GetClass()->GetPathName());
 		return;
 	}
 	if (CurrentScreenMode != ECastleHUDScreenMode::PathEdit)
 	{
+		WaypointPanel->SetVisibility(ESlateVisibility::Collapsed);
 		RemainingWaypointText->SetVisibility(ESlateVisibility::Collapsed);
 		return;
 	}
@@ -310,12 +313,14 @@ void UCastleDirectorHUDWidget::SyncPathWaypointCount()
 	if (!IsValid(Route))
 	{
 		UE_LOG(LogMoving_Castle, Error, TEXT("主界面 HUD %s 的路径编辑入口失效，无法读取剩余路径点。"), *GetClass()->GetPathName());
+		WaypointPanel->SetVisibility(ESlateVisibility::Collapsed);
 		RemainingWaypointText->SetVisibility(ESlateVisibility::Collapsed);
 		return;
 	}
 	// 直接使用草稿的已用量与上限差值，保留预设路线超限时的真实计数。
 	RemainingWaypointText->SetText(FText::Format(NSLOCTEXT("CastleDirectorHUD", "RemainingWaypoints", "剩余路径点：{0} / {1}"),
 		FText::AsNumber(Route->GetRemainingWaypointCount()), FText::AsNumber(Route->GetMaxPlayerWaypoints())));
+	WaypointPanel->SetVisibility(ESlateVisibility::HitTestInvisible);
 	RemainingWaypointText->SetVisibility(ESlateVisibility::HitTestInvisible);
 }
 
@@ -354,12 +359,12 @@ void UCastleDirectorHUDWidget::SyncBattleProgress()
 		UE_LOG(LogMoving_Castle, Error, TEXT("主界面 HUD %s 读取战斗击杀进度失败。"), *GetClass()->GetPathName());
 		return;
 	}
-	int32 FilledSkulls = 0;
-	if (!ComputeFilledSkulls(DefeatedCount, TotalCount, FilledSkulls))
+	float Fraction = 0.f;
+	if (!ComputeBattleFraction(DefeatedCount, TotalCount, Fraction))
 	{
 		return;
 	}
-	BattleProgressBar->SetFilledCount(FilledSkulls);
+	BattleProgressBar->SetProgress(Fraction, DefeatedCount, TotalCount);
 }
 
 void UCastleDirectorHUDWidget::NativeTick(const FGeometry& Geometry, const float DeltaTime)
@@ -370,7 +375,6 @@ void UCastleDirectorHUDWidget::NativeTick(const FGeometry& Geometry, const float
 	if (CurrentScreenMode == ECastleHUDScreenMode::Battle)
 	{
 		SyncBattleControlButtons();
-		SyncBattleProgress();
 	}
 }
 
@@ -384,12 +388,19 @@ void UCastleDirectorHUDWidget::HandleTowerHealthChanged(float PreviousHealth, fl
 		SetVisibility(ESlateVisibility::Collapsed);
 		return;
 	}
-	int32 FilledHearts = 0;
-	if (!ComputeFilledHearts(CurrentHealth, MainTower->MaxHealth, FilledHearts))
+	SyncTowerHealth(CurrentHealth, MainTower->MaxHealth);
+}
+
+bool UCastleDirectorHUDWidget::SyncTowerHealth(const float Current, const float Maximum)
+{
+	float Fraction = 0.f;
+	if (!ComputeHealthFraction(Current, Maximum, Fraction))
 	{
-		return;
+		UE_LOG(LogMoving_Castle, Error, TEXT("主界面 HUD %s 拒绝非法主塔生命。"), *GetClass()->GetPathName());
+		return false;
 	}
-	MainTowerHealthBar->SetFilledCount(FilledHearts);
+	// 读数使用四舍五入后的整数，裁切仍使用真实比例，教学锁血 50/1000 保持正好 5%。
+	return MainTowerHealthBar->SetProgress(Fraction, FMath::RoundToInt64(Current), FMath::RoundToInt64(Maximum));
 }
 
 void UCastleDirectorHUDWidget::HandleDirectorPhaseChanged(const ECastleDirectorPhase NewPhase)
@@ -531,19 +542,24 @@ void UCastleDirectorHUDWidget::NativeDestruct()
 
 bool UCastleDirectorHUDWidget::HasRequiredBindings() const
 {
-	if (!IsValid(MainTowerHealthBar) || !MainTowerHealthBar->ValidatePresentation())
+	if (!IsValid(MainTowerHealthBar) || !MainTowerHealthBar->ValidatePresentation(false))
 	{
-		UE_LOG(LogMoving_Castle, Error, TEXT("主界面 HUD %s 缺少有效的顶部 20 格主塔血条 MainTowerHealthBar。"), *GetClass()->GetPathName());
+		UE_LOG(LogMoving_Castle, Error, TEXT("主界面 HUD %s 缺少有效的顶部主塔血条 MainTowerHealthBar。"), *GetClass()->GetPathName());
 		return false;
 	}
-	if (!IsValid(BattleProgressBar) || !BattleProgressBar->ValidatePresentation())
+	if (!IsValid(BattleProgressBar) || !BattleProgressBar->ValidatePresentation(true))
 	{
-		UE_LOG(LogMoving_Castle, Error, TEXT("主界面 HUD %s 缺少有效的底部 20 格战斗骷髅进度条 BattleProgressBar。"), *GetClass()->GetPathName());
+		UE_LOG(LogMoving_Castle, Error, TEXT("主界面 HUD %s 缺少有效的底部击退进度条 BattleProgressBar。"), *GetClass()->GetPathName());
 		return false;
 	}
-	if (!IsValid(RemainingWaypointText))
+	if (!IsValid(WaypointPanel) || !CastleHUDControls::HasHUDFont(RemainingWaypointText)
+		|| !CastleHUDControls::HasHUDFont(PhaseText)
+		|| !CastleHUDControls::HasHUDKitBrush(WaypointBackground, TEXT("Panel_Ink"), 16, 160, 80)
+		|| !CastleHUDControls::HasHUDKitBrush(PhaseBackground, TEXT("Panel_Ink"), 16, 160, 80)
+		|| !CastleHUDControls::HasHUDKitBrush(UtilityTray, TEXT("Panel_Tray"), 16, 160, 80)
+		|| !CastleHUDControls::HasHUDKitBrush(ActionTray, TEXT("Panel_Tray"), 16, 160, 80))
 	{
-		UE_LOG(LogMoving_Castle, Error, TEXT("主界面 HUD %s 缺少必需控件 RemainingWaypointText。"), *GetClass()->GetPathName());
+		UE_LOG(LogMoving_Castle, Error, TEXT("主界面 HUD %s 的阶段胶囊、路径提示或动作托盘配置无效。"), *GetClass()->GetPathName());
 		return false;
 	}
 	if (!IsValid(RightActionSwitcher) || RightActionSwitcher->GetNumWidgets() != 3)
