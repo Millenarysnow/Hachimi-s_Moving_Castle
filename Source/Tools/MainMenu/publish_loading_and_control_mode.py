@@ -1,4 +1,4 @@
-"""在托管 UE Editor 中更新加载动画和开始地图的硬引用。"""
+"""在托管 UE Editor 中发布加载动画或操作模式切图，并更新开始地图。"""
 from pathlib import Path
 import struct
 import sys
@@ -13,6 +13,14 @@ FONT = "/Game/MovingCastle/Fonts/MicrosoftYaHei_Font"
 GAMEPLAY_ASSETS = (
     "/Game/MovingCastle/Data/Director/DA_DirectorConfig",
     "/Game/MovingCastle/UI/Director/WBP_DirectorHUD",
+)
+# 与 ACastleMenuStage 的画刷顺序一致，文件尺寸使用套件原始像素。
+CONTROL_MODE_ART = (
+    ("T_ModeDialog_Frame", (1090, 596)),
+    ("T_ModeCard_Normal", (501, 388)),
+    ("T_ModeCard_Selected", (501, 388)),
+    ("T_ModePreview_Classic", (461, 123)),
+    ("T_ModePreview_Design", (461, 123)),
 )
 
 
@@ -63,8 +71,21 @@ def import_ui_textures(entries):
     return textures
 
 
+def bind_stage(property_name, value):
+    """只保存开始地图上现有的唯一舞台，避免覆盖同一关卡里的其他美术引用。"""
+    level = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+    require(level.load_level(START_MAP), f"无法打开开始地图 {START_MAP}")
+    stage_class = require(unreal.load_class(None, "/Script/Moving_Castle.CastleMenuStage"), "缺少菜单舞台 C++ 类")
+    editor = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    stages = [actor for actor in editor.get_all_level_actors() if actor.get_class() == stage_class]
+    require(len(stages) == 1, f"{START_MAP} 必须包含唯一的菜单舞台，实际数量 {len(stages)}")
+    stages[0].set_editor_property(property_name, value)
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+    require(unreal.EditorLoadingAndSavingUtils.save_map(world, START_MAP), f"保存开始地图失败 {START_MAP}")
+
+
 def publish(frames_folder):
-    """通过开始地图发布硬引用。配置路径与 DefaultGame.ini 使用同一对象名。"""
+    """发布加载界面。配置路径与 DefaultGame.ini 使用同一对象名。"""
     font = require(unreal.load_asset(FONT), f"缺少中文字体 {FONT}")
     paper = require(unreal.load_asset(f"{MENU}/T_StartMenuPaper"), "缺少开始菜单纸纹 T_StartMenuPaper")
     gameplay = [require(unreal.load_asset(path), f"缺少地图预热资源 {path}") for path in GAMEPLAY_ASSETS]
@@ -91,18 +112,24 @@ def publish(frames_folder):
     config.set_editor_property("gameplay_preload_assets", [unreal.SoftObjectPath(obj.get_path_name()) for obj in gameplay])
     require(unreal.EditorAssetLibrary.save_loaded_asset(config, False), f"保存加载配置失败 {path}")
 
-    level = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
-    require(level.load_level(START_MAP), f"无法打开开始地图 {START_MAP}")
-    stage_class = require(unreal.load_class(None, "/Script/Moving_Castle.CastleMenuStage"), "缺少菜单舞台 C++ 类")
-    editor = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-    stages = [actor for actor in editor.get_all_level_actors() if actor.get_class() == stage_class]
-    require(len(stages) == 1, f"{START_MAP} 必须包含唯一的菜单舞台，实际数量 {len(stages)}")
-    stages[0].set_editor_property("loading_screen_config", config)
-    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
-    require(unreal.EditorLoadingAndSavingUtils.save_map(world, START_MAP), f"保存开始地图失败 {START_MAP}")
+    bind_stage("loading_screen_config", config)
     unreal.log(f"已发布 {path} 及其 48 帧，并绑定至 {START_MAP}")
 
 
+def publish_control_mode(kit_folder):
+    """仅发布套件五张切图，加载资源及原菜单切图继续使用已有引用。"""
+    destination = f"{MENU}/ControlModeKit"
+    textures = import_ui_textures([
+        (kit_folder / "assets" / f"{name}.png", destination, name, size)
+        for name, size in CONTROL_MODE_ART
+    ])
+    bind_stage("control_mode_textures", textures)
+    unreal.log(f"已发布 {destination} 的 5 张操作模式切图，并绑定至 {START_MAP}")
+
+
 if __name__ == "__main__":
-    require(len(sys.argv) == 2, "请传入含 48 帧 PNG 的源目录")
-    publish(Path(sys.argv[1]))
+    if len(sys.argv) == 3 and sys.argv[1] == "--control-mode":
+        publish_control_mode(Path(sys.argv[2]))
+    else:
+        require(len(sys.argv) == 2, "请传入 48 帧 PNG 源目录，或 --control-mode 与模式套件目录")
+        publish(Path(sys.argv[1]))
