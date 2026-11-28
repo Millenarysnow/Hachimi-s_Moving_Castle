@@ -5,7 +5,9 @@
 
 #include "Components/Button.h"
 #include "Components/Image.h"
+#include "Components/TextBlock.h"
 #include "Components/WidgetSwitcher.h"
+#include "Engine/Texture2D.h"
 #include "Moving_Castle.h"
 
 namespace CastleHUDControls
@@ -23,6 +25,43 @@ namespace CastleHUDControls
 			&& Brush.GetDrawType() != ESlateBrushDrawType::NoDrawType
 			&& Size.X > 0.0f && Size.Y > 0.0f;
 	}
+
+	bool HasHUDKitBrush(const FSlateBrush& Brush, const TCHAR* Name, const int32 Slice, const int32 Width, const int32 Height)
+	{
+		const UTexture2D* Texture = Cast<UTexture2D>(Brush.GetResourceObject());
+		const FVector2D Size = Brush.GetImageSize();
+		if (!IsValid(Texture) || Texture->GetPathName() != FString::Printf(TEXT("/Game/MovingCastle/UI/HUDKit/%s.%s"), Name, Name)
+			|| Texture->LODGroup != TEXTUREGROUP_UI || Texture->CompressionSettings != TC_EditorIcon
+			|| !Texture->SRGB || !Texture->NeverStream || !(Size.X > 0 && Size.Y > 0)
+#if WITH_EDITORONLY_DATA
+			|| Texture->MipGenSettings != TMGS_NoMipmaps
+#endif
+		)
+		{
+			return false;
+		}
+		if (Slice == 0)
+		{
+			return Brush.DrawAs == ESlateBrushDrawType::Image;
+		}
+		// 源图和留边同时乘二，套用到 Slate 时仍以逻辑像素和归一化留边描述。
+		const float Horizontal = static_cast<float>(Slice) / Width;
+		const float Vertical = static_cast<float>(Slice) / Height;
+		return Brush.DrawAs == ESlateBrushDrawType::Box
+			&& FMath::IsNearlyEqual(Brush.Margin.Left, Horizontal) && FMath::IsNearlyEqual(Brush.Margin.Right, Horizontal)
+			&& FMath::IsNearlyEqual(Brush.Margin.Top, Vertical) && FMath::IsNearlyEqual(Brush.Margin.Bottom, Vertical);
+	}
+
+	bool HasHUDKitBrush(const UImage* Image, const TCHAR* Name, const int32 Slice, const int32 Width, const int32 Height)
+	{
+		return IsValid(Image) && HasHUDKitBrush(Image->GetBrush(), Name, Slice, Width, Height);
+	}
+
+	bool HasHUDFont(const UTextBlock* Text)
+	{
+		return IsValid(Text) && Text->GetFont().Size > 0
+			&& GetPathNameSafe(Text->GetFont().FontObject) == TEXT("/Game/MovingCastle/Fonts/MicrosoftYaHei_Font.MicrosoftYaHei_Font");
+	}
 }
 
 namespace
@@ -33,11 +72,10 @@ namespace
 		switch (Mode)
 		{
 		case ECastleHUDButtonPresentationMode::Standard:
-			return 2;
 		case ECastleHUDButtonPresentationMode::WithDisabledState:
-			return 3;
+			return 1;
 		case ECastleHUDButtonPresentationMode::TwoStateToggle:
-			return 4;
+			return 2;
 		default:
 			return 0;
 		}
@@ -137,6 +175,8 @@ void UCastleHUDIconButtonWidget::NativeOnInitialized()
 	ActionButton->OnClicked.AddUniqueDynamic(this, &UCastleHUDIconButtonWidget::HandleClicked);
 	ActionButton->OnPressed.AddUniqueDynamic(this, &UCastleHUDIconButtonWidget::HandlePressed);
 	ActionButton->OnReleased.AddUniqueDynamic(this, &UCastleHUDIconButtonWidget::HandleReleased);
+	ActionButton->OnHovered.AddUniqueDynamic(this, &UCastleHUDIconButtonWidget::HandleHovered);
+	ActionButton->OnUnhovered.AddUniqueDynamic(this, &UCastleHUDIconButtonWidget::HandleUnhovered);
 	RefreshIconState();
 }
 
@@ -152,11 +192,36 @@ bool UCastleHUDIconButtonWidget::ValidatePresentation(const ECastleHUDButtonPres
 	}
 	for (int32 Index = 0; Index < RequiredCount; ++Index)
 	{
-		const UImage* StateImage = Cast<UImage>(IconStates->GetWidgetAtIndex(Index));
-		if (!CastleHUDControls::HasValidTextureBrush(StateImage))
+		const UWidget* Content = IconStates->GetWidgetAtIndex(Index);
+		const UImage* StateImage = Cast<UImage>(Content);
+		const UTextBlock* StateText = Cast<UTextBlock>(Content);
+		if (!CastleHUDControls::HasValidTextureBrush(StateImage)
+			&& !(ExpectedMode == ECastleHUDButtonPresentationMode::TwoStateToggle
+				&& CastleHUDControls::HasHUDFont(StateText) && !StateText->GetText().IsEmpty()))
 		{
 			UE_LOG(LogMoving_Castle, Error, TEXT("HUD 图标按钮 WBP %s 的 IconStates[%d] 贴图资源或尺寸无效。"),
 				*GetClass()->GetPathName(), Index);
+			return false;
+		}
+	}
+	// 主按钮前三态使用金色底板，激活与禁用沿用同套组件的对应切图。
+	const TCHAR* Standard[] = {TEXT("Button_Normal"), TEXT("Button_Hover"), TEXT("Button_Pressed"),
+		TEXT("Button_Active"), TEXT("Button_Disabled")};
+	const TCHAR* Primary[] = {TEXT("Button_Primary"), TEXT("Button_PrimaryHover"), TEXT("Button_PrimaryPressed"),
+		TEXT("Button_Active"), TEXT("Button_Disabled")};
+	if (!IsValid(BackgroundStates) || BackgroundStates->GetNumWidgets() != UE_ARRAY_COUNT(Standard))
+	{
+		UE_LOG(LogMoving_Castle, Error, TEXT("HUD 按钮 WBP %s 缺少五态底板。"), *GetClass()->GetPathName());
+		return false;
+	}
+	const bool bPrimary = CastleHUDControls::HasHUDKitBrush(
+		Cast<UImage>(BackgroundStates->GetWidgetAtIndex(0)), Primary[0], 12, 88, 54);
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Standard); ++Index)
+	{
+		const TCHAR* StateName = bPrimary ? Primary[Index] : Standard[Index];
+		if (!CastleHUDControls::HasHUDKitBrush(Cast<UImage>(BackgroundStates->GetWidgetAtIndex(Index)), StateName, 12, 88, 54))
+		{
+			UE_LOG(LogMoving_Castle, Error, TEXT("HUD 按钮 WBP %s 缺少有效底板 %s。"), *GetClass()->GetPathName(), StateName);
 			return false;
 		}
 	}
@@ -180,6 +245,7 @@ void UCastleHUDIconButtonWidget::SetActionEnabled(const bool bInEnabled)
 	if (!bActionEnabled)
 	{
 		bPressed = false;
+		bHovered = false;
 	}
 	if (IsValid(ActionButton))
 	{
@@ -202,6 +268,11 @@ void UCastleHUDIconButtonWidget::SetAlternateState(const bool bInAlternate)
 int32 UCastleHUDIconButtonWidget::GetActiveIconIndex() const
 {
 	return IsValid(IconStates) ? IconStates->GetActiveWidgetIndex() : INDEX_NONE;
+}
+
+int32 UCastleHUDIconButtonWidget::GetActiveBackgroundIndex() const
+{
+	return IsValid(BackgroundStates) ? BackgroundStates->GetActiveWidgetIndex() : INDEX_NONE;
 }
 
 void UCastleHUDIconButtonWidget::HandleClicked()
@@ -231,27 +302,26 @@ void UCastleHUDIconButtonWidget::HandleReleased()
 	RefreshIconState();
 }
 
+void UCastleHUDIconButtonWidget::HandleHovered()
+{
+	bHovered = true;
+	RefreshIconState();
+}
+
+void UCastleHUDIconButtonWidget::HandleUnhovered()
+{
+	bHovered = false;
+	RefreshIconState();
+}
+
 void UCastleHUDIconButtonWidget::RefreshIconState()
 {
-	if (!IsValid(IconStates))
+	if (!IsValid(IconStates) || !IsValid(BackgroundStates))
 	{
 		return;
 	}
-	int32 TargetIndex = 0;
-	if (!bActionEnabled && PresentationMode == ECastleHUDButtonPresentationMode::WithDisabledState)
-	{
-		TargetIndex = 2;
-	}
-	else if (PresentationMode == ECastleHUDButtonPresentationMode::TwoStateToggle)
-	{
-		TargetIndex = (bAlternateState ? 2 : 0) + (bPressed ? 1 : 0);
-	}
-	else
-	{
-		TargetIndex = bPressed ? 1 : 0;
-	}
-	if (TargetIndex < IconStates->GetNumWidgets())
-	{
-		IconStates->SetActiveWidgetIndex(TargetIndex);
-	}
+	// 禁用优先于按压，按压优先于悬停；指针离开后还原激活底板。
+	const int32 Background = !bActionEnabled ? 4 : bPressed ? 2 : bHovered ? 1 : bAlternateState ? 3 : 0;
+	BackgroundStates->SetActiveWidgetIndex(Background);
+	IconStates->SetActiveWidgetIndex(bAlternateState ? 1 : 0);
 }

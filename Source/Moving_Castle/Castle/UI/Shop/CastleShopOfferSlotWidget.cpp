@@ -4,6 +4,7 @@
 
 #include "Castle/Components/CastleShopComponent.h"
 #include "Castle/UI/Cards/CastleShopCardWidget.h"
+#include "Castle/UI/Common/CastleHUDCardArt.h"
 #include "Castle/UI/Common/CastleHUDControls.h"
 #include "CastleBuildingDefinition.h"
 #include "Components/Border.h"
@@ -22,10 +23,10 @@ namespace
 	{
 		switch (Color)
 		{
-		case ECastleTileColor::Red: OutColor = FLinearColor(FColor::FromHex(TEXT("D54548"))); return true;
-		case ECastleTileColor::Blue: OutColor = FLinearColor(FColor::FromHex(TEXT("287ADB"))); return true;
-		case ECastleTileColor::Green: OutColor = FLinearColor(FColor::FromHex(TEXT("36A86F"))); return true;
-		case ECastleTileColor::Yellow: OutColor = FLinearColor(FColor::FromHex(TEXT("E4AB31"))); return true;
+		case ECastleTileColor::Red: OutColor = FLinearColor(FColor::FromHex(TEXT("DB947C"))); return true;
+		case ECastleTileColor::Blue: OutColor = FLinearColor(FColor::FromHex(TEXT("99C2DC"))); return true;
+		case ECastleTileColor::Green: OutColor = FLinearColor(FColor::FromHex(TEXT("B0C58B"))); return true;
+		case ECastleTileColor::Yellow: OutColor = FLinearColor(FColor::FromHex(TEXT("E2BD70"))); return true;
 		default: return false;
 		}
 	}
@@ -47,17 +48,17 @@ void UCastleShopOfferSlotWidget::NativeOnInitialized()
 
 bool UCastleShopOfferSlotWidget::ValidatePresentation() const
 {
-	if (!CastleHUDControls::HasValidTextureBrush(PedestalBackground)
-		|| !CastleHUDControls::HasValidTextureBrush(SoldBanner)
-		|| !CastleHUDControls::HasValidTextureBrush(CoinIcon))
+	if (!CastleHUDCardArt::ValidateFrames(CardFrames)
+		|| !CastleHUDControls::HasHUDKitBrush(SoldBanner, TEXT("Card_Sold"))
+		|| !CastleHUDControls::HasHUDKitBrush(CoinIcon, TEXT("Coin")))
 	{
-		UE_LOG(LogMoving_Castle, Error, TEXT("商店商品槽 WBP %s 缺少 PedestalBackground、SoldBanner 或 CoinIcon 的有效贴图。"),
+		UE_LOG(LogMoving_Castle, Error, TEXT("商店商品槽 WBP %s 缺少四色卡框、售罄层或金币切图。"),
 			*GetClass()->GetPathName());
 		return false;
 	}
-	if (!IsValid(ColorAccentBar) || !IsValid(CardHost) || !IsValid(SoldOverlay) || !IsValid(SoldText)
-		|| !IsValid(MergeHintBadge) || !IsValid(MergeHintText) || !IsValid(PriceButton)
-		|| !IsValid(PriceButtonBg) || !IsValid(HotkeyText) || !IsValid(PriceText))
+	if (!IsValid(ColorAccentBar) || !IsValid(CardHost) || !IsValid(SoldOverlay) || !CastleHUDControls::HasHUDFont(SoldText)
+		|| !IsValid(MergeHintBadge) || !CastleHUDControls::HasHUDFont(MergeHintText) || !IsValid(PriceButton)
+		|| !IsValid(PriceButtonBg) || !CastleHUDControls::HasHUDFont(HotkeyText) || !CastleHUDControls::HasHUDFont(PriceText))
 	{
 		UE_LOG(LogMoving_Castle, Error, TEXT("商店商品槽 WBP %s 缺少必需控件绑定。"), *GetClass()->GetPathName());
 		return false;
@@ -68,10 +69,11 @@ bool UCastleShopOfferSlotWidget::ValidatePresentation() const
 			*GetClass()->GetPathName(), PriceButtonBg->GetNumWidgets());
 		return false;
 	}
-	for (int32 Index = 0; Index < 3; ++Index)
+	const TCHAR* PriceStyles[] = {TEXT("Button_Normal"), TEXT("Button_Pressed"), TEXT("Button_Disabled")};
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(PriceStyles); ++Index)
 	{
 		const UImage* StateImage = Cast<UImage>(PriceButtonBg->GetWidgetAtIndex(Index));
-		if (!CastleHUDControls::HasValidTextureBrush(StateImage))
+		if (!CastleHUDControls::HasHUDKitBrush(StateImage, PriceStyles[Index], 12, 88, 54))
 		{
 			UE_LOG(LogMoving_Castle, Error, TEXT("商店商品槽 WBP %s 的 PriceButtonBg[%d] 贴图资源或尺寸无效。"),
 				*GetClass()->GetPathName(), Index);
@@ -95,10 +97,11 @@ bool UCastleShopOfferSlotWidget::ConfigureOffer(UCastleShopWidget& InShop, const
 	bPricePressed = false;
 
 	FLinearColor GameplayTint;
-	if (!TryResolveOfferGameplayTint(Offer.Descriptor.Color, GameplayTint))
+	const int32 Frame = CastleHUDCardArt::GetFrameIndex(Offer.Descriptor.Color);
+	if (Frame == INDEX_NONE || !TryResolveOfferGameplayTint(Offer.Descriptor.Color, GameplayTint))
 	{
-		UE_LOG(LogMoving_Castle, Error, TEXT("商店商品槽 %d 收到非法玩法色 %d。"),
-			InOfferIndex, static_cast<int32>(Offer.Descriptor.Color));
+		UE_LOG(LogMoving_Castle, Error, TEXT("商店商品槽 %s 的槽位 %d 收到非法玩法色 %d。"),
+			*GetClass()->GetPathName(), InOfferIndex, static_cast<int32>(Offer.Descriptor.Color));
 		return false;
 	}
 
@@ -117,8 +120,13 @@ bool UCastleShopOfferSlotWidget::ConfigureOffer(UCastleShopWidget& InShop, const
 	}
 
 	const bool bCardConfigured = CardWidget->Configure(InShop, Offer.Descriptor, Board, Offer.bSold);
+	if (!bCardConfigured)
+	{
+		return false;
+	}
 	CardWidget->SetFoilPreview(bFoilPreview);
 
+	CardFrames->SetActiveWidgetIndex(Frame);
 	ColorAccentBar->SetColorAndOpacity(Offer.bSold ? (GameplayTint * 0.35f) : GameplayTint);
 	HotkeyText->SetText(FText::AsNumber(InOfferIndex + 1));
 
@@ -153,7 +161,7 @@ bool UCastleShopOfferSlotWidget::ConfigureOffer(UCastleShopWidget& InShop, const
 			: FLinearColor(0.96f, 0.38f, 0.34f, 1.0f)));
 	}
 	RefreshPriceButtonBg();
-	return bCardConfigured;
+	return true;
 }
 
 void UCastleShopOfferSlotWidget::SetFoilPreview(const bool bEnabled)

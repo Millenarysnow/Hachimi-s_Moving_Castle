@@ -77,13 +77,14 @@ namespace
 
 bool UCastleShopCardDetailWidget::ValidatePresentation() const
 {
-	if (!CastleHUDControls::HasValidTextureBrush(PanelBg))
+	if (!CastleHUDControls::HasHUDKitBrush(PanelBg, TEXT("Panel_Paper"), 16, 160, 80))
 	{
 		UE_LOG(LogMoving_Castle, Error, TEXT("商店详情浮卡 WBP %s 缺少 PanelBg 或其贴图/尺寸无效。"), *GetClass()->GetPathName());
 		return false;
 	}
-	if (!IsValid(ColorAccent) || !IsValid(BuildingNameText) || !IsValid(CardIdentityText)
-		|| !IsValid(MechanismText) || !IsValid(SynergyHintText))
+	if (!IsValid(ColorAccent) || !CastleHUDControls::HasHUDFont(BuildingNameText)
+		|| !CastleHUDControls::HasHUDFont(CardIdentityText) || !CastleHUDControls::HasHUDFont(MechanismText)
+		|| !CastleHUDControls::HasHUDFont(SynergyHintText))
 	{
 		UE_LOG(LogMoving_Castle, Error, TEXT("商店详情浮卡 WBP %s 缺少必需控件绑定。"), *GetClass()->GetPathName());
 		return false;

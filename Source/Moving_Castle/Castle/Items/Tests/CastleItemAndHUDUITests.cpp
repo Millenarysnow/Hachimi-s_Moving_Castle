@@ -8,6 +8,7 @@
 #include "Castle/Items/CastleItemGrantLibrary.h"
 #include "Castle/SkyIslands/Shop/CastleShopSkyIslandDataAsset.h"
 #include "Castle/UI/Director/CastleDirectorWidgets.h"
+#include "Castle/UI/Common/CastleClippedProgressBarWidget.h"
 #include "Castle/UI/Items/CastleBadgeBarWidget.h"
 #include "Castle/UI/Items/CastleBadgeReplaceModalWidget.h"
 #include "Components/Button.h"
@@ -110,7 +111,7 @@ bool FCastleBadgeIconUITest::RunTest(const FString&)
 		TestEqual(TEXT("空槽隐藏图标"), Icon->GetVisibility(), ESlateVisibility::Hidden);
 		TestNull(TEXT("空栏槽无图标资源"), Icon->GetBrush().GetResourceObject());
 		TestTrue(TEXT("空槽正确显示六边形底框"), Frame->GetBrush().GetResourceObject() == FrameTexture);
-		TestEqual(TEXT("空槽底框为 58 像素"), FVector2D(Frame->GetBrush().GetImageSize()), FVector2D(58, 58));
+		TestEqual(TEXT("单排六边形槽高 47 逻辑像素"), FVector2D(Frame->GetBrush().GetImageSize()), FVector2D(47, 47));
 		TestEqual(TEXT("空槽不截获鼠标"), Slot->GetVisibility(), ESlateVisibility::HitTestInvisible);
 		TestTrue(TEXT("空槽无提示"), Slot->GetToolTipText().IsEmpty());
 		TestEqual(TEXT("空弹窗槽隐藏图标"), ModalIcon->GetVisibility(), ESlateVisibility::Hidden);
@@ -243,13 +244,25 @@ bool FCastlePathEditWaypointHUDTest::RunTest(const FString&)
 	if (!TestNotNull(TEXT("创建正式导演 HUD"), HUD) || !TestNotNull(TEXT("创建路线编辑 Actor"), Route)
 		|| !TestNotNull(TEXT("创建测试主塔 Actor"), Tower)) { return false; }
 	auto* Counter = Cast<UTextBlock>(HUD->GetWidgetFromName(TEXT("RemainingWaypointText")));
+	const auto* Phase = Cast<UTextBlock>(HUD->GetWidgetFromName(TEXT("PhaseText")));
 	if (!TestNotNull(TEXT("WBP 内的独立计数文字"), Counter)
+		|| !TestNotNull(TEXT("WBP 内的阶段胶囊文字"), Phase)
 		|| !TestTrue(TEXT("WBP 计数文字及其余绑定完整"), HUD->HasRequiredBindings())) { return false; }
 	auto* Health = NewObject<UCastleMainTowerComponent>(Tower);
 	auto* Towers = World->GetSubsystem<UCastleMainTowerSubsystem>();
 	if (!TestTrue(TEXT("初始化测试主塔生命"), Health->InitializeHealth())
 		|| !TestTrue(TEXT("主塔登记到世界子系统"), Towers && Towers->RegisterMainTower(Health))
 		|| !TestTrue(TEXT("通过正式入口绑定 HUD"), HUD->BindMainTowerHealth(Health))) { return false; }
+	// 无正式导演运行的世界走教学显示，并通过真实主塔事件验证教学锁血的精确数值。
+	TestEqual(TEXT("教学胶囊严格只显示两个字"), Phase->GetText().ToString(), FString(TEXT("教学")));
+	FText HealthReason;
+	if (!TestTrue(TEXT("启用真实教学锁血"), Health->EnableTutorialHealthLock(HealthReason))
+		|| !TestTrue(TEXT("实际扣血到教学下限"), Health->ApplyDamage(Health->MaxHealth))) { return false; }
+	if (const UCastleClippedProgressBarWidget* Bar = HUD->GetHealthBar())
+	{
+		TestEqual(TEXT("教学锁血精确占 5%"), Bar->GetDisplayedFraction(), .05f);
+		TestEqual(TEXT("教学锁血读数"), Bar->GetDisplayedReadout().ToString(), FString(TEXT("50 / 1000")));
+	}
 
 	// 进入正式路线 Actor 的 BeginPlay，再走 P 键调用的函数。草稿变动后立即读取，不推进一帧。
 	Route->DispatchBeginPlay();
@@ -288,6 +301,7 @@ bool FCastlePathEditWaypointHUDTest::RunTest(const FString&)
 	}
 	HUD->NativeTick(FGeometry(), 0.0f);
 	TestEqual(TEXT("战斗优先于仍打开的路径编辑"), HUD->GetCurrentScreenMode(), ECastleHUDScreenMode::Battle);
+	TestEqual(TEXT("教学战斗胶囊仍只显示教学"), Phase->GetText().ToString(), FString(TEXT("教学")));
 	TestEqual(TEXT("战斗模式隐藏剩余点数"), Counter->GetVisibility(), ESlateVisibility::Collapsed);
 	TestTrue(TEXT("隐藏时仍可收到上限广播"), Route->AddMaxPlayerWaypoints(1));
 	TestEqual(TEXT("战斗状态下广播不能显示计数"), Counter->GetVisibility(), ESlateVisibility::Collapsed);

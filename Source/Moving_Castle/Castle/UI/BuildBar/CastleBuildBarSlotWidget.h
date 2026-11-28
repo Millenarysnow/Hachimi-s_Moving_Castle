@@ -8,9 +8,8 @@
 #include "CastleBuildBarSlotWidget.generated.h"
 
 class UImage;
-class USizeBox;
 class UTextBlock;
-class UTexture2D;
+class UWidgetSwitcher;
 struct FPointerEvent;
 struct FCastleBuildingDescriptor;
 
@@ -24,16 +23,13 @@ class MOVING_CASTLE_API UCastleBuildBarSlotWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
-	/** 硬引用正式独立图标，使所有建筑类别的切图都随建造栏进入 Cook。 */
-	explicit UCastleBuildBarSlotWidget(const FObjectInitializer& ObjectInitializer);
-
 	/** 检查 WBP 绑定与切图资源；失效返回失败，不创建替代控件或图片。 */
 	bool ValidatePresentation() const;
 
-	/** 有牌时更新功能图标、数字和等级；无牌时清除旧图标并显示半透明空槽。 */
+	/** 有牌时更新玩法色卡框、缩略图、数字和等级，无牌时显示空槽。 */
 	bool SetCard(const FCastleBuildingDescriptor* Card);
 
-	/** 选中状态由控制器提供；只修改圆底和黄点，保留已经绑定的卡牌内容。 */
+	/** 选中状态由控制器提供，仅切换独立高亮框。 */
 	void SetSelected(bool bSelected);
 
 	/** 由父建造栏写入实际背包索引，避免槽位自行保存第二份选牌状态。 */
@@ -46,37 +42,15 @@ public:
 	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 
 private:
-	/** 常态与空槽各有一张原画切图，不通过调亮同一张图模拟。 */
-	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<UImage> NormalCircle;
-	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<UImage> EmptyCircle;
-
-	/** 选中原画已经包含内底、金环和外发光；状态点独立放在圆的下方。 */
-	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<UImage> SelectedCircle;
-	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<UImage> SelectionDot;
-
-	/** 保留 WBP 的深色衬底，衬托卡牌颜色；空槽时隐藏。 */
-	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<UImage> PreviewBackdrop;
-
-	/** 预览区保持正方形；独立的数字与等级避免和父级 WBP 的快捷键徽章混淆。 */
-	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<USizeBox> PreviewArea;
+	/** 所有固定贴图由 WBP 保存并随包烘焙，数字层与快捷键层独立。 */
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UWidgetSwitcher> CardFrames;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UWidgetSwitcher> CardThumbs;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UImage> EmptyFrame;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UImage> SelectedFrame;
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> CardStats;
 
-	/** 与楼板图集作者编号同序，供 WBP 和卡牌类型校验。 */
-	UPROPERTY()
-	TArray<TObjectPtr<UTexture2D>> IconTextures;
-
-	/** 本槽首次有牌时创建图片控件，后续换牌只替换贴图和染色。 */
-	UPROPERTY(Transient)
-	TObjectPtr<UImage> BuildingIcon;
-
-	/** 决定空槽、常态和选中三张互斥圆底中的哪张可见。 */
+	/** 空槽也接收点击以阻止同一次输入进入世界放置。 */
 	bool bHasCard = false;
 
 	/** 父建造栏分配的稳定槽位索引，未绑定时保留 INDEX_NONE。 */

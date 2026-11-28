@@ -6,6 +6,7 @@
 #include "Castle/Combat/CastleCombatSubsystem.h"
 #include "Castle/Dialogue/CastleDialogueSubsystem.h"
 #include "Castle/Director/CastleDirectorSubsystem.h"
+#include "Castle/UI/Common/CastleHUDControls.h"
 #include "CastleBackpackComponent.h"
 #include "CastleBoard.h"
 #include "CastleBuildBarSlotWidget.h"
@@ -217,9 +218,10 @@ TStaticArray<UCastleBuildBarSlotWidget*, 10> UCastleBuildBarWidget::GetSlots() c
 
 bool UCastleBuildBarWidget::ValidatePresentation() const
 {
-	if (!IsValid(WidgetTree) || !IsValid(BuildBarStatus))
+	if (!IsValid(WidgetTree) || !CastleHUDControls::HasHUDFont(BuildBarStatus)
+		|| !CastleHUDControls::HasHUDKitBrush(DeckPanel, TEXT("Panel_Tray"), 16, 160, 80))
 	{
-		UE_LOG(LogMoving_Castle, Error, TEXT("建造栏 WBP %s 缺少 WidgetTree 或 BuildBarStatus。"), *GetClass()->GetPathName());
+		UE_LOG(LogMoving_Castle, Error, TEXT("建造栏 WBP %s 的九宫格托盘、控件树或状态字体无效。"), *GetClass()->GetPathName());
 		return false;
 	}
 	const auto Slots = GetSlots();
@@ -233,10 +235,10 @@ bool UCastleBuildBarWidget::ValidatePresentation() const
 
 		// 徽章是快捷键提示，不是卡牌数字；与子槽位一样在 WBP 中按固定键位命名。
 		const FName BadgeName(*FString::Printf(TEXT("HotkeyBadge%02d"), Index + 1));
-		const UImage* Badge = WidgetTree->FindWidget<UImage>(BadgeName);
-		if (!IsValid(Badge) || !IsValid(Badge->GetBrush().GetResourceObject()))
+		const UTextBlock* Badge = WidgetTree->FindWidget<UTextBlock>(BadgeName);
+		if (!CastleHUDControls::HasHUDFont(Badge) || Badge->GetText().ToString() != FString::FromInt((Index + 1) % 10))
 		{
-			UE_LOG(LogMoving_Castle, Error, TEXT("建造栏 WBP %s 缺少键位徽章 %s 或其切图。"),
+			UE_LOG(LogMoving_Castle, Error, TEXT("建造栏 WBP %s 缺少有效键位角标 %s。"),
 				*GetClass()->GetPathName(), *BadgeName.ToString());
 			return false;
 		}

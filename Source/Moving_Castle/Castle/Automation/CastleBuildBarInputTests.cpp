@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
+#include "CastlePIEAutomation.h"
 #include "Castle/UI/BuildBar/CastleBuildBarWidget.h"
 #include "Castle/UI/BuildBar/CastleBuildBarSlotWidget.h"
 #include "CastleBackpackComponent.h"
@@ -10,8 +11,8 @@
 #include "CastlePlayerController.h"
 #include "CastleShopComponent.h"
 #include "Components/Image.h"
-#include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
+#include "Components/WidgetSwitcher.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Input/Events.h"
@@ -31,7 +32,12 @@ namespace
 
 		bool Update() override
 		{
+			if (GFrameCounter < ResumeInputAfterFrame) { return false; }
+			// 受管 Editor 测试使用实际 PIE GameViewport，独立客户端仍用自己的视口。
 			UGameViewportClient* ViewportClient = GEngine->GameViewport;
+#if WITH_EDITOR
+			if (GEditor && GEditor->PlayWorld) { ViewportClient = GEditor->PlayWorld->GetGameViewport(); }
+#endif
 			UWorld* World = IsValid(ViewportClient) ? ViewportClient->GetWorld() : nullptr;
 			FSceneViewport* Viewport = IsValid(ViewportClient) ? ViewportClient->GetGameViewport() : nullptr;
 			if (!Test.TestNotNull(TEXT("MainMap 的游戏世界"), World)
@@ -49,7 +55,7 @@ namespace
 			}
 			UCastleBackpackComponent& Backpack = *Board->PrototypeBackpack;
 			UCastleShopComponent& Shop = *Controller->GetShop();
-			if (NextStep == 0)
+			if (!bPreparedInventory)
 			{
 				if (!Test.TestEqual(TEXT("MainMap 开局有五张牌"), Backpack.GetItemCount(), 5)) { return true; }
 				// 临时补满以继续覆盖数字键 0、满栏尾槽和滚轮边界，PIE 结束自动销毁这些样本。
@@ -60,6 +66,9 @@ namespace
 					Test.AddError(Reason.ToString());
 					return true;
 				}
+				// 补包发生在测试 Tick 中，给真实建造栏一帧刷新再检查贴图与标签。
+				bPreparedInventory = true;
+				return false;
 			}
 			const FStep& Previous = Steps[NextStep];
 			if (!Test.TestEqual(Previous.Description, Controller->GetSelectedBackpackIndex(), Previous.ExpectedSlot)
@@ -148,6 +157,8 @@ namespace
 			}
 			case EAction::CloseShop:
 				Shop.CloseShop();
+				// 游戏输入模式重设会清空本帧的输入队列。等视口恢复后再注入下一次真实滚轮事件。
+				ResumeInputAfterFrame = GFrameCounter + 3;
 				break;
 			case EAction::RestoreCards:
 				bActionSucceeded = RestoreCards(Backpack);
@@ -201,40 +212,45 @@ namespace
 			{EAction::One, 0, TEXT("数字键 1 仍直选首槽")}
 		};
 
-		/** 通过正式 WBP 同时检查选中金环、独立功能图标和数字等级。 */
+		/** 通过正式 WBP 同时检查选中框、建筑缩略图、玩法色和数字等级。 */
 		bool CheckPresentation(UWorld& World, const TArray<FCastleBuildingDescriptor>& Cards, const FStep& Step) const
 		{
 			TArray<UUserWidget*> Bars;
 			UWidgetBlueprintLibrary::GetAllWidgetsOfClass(&World, Bars, UCastleBuildBarWidget::StaticClass(), true);
 			if (!Test.TestEqual(TEXT("唯一的运行时建造栏"), Bars.Num(), 1)) { return false; }
-			// 与贴花交付表独立核对，不复用被测生产映射，防止两端同时发生同一个编号错误。
+			// 与交付图独立核对，避免与被测映射共用错误的索引。
 			const TMap<ECastleBuildingType, FString> ExpectedTextures = {
-				{ECastleBuildingType::NormalRoom, TEXT("T_BuildBarIcon_0_NormalRoom")},
-				{ECastleBuildingType::Farm, TEXT("T_BuildBarIcon_1_Farm")},
-				{ECastleBuildingType::CannonTower, TEXT("T_BuildBarIcon_2_CannonTower")},
-				{ECastleBuildingType::ArcherTower, TEXT("T_BuildBarIcon_3_ArcherTower")},
-				{ECastleBuildingType::ShieldTower, TEXT("T_BuildBarIcon_4_ShieldTower")},
-				{ECastleBuildingType::BalloonTower, TEXT("T_BuildBarIcon_5_BalloonTower")},
-				{ECastleBuildingType::BeeHive, TEXT("T_BuildBarIcon_6_BeeHive")}
+				{ECastleBuildingType::NormalRoom, TEXT("Thumb_Room")},
+				{ECastleBuildingType::Farm, TEXT("Thumb_Farm")},
+				{ECastleBuildingType::CannonTower, TEXT("Thumb_Cannon")},
+				{ECastleBuildingType::ArcherTower, TEXT("Thumb_Archer")},
+				{ECastleBuildingType::ShieldTower, TEXT("Thumb_Shield")},
+				{ECastleBuildingType::BalloonTower, TEXT("Thumb_Balloon")},
+				{ECastleBuildingType::BeeHive, TEXT("Thumb_Hive")}
+			};
+			const TMap<ECastleTileColor, FString> ExpectedFrames = {
+				{ECastleTileColor::Red, TEXT("Card_Red")}, {ECastleTileColor::Yellow, TEXT("Card_Yellow")},
+				{ECastleTileColor::Blue, TEXT("Card_Blue")}, {ECastleTileColor::Green, TEXT("Card_Green")}
 			};
 			for (int32 Index = 0; Index < 10; ++Index)
 			{
 				const UUserWidget* Slot = Cast<UUserWidget>(Bars[0]->GetWidgetFromName(FName(*FString::Printf(TEXT("Slot%02d"), Index + 1))));
-				const UWidget* Ring = IsValid(Slot) ? Slot->GetWidgetFromName(TEXT("SelectedCircle")) : nullptr;
+				const UWidget* Ring = IsValid(Slot) ? Slot->GetWidgetFromName(TEXT("SelectedFrame")) : nullptr;
 				if (!Test.TestNotNull(TEXT("槽位拥有选中态图片"), Ring)
 					|| !Test.TestEqual(FString::Printf(TEXT("%s时第 %d 槽金环"), Step.Description, Index + 1), Ring->IsVisible(), Index == Step.ExpectedSlot))
 				{
 					return false;
 				}
-				const auto* Area = Cast<USizeBox>(Slot->GetWidgetFromName(TEXT("PreviewArea")));
+				const auto* Area = Cast<UWidgetSwitcher>(Slot->GetWidgetFromName(TEXT("CardThumbs")));
+				const auto* Frames = Cast<UWidgetSwitcher>(Slot->GetWidgetFromName(TEXT("CardFrames")));
 				const auto* Stats = Cast<UTextBlock>(Slot->GetWidgetFromName(TEXT("CardStats")));
 				if (!Test.TestNotNull(TEXT("正式槽位已绑定图标区"), Area)
+					|| !Test.TestNotNull(TEXT("正式槽位已绑定四色框"), Frames)
 					|| !Test.TestNotNull(TEXT("正式槽位已绑定卡牌数字和等级"), Stats)) { return false; }
-				const auto* Icon = Cast<UImage>(Area->GetContent());
+				const auto* Icon = Cast<UImage>(Area->GetActiveWidget());
 				if (!Cards.IsValidIndex(Index))
 				{
-					Test.TestTrue(TEXT("空槽隐藏图标区与文字并释放旧图片"), !Area->IsVisible() && !Stats->IsVisible()
-						&& (!Icon || !Icon->GetBrush().GetResourceObject()));
+					Test.TestTrue(TEXT("空槽隐藏卡框、图标与数字"), !Area->IsVisible() && !Stats->IsVisible() && !Frames->IsVisible());
 					continue;
 				}
 				if (!Test.TestNotNull(TEXT("有牌的槽位使用 UImage"), Icon)) { return false; }
@@ -242,9 +258,10 @@ namespace
 				const FString* ExpectedName = ExpectedTextures.Find(Card.GetBuildingType());
 				if (!Test.TestNotNull(TEXT("当前牌类别有已声明的独立图标"), ExpectedName)) { return false; }
 				Test.TestEqual(TEXT("实际刷子纹理匹配卡牌类型"), GetNameSafe(Icon->GetBrush().GetResourceObject()), *ExpectedName);
-				FLinearColor Tint;
-				Test.TestTrue(TEXT("图标使用真实卡牌色"), CastleTileColors::TryGetGridTint(Card.Color, Tint)
-					&& Icon->GetColorAndOpacity().Equals(Tint, 0.001f));
+				const UImage* Frame = Cast<UImage>(Frames->GetActiveWidget());
+				const FString* ExpectedFrame = ExpectedFrames.Find(Card.Color);
+				Test.TestTrue(TEXT("切角框使用真实卡牌色"), Frame && ExpectedFrame
+					&& GetNameSafe(Frame->GetBrush().GetResourceObject()) == *ExpectedFrame);
 				Test.TestTrue(TEXT("数字与等级保持可见且与卡牌一致"), Area->IsVisible() && Stats->IsVisible()
 					&& Stats->GetText().EqualTo(FText::Format(NSLOCTEXT("CastleBuildBar", "CardStats", "{0} · Lv{1}"), Card.Number, Card.Level)));
 			}
@@ -278,15 +295,27 @@ namespace
 		TArray<FCastleBuildingDescriptor> RemovedCards;
 		ECastleControlMode ExpectedMode = ECastleControlMode::Classic;
 		int32 NextStep = 0;
+		bool bPreparedInventory = false;
+		uint64 ResumeInputAfterFrame = 0;
 	};
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCastleBuildBarWheelTest, "MovingCastle.BuildBar.WheelSelection",
-	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FCastleBuildBarWheelTest::RunTest(const FString& Parameters)
 {
-	// 测试要求正式主关卡的十张开局牌，每次运行重载关卡，避免复用上一次运行的库存或商店。
+	// 每次装载正式地图，避免继承上一次运行的库存或选择。
+#if WITH_EDITOR
+	if (GIsEditor)
+	{
+		if (!CastlePIEAutomation::StartPIE(*this, TEXT("/Game/MovingCastle/Maps/MainMap"), FIntPoint(1280, 720))) { return false; }
+		ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(0.3f));
+		ADD_LATENT_AUTOMATION_COMMAND(FCheckBuildBarWheel(*this));
+		FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FFunctionLatentCommand>(CastlePIEAutomation::StopPIE()));
+		return true;
+	}
+#endif
 	if (!AutomationOpenMap(TEXT("/Game/MovingCastle/Maps/MainMap"), true)) { return false; }
 	ADD_LATENT_AUTOMATION_COMMAND(FCheckBuildBarWheel(*this));
 	return true;

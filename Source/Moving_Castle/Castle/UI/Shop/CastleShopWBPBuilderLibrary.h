@@ -10,6 +10,8 @@ class UButton;
 class UImage;
 class UPanelWidget;
 class UProgressBar;
+class UTextBlock;
+class UFont;
 class UTexture2D;
 class UWidget;
 
@@ -24,6 +26,18 @@ class MOVING_CASTLE_API UCastleShopWBPBuilderLibrary : public UBlueprintFunction
 	GENERATED_BODY()
 
 public:
+	/** 清除指定 WBP 的设计器树，为同名绑定重建预留名称。 */
+	UFUNCTION(BlueprintCallable, Category = "MovingCastle|EditorUI")
+	static bool ResetWidgetTree(UObject* WidgetBlueprintObject);
+
+	/** 为普通文本设置项目字体、字号与颜色，保留设计器文字。 */
+	UFUNCTION(BlueprintCallable, Category = "MovingCastle|EditorUI")
+	static void ConfigureHUDText(UTextBlock* Text, UFont* Font, int32 Size, FLinearColor Color);
+
+	/** 在完整内轨尺寸绘制九宫格填充，使用遮罩进行左起裁切。 */
+	UFUNCTION(BlueprintCallable, Category = "MovingCastle|EditorUI")
+	static void ConfigureClippedFill(UProgressBar* Progress, UTexture2D* Texture, FVector2D ImageSize, FMargin Margin);
+
 	/** 在目标 WidgetBlueprint 的 WidgetTree 中构造指定控件，并挂为根节点或指定父面板子节点。 */
 	UFUNCTION(BlueprintCallable, Category = "MovingCastle|EditorUI")
 	static UWidget* ConstructAndAttachWidget(UObject* WidgetBlueprintObject, TSubclassOf<UWidget> WidgetClass,

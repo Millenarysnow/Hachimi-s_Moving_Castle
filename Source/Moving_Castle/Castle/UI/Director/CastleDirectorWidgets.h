@@ -10,7 +10,7 @@ class ACastlePatrolRoute;
 class UButton;
 class UCastleDirectorSubsystem;
 class UCastleHUDIconButtonWidget;
-class UCastleIconBarWidget;
+class UCastleClippedProgressBarWidget;
 class UCastleMainTowerComponent;
 class UCastleShopComponent;
 class UImage;
@@ -25,7 +25,7 @@ enum class ECastleHUDScreenMode : uint8
 	Build = 0,
 	/** 路径编辑界面（按 P 进入）：显示主塔血条、剩余路径点和路径编辑动作。 */
 	PathEdit = 1,
-	/** 战斗界面：顶部主塔血条 + 底部骷髅击杀进度条 + 左下通用按钮 + 右下暂停/倍速/重试。 */
+	/** 战斗界面：顶部主塔血条与底部击退进度，右下显示战斗控制。 */
 	Battle = 2
 };
 
@@ -50,7 +50,7 @@ protected:
 
 /**
  * 主游戏 HUD 的纯 C++ 逻辑父类；WBP 完全控制排版、锚点、尺寸和贴图。
- * 统一承载三界面常驻的顶部主塔 20 心血条、左下通用按钮、战斗底部 20 骷髅进度条以及右下三态动作栏。
+ * 统一承载顶部生命和关号、底部击退进度以及三态动作栏。
  */
 UCLASS(Abstract)
 class MOVING_CASTLE_API UCastleDirectorHUDWidget : public UUserWidget
@@ -66,16 +66,16 @@ public:
 	/** 教学导演发布商店权限，正式导演的开店规则照常处理。 */
 	void SetTutorialShopButtonEnabled(bool bEnabled);
 
-	/** 根据主塔真实生命计算 20 格心形点亮数量（满血 20、存活至少 1、归零 0）；非法值返回 false。 */
-	static bool ComputeFilledHearts(float CurrentHealth, float MaxHealth, int32& OutFilledCount);
+	/** 以真实生命计算连续比例；非法数据保持当前绘制并返回失败。 */
+	static bool ComputeHealthFraction(float CurrentHealth, float MaxHealth, float& OutFraction);
 
-	/** 根据战斗已击杀数与总预算计算 20 格骷髅点亮数量（开战 0、击杀至少 1、清场 20）；非法值返回 false。 */
-	static bool ComputeFilledSkulls(int32 DefeatedCount, int32 TotalCount, int32& OutFilledCount);
+	/** 以战斗击退数与总数计算连续比例，零总数是合法空轨。 */
+	static bool ComputeBattleFraction(int32 DefeatedCount, int32 TotalCount, float& OutFraction);
 
-	/** 查询当前 HUD 所处界面模式、已点亮心形数与骷髅数，供自动化测试核对。 */
+	/** 查询 HUD 三态及实际绘制控件，供自动化测试核对。 */
 	ECastleHUDScreenMode GetCurrentScreenMode() const { return CurrentScreenMode; }
-	int32 GetFilledHeartCount() const;
-	int32 GetFilledSkullCount() const;
+	const UCastleClippedProgressBarWidget* GetHealthBar() const;
+	const UCastleClippedProgressBarWidget* GetBattleBar() const;
 
 protected:
 	virtual void NativeOnInitialized() override;
@@ -83,17 +83,23 @@ protected:
 	/** 离开视口时解除主塔、导演和路径编辑入口的全部事件订阅。 */
 	virtual void NativeDestruct() override;
 
-	/** 顶部居中常驻主塔血条（20 颗心，三界面持续显示）。 */
+	/** 顶部居中常驻主塔血条。 */
 	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<UCastleIconBarWidget> MainTowerHealthBar;
+	TObjectPtr<UCastleClippedProgressBarWidget> MainTowerHealthBar;
 
-	/** 战斗界面底部居中的敌人击杀进度条（20 个骷髅，仅战斗界面显示）。 */
+	/** 战斗界面底部居中的金色击退进度，仅战斗态显示。 */
 	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<UCastleIconBarWidget> BattleProgressBar;
+	TObjectPtr<UCastleClippedProgressBarWidget> BattleProgressBar;
 
 	/** 路径编辑界面底部的剩余点数，位置与字体由 WBP 定义。 */
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> RemainingWaypointText;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UWidget> WaypointPanel;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UImage> WaypointBackground;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UImage> PhaseBackground;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> PhaseText;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UImage> UtilityTray;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UImage> ActionTray;
 
 	/** 三界面共用的左下角按钮组：攻略（?）、设置（齿轮）、主菜单（房子）。 */
 	UPROPERTY(meta = (BindWidget))
@@ -143,8 +149,12 @@ private:
 	void SyncPathWaypointCount();
 	/** 同步战斗暂停与倍速按钮的双态贴图。 */
 	void SyncBattleControlButtons();
-	/** 同步战斗底部的 20 格骷髅击杀进度条。 */
+	/** 同步战斗底部的连续击退进度条。 */
 	void SyncBattleProgress();
+	/** 从主塔提交同一帧的比例与读数，供初始绑定和生命变化事件共用。 */
+	bool SyncTowerHealth(float Current, float Maximum);
+	/** 使用导演当前关号和 HUD 三态生成单行胶囊。 */
+	void SyncPhaseText(const UCastleDirectorSubsystem* Director);
 
 	UFUNCTION()
 	void HandleTowerHealthChanged(float PreviousHealth, float CurrentHealth, float Damage);

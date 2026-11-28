@@ -11,7 +11,7 @@ class UImage;
 class UTextBlock;
 
 /**
- * 商店左侧轻量化战术详情浮卡：鼠标悬停商品卡或备战席卡牌时展示建筑机制与同色同号持有计数。
+ * 鼠标悬停商品或备战席卡牌时，暖纸浮卡展示建筑机制与同色同号持有计数。
  * 纯只读展示控件，不修改商店、背包或任何玩法状态。
  */
 UCLASS(Abstract)
@@ -31,7 +31,7 @@ public:
 	void HideDetail();
 
 protected:
-	/** 浮卡外框贴图（T_Shop_DetailPanel）。 */
+	/** 浮卡外框使用 Panel_Paper 九宫格。 */
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UImage> PanelBg;
 
