@@ -1,5 +1,6 @@
 """在 UE 编辑器制作独立体积云材质与纹理。关卡、玩法和引擎示例资产不在此脚本写入范围内。"""
 
+from math import isclose
 from pathlib import Path
 
 import unreal as ue
@@ -9,6 +10,10 @@ ROOT = '/AerialCloudscape'
 ASSETS = ue.EditorAssetLibrary
 EDIT = ue.MaterialEditingLibrary
 TOOLS = ue.AssetToolsHelpers.get_asset_tools()
+# 远距消光在视点追踪上限前回到零，接入天空球的地平线雾带。
+CLOUD_FADE_START_KM, CLOUD_FADE_END_KM = 12.0, 36.0
+# 保留短而连续的色阶，分开暖白云顶和晴空蓝云腹。
+CLOUD_BAND_LOWER, CLOUD_BAND_UPPER = 0.52, 0.60
 
 
 def required_path_switch(name):
@@ -121,8 +126,8 @@ def make_material(coverage, volume):
                                            parameter_name=param, default_value=value)
                                       for y, param, value in ((65, 'CloudPeriodKm', 24.0),
                                                               (175, 'CloudExtinction', 0.043),
-                                                              (285, 'CloudFadeStartKm', 17.0),
-                                                              (395, 'CloudFadeEndKm', 40.0))]
+                                                              (285, 'CloudFadeStartKm', CLOUD_FADE_START_KM),
+                                                              (395, 'CloudFadeEndKm', CLOUD_FADE_END_KM))]
     texture_2d = node(material, ue.MaterialExpressionTextureObjectParameter, -1100, 520,
                       parameter_name='CloudCoverage', texture=coverage, sampler_type=ue.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
     texture_3d = node(material, ue.MaterialExpressionTextureObjectParameter, -1100, 690,
@@ -161,11 +166,10 @@ def make_material(coverage, volume):
                   parameter_name='CloudSunlitTint', default_value=ue.LinearColor(1.0, 0.99, 0.95, 1.0))
     interior = node(material, ue.MaterialExpressionVectorParameter, -140, 730,
                     parameter_name='CloudInteriorTint', default_value=ue.LinearColor(0.34, 0.58, 0.96, 1.0))
-    band_lower, band_upper = 0.51, 0.67
-    assert 0.0 <= band_lower < band_upper <= 1.0, '云光照软色阶上下界无效'
+    assert 0.0 <= CLOUD_BAND_LOWER < CLOUD_BAND_UPPER <= 1.0, '云光照软色阶上下界无效'
     lower, upper = [node(material, ue.MaterialExpressionScalarParameter, -160, y, parameter_name=name,
                          default_value=value) for y, name, value in
-                    ((900, 'CloudBandLower', band_lower), (1050, 'CloudBandUpper', band_upper))]
+                    ((900, 'CloudBandLower', CLOUD_BAND_LOWER), (1050, 'CloudBandUpper', CLOUD_BAND_UPPER))]
     band = custom(material, 400, 300, '云顶与云腹的软色阶',
                   'return AerialCloudLitBand(Visibility, Height, Lower, Upper);',
                   ue.CustomMaterialOutputType.CMOT_FLOAT1,
@@ -194,6 +198,19 @@ def make_material(coverage, volume):
     assert isinstance(instance, ue.MaterialInstanceConstant), f'无法建立 {instance_path}'
     if instance.get_editor_property('parent') != material:
         EDIT.set_material_instance_parent(instance, material)
+    # 正式关卡绑定此实例。同步已有覆盖值，避免旧实例继续使用更宽的色阶或更晚的远距淡出。
+    scalar_names = EDIT.get_scalar_parameter_names(material)
+    for name, value in (
+        ('CloudFadeStartKm', CLOUD_FADE_START_KM), ('CloudFadeEndKm', CLOUD_FADE_END_KM),
+        ('CloudBandLower', CLOUD_BAND_LOWER), ('CloudBandUpper', CLOUD_BAND_UPPER),
+    ):
+        assert ue.Name(name) in scalar_names, f'{path} 缺少 {name}'
+        # UE 5.8 的设置函数固定返回 false。通过覆盖标记和读回的值验证实际写入。
+        EDIT.set_material_instance_scalar_parameter_value(instance, name, value)
+        actual = EDIT.get_material_instance_scalar_parameter_value(instance, name)
+        assert EDIT.is_material_instance_parameter_overridden(instance, name) and isclose(actual, value, abs_tol=1e-6), (
+            f'{instance_path} 无法设置 {name}'
+        )
     save(instance)
     return instance
 
