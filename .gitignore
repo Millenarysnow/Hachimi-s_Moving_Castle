@@ -8,6 +8,8 @@
 !/Source/**
 !/Docs/**
 !/RawContent/**
+# 仅纳入 Windows 打包图标，不纳入 Build/Windows/FileOpenOrder 等大体积运行日志。
+!/Build/Windows/Application.ico
 !/.codex/
 !/.codex/config.toml
 
