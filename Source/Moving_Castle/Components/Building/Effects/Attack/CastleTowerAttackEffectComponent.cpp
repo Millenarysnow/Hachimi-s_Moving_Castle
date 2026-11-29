@@ -18,6 +18,9 @@ UCastleTowerAttackEffectComponent::UCastleTowerAttackEffectComponent()
 {
 	// 塔攻击需要用逐发计时，但无待射项时关闭 Tick，避免每座箭塔常驻逐帧开销。
 	PrimaryComponentTick.bCanEverTick = true;
+	// 打包版（!WITH_EDITOR）中 Mass 的 PrePhysics 队列在 TG_PrePhysics 内异步执行，
+	// 塔攻击 Tick 需同步查询敌人并生成追踪弹，放到 TG_PostUpdateWork 避免与 Mass 处理并发导致卡弹。
+	PrimaryComponentTick.TickGroup = TG_PostUpdateWork;
 	PrimaryComponentTick.bStartWithTickEnabled = false;
 	SetComponentTickEnabled(false);
 }

@@ -267,10 +267,12 @@ namespace
 				const UCapsuleComponent* Capsule = FlightPawn->GetCapsuleComponent();
 				Test.TestTrue(TEXT("飞行碰撞继续查询 WorldDynamic 对 Pawn 的重叠"), Capsule->GetGenerateOverlapEvents()
 					&& Capsule->GetCollisionEnabled() == ECollisionEnabled::QueryOnly && Capsule->GetCollisionObjectType() == ECC_Pawn);
-				for (int32 Channel = 0; Channel < ECC_MAX; ++Channel)
+				// 仅遍历 FCollisionResponseContainer::EnumArray 实际持有的 64 个通道，避免 ECC_OverlapAll_Deprecated(64) 越界读取。
+				const FCollisionResponseContainer& CapsuleResponses = Capsule->GetCollisionResponseToChannels();
+				for (int32 Channel = 0; Channel < UE_ARRAY_COUNT(FCollisionResponseContainer::EnumArray); ++Channel)
 				{
 					Test.TestEqual(FString::Printf(TEXT("观察者胶囊通道 %d 的响应"), Channel),
-						Capsule->GetCollisionResponseToChannel(static_cast<ECollisionChannel>(Channel)),
+						static_cast<ECollisionResponse>(CapsuleResponses.EnumArray[Channel]),
 						Channel == ECC_WorldDynamic ? ECR_Overlap : ECR_Ignore);
 				}
 				// 连续多档输入在同一个测试帧中执行。将临时 HUD 指针放到下一次潜伏更新，
