@@ -457,8 +457,8 @@ namespace CastleFortressUI
 			*Icon(TEXT("Resources/T_GoldCoins"))), {28, 205}, {549, 112});
 		L.Place(Canvas, *L.Reward(TEXT("HealingButton"), TEXT("HealingLabel"), TEXT("主塔回血"),
 			*Icon(TEXT("Resources/T_TowerBalloons"), TEXT("HealingIcon"))), {28, 331}, {549, 112});
-		L.Place(Canvas, *L.Reward(TEXT("ShopButton"), TEXT("ShopLabel"), TEXT("房间商店"),
-			*L.IconStates(TEXT("ShopIconStates"), TEXT("Resources/T_RoomHouse"))), {28, 457}, {549, 112});
+		L.Place(Canvas, *L.Reward(TEXT("CopyButton"), TEXT("CopyLabel"), TEXT("随机复制 1 张场上功能建筑"),
+			*L.IconStates(TEXT("CopyIconStates"), TEXT("Resources/T_RoomHouse"))), {28, 457}, {549, 112});
 		L.Place(Canvas, *L.Centered(TEXT("FailureText"), 22), {45, 600}, {515, 96});
 	}
 

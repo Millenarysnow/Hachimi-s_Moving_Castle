@@ -10,6 +10,7 @@
 class ACastleBoard;
 class UCastleMenuRecorder;
 class ACastleBuildingBase;
+struct FCastleBuildingDescriptor;
 class ACastleDirectorNodeActor;
 class ACastlePlayerController;
 class ACastlePatrolRoute;
@@ -85,6 +86,10 @@ public:
 	UCastleDirectorConfigDataAsset* GetConfig() const { return Config; }
 	FString GetHUDSummary() const;
 	FText GetRewardLabel(ECastleDirectorReward Reward) const;
+	/** 主塔当前等级直接决定第三项复制张数。 */
+	int32 GetCopyRewardCardCount() const { return Level; }
+	/** 给三选一同步可用状态和原因，实际提交会再次核对当前棋盘。 */
+	bool CanChooseCopyFunctionalBuildingReward(FText& OutReason) const;
 	const FText& GetGameOverFailure() const { return GameOverFailure; }
 
 	/** 节点和三个 C++ 界面的唯一业务入口，不向蓝图暴露阶段写接口。 */
@@ -104,6 +109,8 @@ public:
 	static int32 GetNodeCountForStep(const UCastleDirectorConfigDataAsset& InConfig, int32 Step);
 	static ECastleDirectorNodeKind GetNodeKindForStep(const UCastleDirectorConfigDataAsset& InConfig, int32 Step);
 	static TArray<ECastleDirectorNodeKind> GetNodeKindsForStep(const UCastleDirectorConfigDataAsset& InConfig, int32 Step);
+	static TArray<ECastleDirectorNodeKind> GetNodeKindsForStep(
+		const UCastleDirectorConfigDataAsset& InConfig, int32 Step, int32 RunSeed);
 	FCastleDirectorPhaseChanged OnDirectorPhaseChanged;
 	/** 正式开局依赖已就绪，仅发送一次，先于第一次进入编辑阶段。 */
 	FSimpleMulticastDelegate OnRunStarted;
@@ -119,11 +126,15 @@ public:
 	void ConfigureForAutomation(UCastleDirectorConfigDataAsset* InConfig, ACastleBoard* InBoard,
 		ACastlePlayerController* InController, UCastleMainTowerComponent* InTower);
 	bool SetPhaseForAutomation(ECastleDirectorPhase NewPhase);
+	/** 验证真实节点批次时读取本局种子，配置种子只代表固定复现输入。 */
+	int32 GetActiveRunSeedForAutomation() const { return ActiveRunSeed; }
 #endif
 
 private:
 #if WITH_DEV_AUTOMATION_TESTS
 	friend class FCastleDirectorBattleIntegrationTest;
+	friend class FCastleDirectorRunSeedTest;
+	friend class FCastleDirectorStateTest;
 	friend class FDirectorBattleScenario;
 	friend class FCastleDirectorWave2Scenario;
 	friend class FCastlePortalRoomTraitTest;
@@ -132,6 +143,10 @@ private:
 	/** 启动只尝试一次；配置、场景或资产错误通过日志和屏幕明确失败。 */
 	void TryAutoStart();
 	bool StartDirector(FText& OutReason);
+	/** 正式开局只选一次种子，派生随机流使用相同的本局值。 */
+	static int32 SelectRunSeed(const UCastleDirectorConfigDataAsset& InConfig);
+	/** 预览和实际入岛共享关号、节点序号与本局种子的组合。 */
+	static int32 GetSkyIslandNodeSeed(int32 RunSeed, int32 Step, int32 NodeIndex);
 	bool PrepareNodes(int32 Step, TArray<TObjectPtr<ACastleDirectorNodeActor>>& OutNodes, FText& OutReason);
 	void DestroyNodes();
 	void SetPhase(ECastleDirectorPhase NewPhase);
@@ -157,7 +172,12 @@ private:
 	bool ValidateIslandAction(const ACastleSkyIslandBase* Island, FText& OutReason) const;
 	bool RecallBattleNPCs(FText& OutReason);
 	/** 普通战由三选一触发，精英战在清场边界联合提交三笔效果。 */
-	bool TryCommitRewards(bool bGold, bool bHealing, bool bShop, FText& OutReason, int32 EliteClearedStage = INDEX_NONE);
+	bool TryCommitRewards(bool bGold, bool bHealing, bool bCopy, FText& OutReason, int32 EliteClearedStage = INDEX_NONE);
+	/** 棋盘按 Actor 去重，多格建筑只进入一次候选池。 */
+	bool CollectCopyRewardBuildings(TArray<ACastleBuildingBase*>& OutBuildings, FText& OutReason) const;
+	/** 从本关的候选池有放回抽取，准备无特质的一级牌面。 */
+	bool PrepareCopyRewardCards(TArray<ACastleBuildingBase*>& Buildings, int32 RewardStage,
+		TArray<FCastleBuildingDescriptor>& OutCards, FText& OutReason) const;
 	bool OpenWildcardPicker(UCastlePendingRoomReward* Reward, FText& OutReason);
 	UFUNCTION() void HandleWildcardClosed(bool bClaimed);
 	void HandleBattleCleared(ECastleBattleKind Kind, int32 Stage);
@@ -208,6 +228,8 @@ private:
 	TOptional<int32> FailedTowerUpgradeRoomCount;
 	FText TowerUpgradeFailure;
 	int32 ClearedSteps = 0;
+	/** 当前世界的单局种子，从启动到本局结束保持不变。 */
+	int32 ActiveRunSeed = 0;
 	int32 RunNPCCount = 0;
 	bool bRunning = false;
 	bool bStartAttempted = false;

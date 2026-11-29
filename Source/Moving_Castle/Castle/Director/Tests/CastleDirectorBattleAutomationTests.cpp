@@ -19,6 +19,9 @@
 #include "Castle/Components/CastleShopComponent.h"
 #include "Castle/Components/CastleMainTowerComponent.h"
 #include "Castle/Components/CastleEconomyComponent.h"
+#include "Castle/Components/CastleBackpackComponent.h"
+#include "Components/Button.h"
+#include "Components/TextBlock.h"
 #include "Castle/Automation/CastleBuildingTestUtilities.h"
 #include "Castle/Automation/CastleTowerOverviewTestUtilities.h"
 #include "Castle/Visuals/CastleFloatingSwaySubsystem.h"
@@ -80,6 +83,8 @@ public:
 		FText Reason;
 		if (Stage == 0)
 		{
+			InitialRunSeed = Director->ActiveRunSeed;
+			Test->TestFalse(TEXT("正式导演资产默认逐局随机"), Director->Config->bUseFixedRunSeed);
 			// 所有故障注入只改临时副本，不改磁盘上的 DA 或编辑器原始地图。
 			Director->Config = DuplicateObject<UCastleDirectorConfigDataAsset>(Director->Config, World);
 			Director->Config->CombatConfig = DuplicateObject<UCastleCombatConfigDataAsset>(Director->Config->CombatConfig, Director->Config);
@@ -375,6 +380,10 @@ public:
 			if (!Test->TestEqual(TEXT("进入正式战斗阶段"), Director->GetPhase(), ECastleDirectorPhase::Battle)) { return true; }
 			if (Director->ClearedSteps == 4)
 			{
+				// 清场前记录实际账户、血量与两栏，验证精英奖励一次提交三笔。
+				Director->Tower->ApplyDamage(100.0f);
+				EliteGoldBefore = Director->Controller->GetEconomy()->GetGold();
+				EliteCardCountBefore = Board->PrototypeBackpack->GetItemCount() + Board->PrototypeBackpack->GetTempItemCount();
 				Test->TestTrue(TEXT("第 4 关选择空岛后开始第 5 关精英战斗"),
 					Director->GetStatusMessage().ToString().Contains(TEXT("第 5 关 · 精英战斗开始")));
 			}
@@ -402,10 +411,16 @@ public:
 			if (Director->ClearedSteps == 5)
 			{
 				Test->TestEqual(TEXT("精英胜利自动进入下一步编辑"), Director->GetPhase(), ECastleDirectorPhase::Editing);
-				Test->TestTrue(TEXT("精英胜利自动打开免费商店"), Director->Controller->GetShop()->IsShopOpen());
+				Test->TestFalse(TEXT("精英胜利未打开商店"), Director->Controller->GetShop()->IsShopOpen());
+				Test->TestEqual(TEXT("精英奖励发放基础金币"), Director->Controller->GetEconomy()->GetGold() - EliteGoldBefore,
+					Director->Config->RewardGold);
+				Test->TestEqual(TEXT("精英奖励恢复本场损伤"), Director->Tower->CurrentHealth, Director->Tower->MaxHealth);
+				Test->TestEqual(TEXT("精英奖励发放主塔等级张复制卡"),
+					Board->PrototypeBackpack->GetItemCount() + Board->PrototypeBackpack->GetTempItemCount() - EliteCardCountBefore,
+					Director->GetCopyRewardCardCount());
+				Test->TestTrue(TEXT("精英提示列出金币、回血和复制卡"), Director->GetStatusMessage().ToString().Contains(TEXT("复制获得")));
 				Test->TestTrue(TEXT("首次精英胜利解锁雾瘴幼龙"), Director->Combat->HasUnlockedEnemyTag(TEXT("Unlock.MiasmaWelp")));
 				Director->DiscardTowerUpgradeRewards();
-				Director->Controller->GetShop()->CloseShop();
 				Stage = 4;
 				return false;
 			}
@@ -420,11 +435,29 @@ public:
 				Director->Config->NormalNodeWeight = Director->Config->RewardNodeWeight = 0;
 				Director->Config->RestNodeWeight = 1;
 			}
-			if (Director->ClearedSteps == 6) { Reward = ECastleDirectorReward::Shop; }
+			if (Director->ClearedSteps == 6) { Reward = ECastleDirectorReward::CopyFunctionalBuilding; }
+			const int32 BeforeCards = Board->PrototypeBackpack->GetItemCount() + Board->PrototypeBackpack->GetTempItemCount();
 			const int32 Gold = Director->Controller->GetEconomy()->GetGold();
 			const float HealthBeforeReward = Director->Tower->CurrentHealth;
 			const int32 AttacksBeforeReward = Director->Tower->AttackCount;
-			if (!Test->TestTrue(TEXT("实际奖励应用"), Director->TryChooseReward(Reward, Reason))) { Test->AddError(Reason.ToString()); return true; }
+			if (Reward == ECastleDirectorReward::CopyFunctionalBuilding)
+			{
+				// 通过正式 WBP 的第三项触发提交，校验运行时 BindWidget、启用状态和动态标签。
+				const auto* Panel = Cast<UCastleRewardChoiceWidget>(Director->RewardWidget);
+				auto* CopyButton = Panel ? Cast<UButton>(Panel->GetWidgetFromName(TEXT("CopyButton"))) : nullptr;
+				const auto* CopyLabel = Panel ? Cast<UTextBlock>(Panel->GetWidgetFromName(TEXT("CopyLabel"))) : nullptr;
+				if (!Test->TestTrue(TEXT("正式奖励面板复制项已绑定"), CopyButton && CopyLabel)) { return true; }
+				Test->TestTrue(TEXT("已完工功能建筑启用第三项"), CopyButton->GetIsEnabled());
+				Test->TestEqual(TEXT("正式奖励面板显示动态复制数量"), CopyLabel->GetText().ToString(),
+					Director->GetRewardLabel(Reward).ToString());
+				CopyButton->OnClicked.Broadcast();
+				if (!Test->TestEqual(TEXT("点击第三项直接返回编辑"), Director->GetPhase(), ECastleDirectorPhase::Editing)) { return true; }
+			}
+			else if (!Test->TestTrue(TEXT("实际奖励应用"), Director->TryChooseReward(Reward, Reason)))
+			{
+				Test->AddError(Reason.ToString());
+				return true;
+			}
 			if (Director->ClearedSteps == 2)
 			{
 				// 主塔成长由房间占格驱动，连续领取金币不能推进等级。
@@ -463,12 +496,15 @@ public:
 			}
 			if (Director->ClearedSteps == 6)
 			{
-				Test->TestTrue(TEXT("商店奖励自动打开"), Director->Controller->GetShop()->IsShopOpen());
-				Test->TestEqual(TEXT("免费换批不扣金币"), Director->Controller->GetEconomy()->GetGold(), Gold);
+				Test->TestFalse(TEXT("复制奖励在编辑阶段保持商店关闭"), Director->Controller->GetShop()->IsShopOpen());
+				Test->TestEqual(TEXT("复制不改变金币"), Director->Controller->GetEconomy()->GetGold(), Gold);
+				Test->TestEqual(TEXT("点击第三项的复制卡实际入包"),
+					Board->PrototypeBackpack->GetItemCount() + Board->PrototypeBackpack->GetTempItemCount() - BeforeCards,
+					Director->GetCopyRewardCardCount());
+				Test->TestTrue(TEXT("复制后给出中文获卡提示"), Director->GetStatusMessage().ToString().Contains(TEXT("复制获得")));
+				Test->TestFalse(TEXT("关闭三选一后移动恢复"), Director->Controller->IsMoveInputIgnored());
 				Director->Controller->ToggleShop();
-				Test->TestFalse(TEXT("关闭商店后移动恢复"), Director->Controller->IsMoveInputIgnored());
-				Director->Controller->ToggleShop();
-				Test->TestTrue(TEXT("本轮B可重新打开商店"), Director->Controller->GetShop()->IsShopOpen());
+				Test->TestTrue(TEXT("普通商店仍可手动打开"), Director->Controller->GetShop()->IsShopOpen());
 			}
 			Stage = Director->ClearedSteps < 6 ? 4 : 6;
 			return false;
@@ -485,6 +521,7 @@ public:
 		if (Stage == 7)
 		{
 			if (Director->ClearedSteps != 0 || Director->GetPhase() != ECastleDirectorPhase::Editing) { return false; }
+			Test->TestNotEqual(TEXT("重新加载的正式开局生成新种子"), Director->ActiveRunSeed, InitialRunSeed);
 			Test->TestEqual(TEXT("重新加载重置等级"), Director->Level, 1);
 			Test->TestEqual(TEXT("重新加载重置房间上限"), Director->GetCurrentRoomLimit(), 30);
 			Test->TestEqual(TEXT("重新加载恢复 5×5×9 棋盘容量"), Board->GridSize, FIntVector(5, 5, 9));
@@ -569,6 +606,10 @@ private:
 
 	FAutomationTestBase* Test;
 	int32 Stage = 0;
+	// 保存实战前后的种子和奖励账户快照，校验真实关卡重开与精英结算。
+	int32 InitialRunSeed = 0;
+	int32 EliteGoldBefore = 0;
+	int32 EliteCardCountBefore = 0;
 	double Started = FPlatformTime::Seconds();
 	TWeakObjectPtr<ACastleBuildingBase> Building;
 };

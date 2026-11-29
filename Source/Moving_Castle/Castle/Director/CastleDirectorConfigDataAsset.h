@@ -49,7 +49,11 @@ class MOVING_CASTLE_API UCastleDirectorConfigDataAsset : public UDataAsset
 
 public:
 	UCastleDirectorConfigDataAsset();
-	/** 节点数量的确定性随机种子。 */
+	/** 正式开局默认生成本局种子。仅在需要复盘特定随机序列时启用固定配置。 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "导演|节点")
+	bool bUseFixedRunSeed = false;
+
+	/** 固定种子模式和自动化夹具使用此值，正式随机开局不会改写数据资产。 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "导演|节点")
 	int32 RunSeed = 20261116;
 

@@ -599,7 +599,9 @@ namespace
 			Test.TestTrue(TEXT("离岛后恢复主塔常驻商店入口"), Director.IsShopAccessAllowed(Reason));
 			Test.TestFalse(TEXT("上次空岛 Actor 及世界中的空岛实例均已清除"), ActiveIsland.IsValid()
 				|| static_cast<bool>(TActorIterator<ACastleSkyIslandBase>(World)));
-			TArray<ECastleDirectorNodeKind> Expected = Director.GetNodeKindsForStep(*Director.GetConfig(), Director.GetNextStep());
+			// 正式 PIE 已生成本局种子，按同一个种子复算返塔后应发布的完整节点批次。
+			TArray<ECastleDirectorNodeKind> Expected = UCastleDirectorSubsystem::GetNodeKindsForStep(
+				*Director.GetConfig(), Director.GetNextStep(), Director.GetActiveRunSeedForAutomation());
 			for (TActorIterator<ACastleDirectorNodeActor> Node(World); Node; ++Node)
 			{
 				Test.TestTrue(TEXT("下一关节点已激活且有正式标签"), !Node->IsHidden() && Node->GetActorEnableCollision() && Node->IsLabelReady());

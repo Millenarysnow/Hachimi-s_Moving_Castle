@@ -222,8 +222,6 @@ bool ACastleTutorialDirector::EnterStep(const int32 Number, FText& OutReason)
 		if (!Shop->SetScriptedOffers(MakeArrayView(&Configuration->Archer, 1), {}, OutReason)
 			|| !Controller->GetEconomy()->TryAddGold(Configuration->StartingGold, OutReason)) { return false; }
 	}
-	else if (Step == 8 && !SpawnPathMarkers(OutReason)) { return false; }
-	else if (Step == 9) { RemovePathMarkers(); }
 	else if (Step == 11)
 	{
 		// 战斗结束即收回上一阶段的出兵权限，下一阶段自己的奖励由对话结束后挂载。
@@ -479,52 +477,6 @@ bool ACastleTutorialDirector::HasPurchased(const FCastleBuildingDescriptor& Desc
 		&& Board->PrototypeBackpack->GetItems().ContainsByPredicate([&](const auto& Card) { return IsSameTutorialCard(Descriptor, Card); });
 }
 
-bool ACastleTutorialDirector::SpawnPathMarkers(FText& OutReason)
-{
-	const auto Rooms = Board->GetPlacedBuildings();
-	auto* const* Archer = Rooms.FindByPredicate([](const auto* Room)
-	{
-		return Room->CanReceiveBuildingTrigger() && Room->GetBuildingDescriptor().GetBuildingType() == ECastleBuildingType::ArcherTower;
-	});
-	auto* Rear = Board->GetBuildingAt(Board->GetBoardCenterCoordinate() + RearOffset);
-	// 两个目标必须落在不同的房间，箭塔若恰好在后门，第一点提示改为正门入口。
-	const bool bArcherAtRear = Archer && *Archer == Rear;
-	const ACastleBuildingBase* Targets[] = {
-		bArcherAtRear ? Board->GetBuildingAt(Board->GetBoardCenterCoordinate() + FrontOffset) : (Archer ? *Archer : nullptr),
-		Rear
-	};
-	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Targets); ++Index)
-	{
-		if (!Targets[Index])
-		{
-			OutReason = INVTEXT("教程无法确定两座用于路线标记的建筑。");
-			return false;
-		}
-		auto* Marker = NewObject<UWidgetComponent>(this);
-		Marker->SetWidgetSpace(EWidgetSpace::Screen);
-		Marker->SetWidgetClass(Configuration->BubbleClass);
-		Marker->SetDrawSize(FVector2D(230, 48));
-		Marker->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Marker->RegisterComponent();
-		Marker->InitWidget();
-		PathMarkers.Add(Marker);
-		auto* Text = Cast<UCastleTutorialTextWidget>(Marker->GetUserWidgetObject());
-		if (!Text || !Text->SetTutorialText(FText::Format(INVTEXT("路径点 {0}"), FText::AsNumber(Index + 1))))
-		{
-			OutReason = INVTEXT("教程路径目标的文字控件无法绑定。");
-			return false;
-		}
-		Marker->SetWorldLocation(Targets[Index]->GetActorLocation() + FVector(0, 0, Board->LayerHeight + 120.0));
-	}
-	return true;
-}
-
-void ACastleTutorialDirector::RemovePathMarkers()
-{
-	for (UWidgetComponent* Marker : PathMarkers) { Marker->DestroyComponent(); }
-	PathMarkers.Reset();
-}
-
 void ACastleTutorialDirector::HandleDemolished(const FCastleBuildingDescriptor& Descriptor)
 {
 	if (Step == 6 && Descriptor.GetBuildingType() == ECastleBuildingType::NormalRoom) { bRecoveredRoom = true; }
@@ -681,7 +633,6 @@ void ACastleTutorialDirector::RemoveTutorialPresentation()
 		Bubble->DestroyComponent();
 		Bubble = nullptr;
 	}
-	RemovePathMarkers();
 }
 
 void ACastleTutorialDirector::EndTutorialDispatch()

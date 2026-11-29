@@ -11,6 +11,7 @@
 #include "CastleEconomyComponent.h"
 #include "CastleBackpackComponent.h"
 #include "CastleBuildingTestUtilities.h"
+#include "Castle/SkyIslands/CastleSkyIslandWeightsDataAsset.h"
 #include "Engine/World.h"
 #include "EngineGlobals.h"
 #include "HAL/IConsoleManager.h"
@@ -45,6 +46,57 @@ bool FCastleDirectorNodeRulesTest::RunTest(const FString& Parameters)
 		else
 		{
 			TestTrue(TEXT("普通步始终有普通战斗节点"), Kinds.Contains(ECastleDirectorNodeKind::Normal));
+		}
+	}
+	return true;
+}
+
+/** 使用正式种子与入岛派生规则，对多局样本验证权重分布和固定种子复现。 */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCastleDirectorRunSeedTest, "MovingCastle.Director.RunSeed",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FCastleDirectorRunSeedTest::RunTest(const FString& Parameters)
+{
+	auto* Config = NewObject<UCastleDirectorConfigDataAsset>();
+	TestFalse(TEXT("新配置默认逐局随机"), Config->bUseFixedRunSeed);
+	auto* Weights = NewObject<UCastleSkyIslandWeightsDataAsset>();
+	Weights->RewardShopWeight = 1;
+	Weights->RewardNPCWeight = 8;
+	Weights->RewardGambleWeight = 1;
+	constexpr int32 SampleCount = 1024;
+	TSet<int32> Seeds;
+	int32 NPCCount = 0;
+	FText Reason;
+	for (int32 Sample = 0; Sample < SampleCount; ++Sample)
+	{
+		const int32 Seed = UCastleDirectorSubsystem::SelectRunSeed(*Config);
+		Seeds.Add(Seed);
+		// 固定关号和节点序号，仅改变正式开局的种子，隔离并检验种子对空岛抽样的影响。
+		FRandomStream Stream(UCastleDirectorSubsystem::GetSkyIslandNodeSeed(Seed, 3, 1));
+		ECastleSkyIslandType Type;
+		if (!TestTrue(TEXT("按正式空岛权重抽样"), Weights->TrySelectRewardSkyIsland(Stream, Type, Reason)))
+		{
+			AddError(Reason.ToString());
+			return false;
+		}
+		NPCCount += Type == ECastleSkyIslandType::NPC;
+	}
+	// 容忍 32 位哈希碰撞和有限样本的统计波动，同时能识别恒定种子和权重失效。
+	TestTrue(TEXT("正式开局种子随局变化"), Seeds.Num() > SampleCount * 99 / 100);
+	TestTrue(FString::Printf(TEXT("NPC 八成权重的抽样次数为 %d/%d"), NPCCount, SampleCount),
+		NPCCount > SampleCount * 72 / 100 && NPCCount < SampleCount * 88 / 100);
+	Config->bUseFixedRunSeed = true;
+	for (int32 Step = 1; Step <= 100; ++Step)
+	{
+		const int32 FixedSeed = UCastleDirectorSubsystem::SelectRunSeed(*Config);
+		TestEqual(TEXT("固定模式复用配置种子"), FixedSeed, Config->RunSeed);
+		TestTrue(TEXT("节点序列复现原先配置种子的规则"), UCastleDirectorSubsystem::GetNodeKindsForStep(*Config, Step, FixedSeed)
+			== UCastleDirectorSubsystem::GetNodeKindsForStep(*Config, Step));
+		for (int32 NodeIndex = 0; NodeIndex < 3; ++NodeIndex)
+		{
+			const uint32 OldSeed = static_cast<uint32>(Config->RunSeed) ^ (static_cast<uint32>(Step) * 0x9e3779b9u)
+				^ (static_cast<uint32>(NodeIndex) * 0x85ebca6bu);
+			TestEqual(TEXT("同一固定种子得到原来的节点入岛种子"),
+				UCastleDirectorSubsystem::GetSkyIslandNodeSeed(FixedSeed, Step, NodeIndex), static_cast<int32>(OldSeed));
 		}
 	}
 	return true;
@@ -96,7 +148,7 @@ bool FCastleDirectorStateTest::RunTest(const FString& Parameters)
 	}
 	TestFalse(TEXT("HUD读取不提前初始化商店"), Controller->GetShop()->IsInitialized());
 	TestTrue(TEXT("商店未初始化时 HUD 只计场内，库存两张仍显示零格"), Director->GetHUDSummary().Contains(TEXT("房间 0/30")));
-	// 正式单局的编辑阶段从开局起允许使用普通商店，奖励是否选店只影响免费换批事务。
+	// 正式单局的编辑阶段从开局起允许使用普通商店，商店权限与通关奖励独立。
 	TestTrue(TEXT("开局编辑可用"), Director->IsEditingAllowed(Reason));
 	TestTrue(TEXT("正式单局开局即可使用普通商店"), Director->IsShopAccessAllowed(Reason));
 	TestEqual(TEXT("开局房间上限30"), Controller->GetShop()->RoomLimit, 30);
@@ -110,7 +162,7 @@ bool FCastleDirectorStateTest::RunTest(const FString& Parameters)
 	UCastleEconomyComponent* Economy = Controller->GetEconomy();
 	const int32 InitialGold = Economy->GetGold();
 	if (!TestTrue(TEXT("金币奖励成功"), Director->TryChooseReward(ECastleDirectorReward::Gold, Reason))) { AddError(Reason.ToString()); return false; }
-	TestTrue(TEXT("未选择商店奖励也保持普通商店可用"), Director->IsShopAccessAllowed(Reason));
+	TestTrue(TEXT("选择金币后普通商店仍可用"), Director->IsShopAccessAllowed(Reason));
 	TestEqual(TEXT("金币奖励不改变主塔等级"), Director->GetLevel(), 1);
 	TestEqual(TEXT("净发放60金币"), Economy->GetGold() - InitialGold, 60);
 	TestEqual(TEXT("房间上限仍为30"), Controller->GetShop()->RoomLimit, 30);
@@ -122,40 +174,90 @@ bool FCastleDirectorStateTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("回复最大生命30%"), Tower->CurrentHealth, 800.0f);
 	TestEqual(TEXT("回血不增加攻击次数"), Tower->AttackCount, AttackCount);
 	Director->SetPhaseForAutomation(ECastleDirectorPhase::Reward);
-	if (!TestTrue(TEXT("商店奖励成功"), Director->TryChooseReward(ECastleDirectorReward::Shop, Reason))) { AddError(Reason.ToString()); return false; }
-	TestTrue(TEXT("商店自动打开"), Controller->GetShop()->IsShopOpen());
-	TestTrue(TEXT("本轮商店权限可用"), Director->IsShopAccessAllowed(Reason));
-	// 商店奖励实际生成的每件商品都必须服从已提交的 Lv1 数字范围。
-	TestEqual(TEXT("商店奖励时仍为Lv1"), Director->GetLevel(), 1);
-	for (const auto& Offer : Controller->GetShop()->GetOffers())
-	{
-		TestTrue(TEXT("Lv1 商品数字在 1 至 3 之间"), Offer.Descriptor.Number >= 1 && Offer.Descriptor.Number <= 3);
-	}
-	Controller->GetShop()->CloseShop();
-	Director->SetPhaseForAutomation(ECastleDirectorPhase::Battle);
-	Director->SetPhaseForAutomation(ECastleDirectorPhase::Reward);
-	const int32 BeforeLevel = Director->GetLevel();
-	const int32 BeforeGold = Economy->GetGold();
-	const int32 BeforeLimit = Controller->GetShop()->RoomLimit;
+	// 仅有普通房时，按钮查询与直接提交一致拒绝，且保留阶段及两栏内容。
+	CastleBuildingTests::FScopedNativeBuildingModels Models(World);
+	// 地面通过正式生成器着色，测试牌读取对应目标格的真实色号。
+	const FIntVector NormalCell = Board->GridOrigin;
+	const FIntVector TowerCell = NormalCell + FIntVector(0, 1, 0);
+	FCastleGroundCell NormalGround, TowerGround;
+	if (!TestTrue(TEXT("两个测试落点具有生成的地面格"), Board->TryGetGroundCell(NormalCell, NormalGround)
+		&& Board->TryGetGroundCell(TowerCell, TowerGround))) { return false; }
+	FCastleBuildingDescriptor NormalCard;
+	if (!TestTrue(TEXT("准备普通房测试牌"), Board->FindBuildingDefinition(ECastleBuildingType::NormalRoom)
+		->CreateDescriptor(1, NormalGround.Color, NormalGround.Number, NormalCard, Reason))
+		|| !TestTrue(TEXT("完成普通房放置"), CastleBuildingTests::CompletePlacement(
+			Board->PlaceBuilding(NormalCell, NormalCard, false, Reason)))) { AddError(Reason.ToString()); return false; }
+	auto* Backpack = Board->PrototypeBackpack.Get();
+	const int32 BeforeMainCount = Backpack->GetItemCount();
+	TestFalse(TEXT("普通房不能启用复制按钮"), Director->CanChooseCopyFunctionalBuildingReward(Reason));
+	TestEqual(TEXT("普通房时提供禁用原因"), Reason.ToString(), FString(TEXT("当前没有可复制的功能建筑")));
+	TestFalse(TEXT("普通房不能直接提交复制奖励"), Director->TryChooseReward(ECastleDirectorReward::CopyFunctionalBuilding, Reason));
+	TestEqual(TEXT("无目标仍保留奖励阶段"), Director->GetPhase(), ECastleDirectorPhase::Reward);
+	TestEqual(TEXT("无目标保留主栏"), Backpack->GetItemCount(), BeforeMainCount);
+	TestEqual(TEXT("无目标保留临时栏"), Backpack->GetTempItemCount(), 0);
+	TestEqual(TEXT("自动化夹具始终使用配置种子"), Director->ActiveRunSeed, Config->RunSeed);
+
+	// 施工中塔不具资格。完工后同一座二级塔必须可有放回复制，生成的牌一律还原为一级单格。
+	Director->SetPhaseForAutomation(ECastleDirectorPhase::Editing);
+	FCastleBuildingDescriptor TowerCard;
+	if (!TestTrue(TEXT("准备二级箭塔测试牌"), Board->FindBuildingDefinition(ECastleBuildingType::ArcherTower)
+		->CreateDescriptor(2, TowerGround.Color, TowerGround.Number, TowerCard, Reason))) { AddError(Reason.ToString()); return false; }
+	auto* Placed = Board->PlaceBuilding(TowerCell, TowerCard, false, Reason);
+	if (!TestNotNull(TEXT("成功放置二级功能塔"), Placed)) { AddError(Reason.ToString()); return false; }
+	Placed->SetPlacementComplete(false);
+	TestFalse(TEXT("普通房加施工中的功能塔仍不具复制资格"), Director->CanChooseCopyFunctionalBuildingReward(Reason));
+	if (!TestTrue(TEXT("二级塔完成放置"), CastleBuildingTests::CompletePlacement(Placed))) { return false; }
+	Placed->SetPlacementComplete(true);
+	TestTrue(TEXT("完成功能塔后复制可选"), Director->CanChooseCopyFunctionalBuildingReward(Reason));
 	const float BeforeHealth = Tower->CurrentHealth;
-	const auto BeforeOffers = Controller->GetShop()->GetOffers();
-	if (!TestTrue(TEXT("成功提交商店奖励后有商品可核对"), !BeforeOffers.IsEmpty())) { return false; }
-	const auto Definitions = Board->BuildingDefinitions;
-	// 独立测试直接切阶段，补齐生产清场前已隐藏建造面的前置条件。
-	TestTrue(TEXT("模拟清场前隐藏建造面"), Board->SetPlacementSurfacePresentationHidden(true, Reason));
-	Board->BuildingDefinitions.Reset();
-	AddExpectedError(TEXT("奖励换批失败"), EAutomationExpectedErrorFlags::Contains, 1);
-	AddExpectedError(TEXT("导演奖励失败"), EAutomationExpectedErrorFlags::Contains, 1);
-	TestFalse(TEXT("商品池失效拒绝奖励"), Director->TryChooseReward(ECastleDirectorReward::Shop, Reason));
-	TestEqual(TEXT("失败保留奖励阶段"), Director->GetPhase(), ECastleDirectorPhase::Reward);
-	TestEqual(TEXT("失败保留等级"), Director->GetLevel(), BeforeLevel);
-	TestEqual(TEXT("失败保留金币"), Economy->GetGold(), BeforeGold);
-	TestEqual(TEXT("失败保留房间上限"), Controller->GetShop()->RoomLimit, BeforeLimit);
-	TestEqual(TEXT("失败保留生命"), Tower->CurrentHealth, BeforeHealth);
-	const auto& AfterOffers = Controller->GetShop()->GetOffers();
-	TestTrue(TEXT("失败保留商品"), AfterOffers.Num() == BeforeOffers.Num() && AfterOffers[0].Descriptor.Number == BeforeOffers[0].Descriptor.Number);
-	TestTrue(TEXT("失败重新隐藏地面建造面"), Board->IsPlacementSurfacePresentationHidden());
-	Board->BuildingDefinitions = Definitions;
+	const int32 BeforeGold = Economy->GetGold();
+
+	for (int32 Tier = 1; Tier <= 4; ++Tier)
+	{
+		// 主塔成长由正式地图专项测试验收。这里独立验证每档选择与发牌事务。
+		Director->Level = Tier;
+		Director->SetPhaseForAutomation(ECastleDirectorPhase::Reward);
+		TestEqual(TEXT("每档文案含当期复制数量"), Director->GetRewardLabel(ECastleDirectorReward::CopyFunctionalBuilding).ToString(),
+			FString::Printf(TEXT("随机复制 %d 张场上功能建筑"), Tier));
+		const int32 MainBefore = Backpack->GetItemCount();
+		const int32 TempBefore = Backpack->GetTempItemCount();
+		if (Tier == 1)
+		{
+			TestTrue(TEXT("还原清场时的隐藏建造面"), Board->SetPlacementSurfacePresentationHidden(true, Reason));
+			// 容量错误发生在下一批节点与本轮背包准备过程中，验证同关重试可提交。
+			TGuardValue<int32> InvalidCapacity(Backpack->Capacity, 0);
+			AddExpectedError(TEXT("发放失败"), EAutomationExpectedErrorFlags::Contains, 1);
+			AddExpectedError(TEXT("导演奖励失败"), EAutomationExpectedErrorFlags::Contains, 1);
+			TestFalse(TEXT("无效容量拒绝复制"), Director->TryChooseReward(ECastleDirectorReward::CopyFunctionalBuilding, Reason));
+			TestEqual(TEXT("失败不推进阶段"), Director->GetPhase(), ECastleDirectorPhase::Reward);
+			TestEqual(TEXT("失败不改主栏"), Backpack->GetItemCount(), MainBefore);
+			TestEqual(TEXT("失败不改临时栏"), Backpack->GetTempItemCount(), TempBefore);
+			TestTrue(TEXT("失败保持建造面隐藏"), Board->IsPlacementSurfacePresentationHidden());
+		}
+		if (!TestTrue(TEXT("单座功能塔可有放回抽满"), Director->TryChooseReward(ECastleDirectorReward::CopyFunctionalBuilding, Reason)))
+		{
+			AddError(Reason.ToString());
+			return false;
+		}
+		TestEqual(TEXT("复制直接返回编辑"), Director->GetPhase(), ECastleDirectorPhase::Editing);
+		TestFalse(TEXT("复制奖励不打开商店"), Controller->GetShop()->IsShopOpen());
+		TestEqual(TEXT("复制卡数量按等级增长且包含临时栏"), Backpack->GetItemCount() + Backpack->GetTempItemCount(),
+			MainBefore + TempBefore + Tier);
+		const auto VerifyCopy = [&](const FCastleBuildingDescriptor& Card)
+		{
+			TestTrue(TEXT("复制保留建筑定义、颜色、数字且生成无特质一级牌"), Card.Definition == TowerCard.Definition
+				&& Card.Color == TowerCard.Color && Card.Number == TowerCard.Number && Card.Level == 1
+				&& Card.RoomTrait == ECastleRoomTrait::None && Card.TraitRemainingRounds == 0);
+		};
+		const auto Main = Backpack->GetItems();
+		const auto Temp = Backpack->GetTempItems();
+		for (int32 Index = MainBefore; Index < Main.Num(); ++Index) { VerifyCopy(Main[Index]); }
+		for (int32 Index = TempBefore; Index < Temp.Num(); ++Index) { VerifyCopy(Temp[Index]); }
+	}
+	TestTrue(TEXT("满栏时复制奖励进入临时栏"), Backpack->GetTempItemCount() > 0);
+	TestEqual(TEXT("复制不会增加或扣除金币"), Economy->GetGold(), BeforeGold);
+	TestEqual(TEXT("复制不会修改主塔生命"), Tower->CurrentHealth, BeforeHealth);
+	Director->SetPhaseForAutomation(ECastleDirectorPhase::Reward);
 	Tower->MaxHealth = -1.0f;
 	AddExpectedError(TEXT("导演奖励失败"), EAutomationExpectedErrorFlags::Contains, 1);
 	TestFalse(TEXT("无效主塔配置拒绝回血奖励"), Director->TryChooseReward(ECastleDirectorReward::Healing, Reason));

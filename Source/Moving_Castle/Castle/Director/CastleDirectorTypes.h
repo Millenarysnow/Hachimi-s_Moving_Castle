@@ -32,7 +32,7 @@ enum class ECastleDirectorReward : uint8
 {
 	Gold,
 	Healing,
-	Shop
+	CopyFunctionalBuilding
 };
 
 /** 升级面板的一行奖励，数字、NPC 和万能卡各自独立领取。 */
