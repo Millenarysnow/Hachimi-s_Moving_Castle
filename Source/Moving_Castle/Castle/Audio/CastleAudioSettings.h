@@ -3,9 +3,11 @@
 #include "Engine/DeveloperSettings.h"
 #include "CastleAudioSettings.generated.h"
 
-class UCastleAudioConfigDataAsset;
+class UCastleBGMAudioConfigDataAsset;
+class UCastleSFXAudioConfigDataAsset;
+class UCastleVoiceAudioConfigDataAsset;
 
-/** 项目配置提供唯一正式音频总表路径。 */
+/** 项目设置分别声明音乐、音效和语音资产，子系统负责加载和校验。 */
 UCLASS(Config = Game, DefaultConfig, meta = (DisplayName = "Castle Audio"))
 class MOVING_CASTLE_API UCastleAudioSettings : public UDeveloperSettings
 {
@@ -13,5 +15,11 @@ class MOVING_CASTLE_API UCastleAudioSettings : public UDeveloperSettings
 
 public:
 	UPROPERTY(Config, EditAnywhere, Category = "音频")
-	TSoftObjectPtr<UCastleAudioConfigDataAsset> AudioConfig;
+	TSoftObjectPtr<UCastleBGMAudioConfigDataAsset> BGMAudioConfig;
+
+	UPROPERTY(Config, EditAnywhere, Category = "音频")
+	TSoftObjectPtr<UCastleSFXAudioConfigDataAsset> SFXAudioConfig;
+
+	UPROPERTY(Config, EditAnywhere, Category = "音频")
+	TSoftObjectPtr<UCastleVoiceAudioConfigDataAsset> VoiceAudioConfig;
 };

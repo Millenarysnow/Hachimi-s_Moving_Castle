@@ -378,7 +378,7 @@ public:
 				Dispatch->OnNPCDispatched.Remove(CaptureHandle);
 				if (!bDispatched) { return Fail(Reason.ToString()); }
 				Test.TestEqual(TEXT("城主派出气泡选择独立配音"), GetNameSafe(Audio->GetCurrentVoiceSound()),
-					FString(TEXT("SW_Voice_CryBubble")));
+					FString(TEXT("SC_Voice_CryBubble")));
 				Dispatch->StopManualDispatch();
 				// 出门后的第一段有房间墙体，等城主走到巡逻路线中段再拍摄。
 				LordCaptureTime = World->GetTimeSeconds() + 6.0;

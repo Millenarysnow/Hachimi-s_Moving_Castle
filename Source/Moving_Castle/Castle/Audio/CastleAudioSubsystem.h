@@ -5,8 +5,11 @@
 #include "CastleAudioSubsystem.generated.h"
 
 class UAudioComponent;
-class UCastleAudioConfigDataAsset;
+class UCastleBGMAudioConfigDataAsset;
+class UCastleSFXAudioConfigDataAsset;
+class UCastleVoiceAudioConfigDataAsset;
 class USoundBase;
+class USoundCue;
 
 /** 每个游戏实例持有一条音乐轨和一条语音通道，玩法只发布语义事件。 */
 UCLASS()
@@ -25,22 +28,27 @@ public:
 
 	void SetBGM(ECastleBGMTrack Track);
 	void PlaySFX(ECastleSFXEvent Event);
-	void PlayDialogueVoice(USoundBase* Voice, bool bUseWangcaiVoice);
+	void PlayDialogueVoice(FName VoiceKey, bool bUseWangcaiVoice);
 	void StopDialogueVoice();
 	void PlayTutorialCryBubbleVoice();
 
 	/** 记录已提交的播放请求，可在 UE 禁用混音设备时断言玩法行为。 */
 	ECastleBGMTrack GetCurrentBGMTrack() const { return CurrentTrack; }
 	ECastleSFXEvent GetLastPlayedSFX() const { return LastPlayedSFX; }
-	USoundBase* GetCurrentVoiceSound() const { return CurrentVoice; }
+	USoundBase* GetCurrentVoiceSound() const;
 	uint32 GetBGMStartCount() const { return BGMStartCount; }
 
 private:
-	bool HasConfiguration() const;
-	void StartVoice(USoundBase* Sound);
+	void StartVoice(USoundCue* Cue);
 
 	UPROPERTY(Transient)
-	TObjectPtr<UCastleAudioConfigDataAsset> Configuration;
+	TObjectPtr<UCastleBGMAudioConfigDataAsset> BGMConfiguration;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCastleSFXAudioConfigDataAsset> SFXConfiguration;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCastleVoiceAudioConfigDataAsset> VoiceConfiguration;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAudioComponent> BGMComponent;
@@ -49,7 +57,7 @@ private:
 	TObjectPtr<UAudioComponent> VoiceComponent;
 
 	UPROPERTY(Transient)
-	TObjectPtr<USoundBase> CurrentVoice;
+	TObjectPtr<USoundCue> CurrentVoice;
 
 	ECastleBGMTrack CurrentTrack = ECastleBGMTrack::None;
 	ECastleSFXEvent LastPlayedSFX = ECastleSFXEvent::Count;
