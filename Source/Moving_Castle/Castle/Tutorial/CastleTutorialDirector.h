@@ -55,8 +55,6 @@ private:
 	bool HasRouteWithArcher() const;
 	bool IsBuildingOnPatrolPath(ECastleBuildingType Type) const;
 	bool HasPurchased(const FCastleBuildingDescriptor& Descriptor) const;
-	bool SpawnPathMarkers(FText& OutReason);
-	void RemovePathMarkers();
 	void Fail(const FText& Reason);
 	void EndTutorialDispatch();
 	void HandleDemolished(const FCastleBuildingDescriptor& Descriptor);
@@ -77,7 +75,6 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UCastleTutorialTextWidget> Objective;
 	UPROPERTY(Transient) TObjectPtr<UCastleTutorialRewardWidget> Reward;
 	UPROPERTY(Transient) TObjectPtr<UWidgetComponent> Bubble;
-	UPROPERTY(Transient) TArray<TObjectPtr<UWidgetComponent>> PathMarkers;
 	FCastleMassUnitHandle DispatchedUnit;
 	int32 Step = 0;
 	int32 NextGuide = 0;

@@ -212,25 +212,27 @@ class MOVING_CASTLE_API UCastleRewardChoiceWidget : public UUserWidget
 public:
 	/** 实例绑定校验供导演启动使用；缺控件不继续运行。 */
 	bool HasRequiredBindings() const;
+	/** 面板打开前同步一次，首次绘制和后续 Tick 共用真实的奖励状态。 */
+	void RefreshRewardChoices(const UCastleDirectorSubsystem& Director);
 protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeTick(const FGeometry& Geometry, float DeltaTime) override;
 	/** 首项领取玩法金币，绑定名称与奖励 WBP 的按钮一致。 */
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> GoldButton;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> HealingButton;
-	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> ShopButton;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> CopyButton;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> GoldLabel;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> HealingLabel;
-	UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> ShopLabel;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> CopyLabel;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> FailureText;
 	/** WBP 定义两张切图及其尺寸；顺序为普通、按下，整行仍是一个按钮。 */
-	UPROPERTY(meta = (BindWidget)) TObjectPtr<UWidgetSwitcher> ShopIconStates;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UWidgetSwitcher> CopyIconStates;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UImage> HealingIcon;
-	UFUNCTION() void ShowShopPressedIcon();
-	UFUNCTION() void ShowShopNormalIcon();
+	UFUNCTION() void ShowCopyPressedIcon();
+	UFUNCTION() void ShowCopyNormalIcon();
 	UFUNCTION() void ChooseGold();
 	UFUNCTION() void ChooseHealing();
-	UFUNCTION() void ChooseShop();
+	UFUNCTION() void ChooseCopy();
 };
 
 /** 暂停时仍由 Slate 处理重新开始按钮；蓝图只保存外观和布局。 */

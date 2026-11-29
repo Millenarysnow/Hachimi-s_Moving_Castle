@@ -607,39 +607,49 @@ void UCastleRewardChoiceWidget::NativeOnInitialized()
 	// BindWidget 缺失属于资产错误，不能创建临时按钮冒充配置成功。
 	if (!HasRequiredBindings())
 	{
-		UE_LOG(LogMoving_Castle, Error, TEXT("奖励 WBP %s 的必需控件、回血图标或商店普通/按下笔刷无效，请检查资源与显示尺寸。"), *GetClass()->GetPathName());
+		UE_LOG(LogMoving_Castle, Error, TEXT("奖励 WBP %s 的必需控件、回血图标或复制奖励普通/按下笔刷无效，请检查资源与显示尺寸。"), *GetClass()->GetPathName());
 		return;
 	}
 	GoldButton->OnClicked.AddDynamic(this, &UCastleRewardChoiceWidget::ChooseGold);
 	HealingButton->OnClicked.AddDynamic(this, &UCastleRewardChoiceWidget::ChooseHealing);
-	ShopButton->OnClicked.AddDynamic(this, &UCastleRewardChoiceWidget::ChooseShop);
+	CopyButton->OnClicked.AddDynamic(this, &UCastleRewardChoiceWidget::ChooseCopy);
 	// 图标只是按钮内容，按下/释放只切换图像；点击仍走原有奖励事务。
-	ShopButton->OnPressed.AddDynamic(this, &UCastleRewardChoiceWidget::ShowShopPressedIcon);
-	ShopButton->OnReleased.AddDynamic(this, &UCastleRewardChoiceWidget::ShowShopNormalIcon);
+	CopyButton->OnPressed.AddDynamic(this, &UCastleRewardChoiceWidget::ShowCopyPressedIcon);
+	CopyButton->OnReleased.AddDynamic(this, &UCastleRewardChoiceWidget::ShowCopyNormalIcon);
 }
 
-void UCastleRewardChoiceWidget::ShowShopPressedIcon()
+void UCastleRewardChoiceWidget::ShowCopyPressedIcon()
 {
-	ShopIconStates->SetActiveWidgetIndex(1);
+	CopyIconStates->SetActiveWidgetIndex(1);
 }
 
-void UCastleRewardChoiceWidget::ShowShopNormalIcon()
+void UCastleRewardChoiceWidget::ShowCopyNormalIcon()
 {
-	ShopIconStates->SetActiveWidgetIndex(0);
+	CopyIconStates->SetActiveWidgetIndex(0);
 }
 
 void UCastleRewardChoiceWidget::NativeTick(const FGeometry& Geometry, const float DeltaTime)
 {
 	Super::NativeTick(Geometry, DeltaTime);
-	UCastleDirectorSubsystem* Director = GetWorld()->GetSubsystem<UCastleDirectorSubsystem>();
-	if (Director && GoldLabel && HealingLabel && ShopLabel && FailureText)
+	if (const auto* Director = GetWorld()->GetSubsystem<UCastleDirectorSubsystem>())
 	{
-		// 面板展示基础奖励，实际含徽章到账由导演提交后记录。
-		GoldLabel->SetText(Director->GetRewardLabel(ECastleDirectorReward::Gold));
-		HealingLabel->SetText(Director->GetRewardLabel(ECastleDirectorReward::Healing));
-		ShopLabel->SetText(Director->GetRewardLabel(ECastleDirectorReward::Shop));
-		FailureText->SetText(Director->GetStatusMessage());
+		RefreshRewardChoices(*Director);
 	}
+}
+
+void UCastleRewardChoiceWidget::RefreshRewardChoices(const UCastleDirectorSubsystem& Director)
+{
+	// 原生初始化已用 HasRequiredBindings 报告缺绑定，单独预览或测试构造时也不读空控件。
+	if (!GoldLabel || !HealingLabel || !CopyLabel || !CopyButton || !FailureText) { return; }
+	// 面板展示基础奖励，实际含徽章到账由导演提交后记录。
+	GoldLabel->SetText(Director.GetRewardLabel(ECastleDirectorReward::Gold));
+	HealingLabel->SetText(Director.GetRewardLabel(ECastleDirectorReward::Healing));
+	CopyLabel->SetText(Director.GetRewardLabel(ECastleDirectorReward::CopyFunctionalBuilding));
+	// 第三项不可用时在面板上给出原因，其他奖励仍可正常选择。
+	FText CopyUnavailableReason;
+	const bool bCopyAvailable = Director.CanChooseCopyFunctionalBuildingReward(CopyUnavailableReason);
+	CopyButton->SetIsEnabled(bCopyAvailable);
+	FailureText->SetText(bCopyAvailable ? Director.GetStatusMessage() : CopyUnavailableReason);
 }
 
 void UCastleRewardChoiceWidget::ChooseGold()
@@ -654,11 +664,11 @@ void UCastleRewardChoiceWidget::ChooseHealing()
 	FText Reason;
 	GetWorld()->GetSubsystem<UCastleDirectorSubsystem>()->TryChooseReward(ECastleDirectorReward::Healing, Reason);
 }
-void UCastleRewardChoiceWidget::ChooseShop()
+void UCastleRewardChoiceWidget::ChooseCopy()
 {
 	UCastleAudioSubsystem::PlaySFX(GetWorld(), ECastleSFXEvent::Button);
 	FText Reason;
-	GetWorld()->GetSubsystem<UCastleDirectorSubsystem>()->TryChooseReward(ECastleDirectorReward::Shop, Reason);
+	GetWorld()->GetSubsystem<UCastleDirectorSubsystem>()->TryChooseReward(ECastleDirectorReward::CopyFunctionalBuilding, Reason);
 }
 
 void UCastleGameOverWidget::NativeOnInitialized()
@@ -705,8 +715,8 @@ void UCastleGameOverWidget::Restart()
 
 bool UCastleRewardChoiceWidget::HasRequiredBindings() const
 {
-	return GoldButton && HealingButton && ShopButton && GoldLabel && HealingLabel && ShopLabel && FailureText
-		&& CastleHUDControls::HasValidTextureBrush(HealingIcon) && HasDirectorActionIconBrushes(ShopIconStates);
+	return GoldButton && HealingButton && CopyButton && GoldLabel && HealingLabel && CopyLabel && FailureText
+		&& CastleHUDControls::HasValidTextureBrush(HealingIcon) && HasDirectorActionIconBrushes(CopyIconStates);
 }
 
 bool UCastleGameOverWidget::HasRequiredBindings() const

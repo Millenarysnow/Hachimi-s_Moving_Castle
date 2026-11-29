@@ -141,7 +141,9 @@ private:
 				return;
 			}
 		}
-		// 按正式精英关号注入两次清场，覆盖前两个精英关的解锁与奖励。
+		// 成长布局已拆空。两次清场覆盖零功能建筑时仍发放金币、回血并解锁。
+		const auto* Backpack = Director.Board->PrototypeBackpack.Get();
+		const int32 BeforeCardCount = Backpack->GetItemCount() + Backpack->GetTempItemCount();
 		for (int32 EliteStage = 1; EliteStage <= 2; ++EliteStage)
 		{
 			const int32 StageNumber = EliteStage * Director.Config->EliteEveryNSteps;
@@ -171,7 +173,11 @@ private:
 			Test.TestEqual(TEXT("精英同一笔奖励增加60金币"), Director.Controller->GetEconomy()->GetGold() - BeforeGold, 60);
 			Test.TestEqual(TEXT("精英通关后主塔仍为满级"), Director.Level, 4);
 			Test.TestEqual(TEXT("精英同一笔奖励补血"), Director.Tower->CurrentHealth, 8000.0f);
-			Test.TestTrue(TEXT("精英同一笔奖励免费换批打开"), Shop->IsShopOpen() && Shop->GetOffers().Num() == 6);
+			Test.TestFalse(TEXT("没有功能建筑时精英奖励保持商店关闭"), Shop->IsShopOpen());
+			Test.TestEqual(TEXT("没有功能建筑时不产生复制替代卡"),
+				Backpack->GetItemCount() + Backpack->GetTempItemCount(), BeforeCardCount);
+			Test.TestEqual(TEXT("精英零目标时显示批准的提示"), Director.GetStatusMessage().ToString(),
+				FString(TEXT("场上无功能建筑可复制，仅发放金币与回血")));
 			Test.TestTrue(TEXT("精英解锁标签写入战斗池"), Director.Combat->HasUnlockedEnemyTag(
 				EliteStage == 1 ? FName(TEXT("Unlock.MiasmaWelp")) : FName(TEXT("Unlock.LavaGoliath"))));
 			Shop->CloseShop();
@@ -300,7 +306,9 @@ private:
 		Test.TestTrue(TEXT("替换一枚后合成徽章生效"), Badges->TryReplaceBadgeAt(3, UpgradeBadge->Badge, Reason));
 		Test.TestEqual(TEXT("升级徽章赠两张牌"), Badges->GetUpgradeBonusRoomCards(), int64{2});
 		auto* Shop = Director.Controller->GetShop();
-		if (!Test.TestTrue(TEXT("打开商店验证真实出售"), Shop->TryOpenShop(Reason))) { return; }
+		// 战斗奖励不再初始化普通商店，通过玩家的 B 键入口完成首次初始化与打开。
+		Director.Controller->ToggleShop();
+		if (!Test.TestTrue(TEXT("打开商店验证真实出售"), Shop->IsShopOpen())) { return; }
 		auto* Backpack = Director.Board->PrototypeBackpack.Get();
 		const auto* Definition = Director.Board->FindBuildingDefinition(ECastleBuildingType::NormalRoom);
 		FCastleBuildingDescriptor Card;

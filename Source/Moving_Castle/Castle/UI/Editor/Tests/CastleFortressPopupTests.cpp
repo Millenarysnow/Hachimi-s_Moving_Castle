@@ -108,7 +108,11 @@ bool FCastleFortressPopupBindingsTest::RunTest(const FString&)
 
 		if (const auto* Reward = Cast<UCastleRewardChoiceWidget>(Widget))
 		{
-			TestTrue(TEXT("战后奖励具有回血图标和商店双态贴图"), Reward->HasRequiredBindings());
+			TestTrue(TEXT("战后奖励具有回血图标和复制奖励双态贴图"), Reward->HasRequiredBindings());
+			// 直接从正式 WBP 检查第三项控件及编辑器预览，运行时动态数量由导演专项覆盖。
+			const auto* CopyLabel = Cast<UTextBlock>(Reward->GetWidgetFromName(TEXT("CopyLabel")));
+			TestTrue(TEXT("战后复制奖励预览文案"), CopyLabel
+				&& CopyLabel->GetText().ToString() == TEXT("随机复制 1 张场上功能建筑"));
 			TestTrue(TEXT("战后首项显示金币图标和基础金额"), bGoldRewardTexture && bGoldRewardLabel);
 		}
 		if (const auto* GameOver = Cast<UCastleGameOverWidget>(Widget))

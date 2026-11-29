@@ -28,6 +28,7 @@
 #include "CastleBackpackComponent.h"
 #include "CastleEconomyComponent.h"
 #include "CastleBuildingBase.h"
+#include "CastleBuildingDefinition.h"
 #include "CastleNavigationSubsystem.h"
 #include "Blueprint/UserWidget.h"
 #include "Castle/UI/Director/CastleDirectorWidgets.h"
@@ -174,6 +175,7 @@ bool UCastleDirectorSubsystem::StartDirector(FText& OutReason)
 	{
 		if (!GetWorld()->GetSubsystem<UCastleNavigationSubsystem>()->RequestTowerDispatchRoute(Points, OutReason)) { return false; }
 	}
+	ActiveRunSeed = SelectRunSeed(*Config);
 	// 候选节点保持隐藏且无碰撞，只有所有启动依赖准备成功后才一起激活。
 	TArray<TObjectPtr<ACastleDirectorNodeActor>> Candidates;
 	if (!PrepareNodes(1, Candidates, OutReason)) { return false; }
@@ -201,6 +203,8 @@ bool UCastleDirectorSubsystem::StartDirector(FText& OutReason)
 	RunNPCCount = Config->InitialNPCCount;
 	ClearedSteps = 0;
 	bRunning = true;
+	UE_LOG(LogMoving_Castle, Display, TEXT("导演配置 %s 已启动本局，ActiveRunSeed=%d（固定=%s）。"),
+		*Config->GetPathName(), ActiveRunSeed, Config->bUseFixedRunSeed ? TEXT("是") : TEXT("否"));
 	BattleClearedHandle = Combat->OnBattleCleared.AddUObject(this, &UCastleDirectorSubsystem::HandleBattleCleared);
 	BattleFailedHandle = Combat->OnBattleFailed.AddUObject(this, &UCastleDirectorSubsystem::HandleBattleFailed);
 	Controller->GetShop()->CloseShop();
@@ -222,6 +226,11 @@ bool UCastleDirectorSubsystem::StartDirector(FText& OutReason)
 	return true;
 }
 
+int32 UCastleDirectorSubsystem::SelectRunSeed(const UCastleDirectorConfigDataAsset& InConfig)
+{
+	return InConfig.bUseFixedRunSeed ? InConfig.RunSeed : static_cast<int32>(GetTypeHash(FGuid::NewGuid()));
+}
+
 int32 UCastleDirectorSubsystem::GetNodeCountForStep(const UCastleDirectorConfigDataAsset& InConfig, const int32 Step)
 {
 	// 只使用明确定义的无符号运算组合种子，避免平台 Hash 或有符号溢出导致不可复现。
@@ -239,8 +248,14 @@ ECastleDirectorNodeKind UCastleDirectorSubsystem::GetNodeKindForStep(const UCast
 TArray<ECastleDirectorNodeKind> UCastleDirectorSubsystem::GetNodeKindsForStep(
 	const UCastleDirectorConfigDataAsset& InConfig, const int32 Step)
 {
+	return GetNodeKindsForStep(InConfig, Step, InConfig.RunSeed);
+}
+
+TArray<ECastleDirectorNodeKind> UCastleDirectorSubsystem::GetNodeKindsForStep(
+	const UCastleDirectorConfigDataAsset& InConfig, const int32 Step, const int32 RunSeed)
+{
 	// 节点数与抽样共用同一个确定性流，所有平台按同一顺序消费。
-	const uint32 Seed = static_cast<uint32>(InConfig.RunSeed) ^ (static_cast<uint32>(Step) * 0x9e3779b9u);
+	const uint32 Seed = static_cast<uint32>(RunSeed) ^ (static_cast<uint32>(Step) * 0x9e3779b9u);
 	FRandomStream Stream(static_cast<int32>(Seed));
 	const int32 Count = Stream.RandRange(InConfig.NodeCountMin, InConfig.NodeCountMax);
 	const ECastleDirectorNodeKind First = GetNodeKindForStep(InConfig, Step);
@@ -282,7 +297,7 @@ bool UCastleDirectorSubsystem::PrepareNodes(const int32 Step, TArray<TObjectPtr<
 		OutReason = FText::FromString(TEXT("节点生成失败：棋盘或主塔已失效。"));
 		return false;
 	}
-	const TArray<ECastleDirectorNodeKind> Kinds = GetNodeKindsForStep(*Config, Step);
+	const TArray<ECastleDirectorNodeKind> Kinds = GetNodeKindsForStep(*Config, Step, ActiveRunSeed);
 	const int32 Count = Kinds.Num();
 	if (Count < 2)
 	{
@@ -487,6 +502,13 @@ bool UCastleDirectorSubsystem::TryEnterSkyIsland(ACastleDirectorNodeActor& Node,
 		&& TryEnterConfiguredSkyIsland(IslandConfig, Type, Seed, &Node, OutReason);
 }
 
+int32 UCastleDirectorSubsystem::GetSkyIslandNodeSeed(const int32 RunSeed, const int32 Step, const int32 NodeIndex)
+{
+	const uint32 Seed = static_cast<uint32>(RunSeed) ^ (static_cast<uint32>(Step) * 0x9e3779b9u)
+		^ (static_cast<uint32>(NodeIndex) * 0x85ebca6bu);
+	return static_cast<int32>(Seed);
+}
+
 bool UCastleDirectorSubsystem::TryResolveSkyIslandNode(const ACastleDirectorNodeActor& Node,
 	const UCastleDirectorConfigDataAsset& IslandConfig, ECastleSkyIslandType& OutType, int32& OutSeed, FText& OutReason) const
 {
@@ -500,9 +522,7 @@ bool UCastleDirectorSubsystem::TryResolveSkyIslandNode(const ACastleDirectorNode
 		return false;
 	}
 	// 仅用本局种子、关数和节点序号决策；拒绝进入或再次选择不推进随机流。
-	const uint32 Seed = static_cast<uint32>(IslandConfig.RunSeed) ^ (static_cast<uint32>(GetNextStep()) * 0x9e3779b9u)
-		^ (static_cast<uint32>(NodeIndex) * 0x85ebca6bu);
-	FRandomStream Random(static_cast<int32>(Seed));
+	FRandomStream Random(GetSkyIslandNodeSeed(ActiveRunSeed, GetNextStep(), NodeIndex));
 	if (!IsValid(IslandConfig.SkyIslandWeights))
 	{
 		OutReason = INVTEXT("缺少必填的空岛概率资产 SkyIslandWeights。");
@@ -802,7 +822,7 @@ bool UCastleDirectorSubsystem::TryEnterBonusSkyIslandFromPortal(ACastleBuildingB
 		}
 	}
 	// 额外空岛使用自己的抽样序列，与正常节点随机和步数推进无关。失败时计数不会递增。
-	const uint32 Seed = static_cast<uint32>(Config->RunSeed) ^ (static_cast<uint32>(GetNextStep()) * 0x9e3779b9u)
+	const uint32 Seed = static_cast<uint32>(ActiveRunSeed) ^ (static_cast<uint32>(GetNextStep()) * 0x9e3779b9u)
 		^ ((BonusSkyIslandVisitCount + 1u) * 0x85ebca6bu);
 	FRandomStream Random(static_cast<int32>(Seed));
 	if (!IsValid(Config->SkyIslandWeights)) { return Reject(INVTEXT("缺少必填的空岛概率资产 SkyIslandWeights。")); }
@@ -879,6 +899,7 @@ bool UCastleDirectorSubsystem::TryEnterSkyIslandByTypeForDebug(const ECastleSkyI
 		return false;
 	}
 	// 调试入口无需场上有奖励节点，按本局种子和步数生成稳定的玩法种子。
+	// 指定岛型的开发入口保留配置种子，便于复现商品和岛内布局。它不会参与正式节点或传送门抽样。
 	const uint32 Seed = static_cast<uint32>(Config->RunSeed) ^ (static_cast<uint32>(GetNextStep()) * 0x9e3779b9u);
 	return TryEnterConfiguredSkyIsland(*Config, Type, static_cast<int32>(Seed), nullptr, OutReason);
 }
@@ -937,9 +958,6 @@ void UCastleDirectorSubsystem::HandleBattleCleared(const ECastleBattleKind Kind,
 		// 精英的关号在三项奖励均可提交后才推进。金币预检失败时仍保持原战斗阶段。
 		if (!TryCommitRewards(true, true, true, Failure, Stage)) { return; }
 		UCastleAudioSubsystem::PlaySFX(GetWorld(), ECastleSFXEvent::Victory);
-		const FText AllGranted = INVTEXT("精英通关奖励已全部获得：金币、主塔回血、免费换批并开放商店");
-		ShowMessage(AllGranted, false);
-		UE_LOG(LogMoving_Castle, Display, TEXT("%s"), *AllGranted.ToString());
 		return;
 	}
 	if (!RecallBattleNPCs(Failure)) { EnterGameOver(FText::FromString(TEXT("战斗系统出错：") + Failure.ToString())); return; }
@@ -949,9 +967,10 @@ void UCastleDirectorSubsystem::HandleBattleCleared(const ECastleBattleKind Kind,
 	bSelfOrbitingRoundPending = true;
 	// 普通清场的道具事件属于本次胜利，结算一次后才进入三选一。
 	OnBattleClearedForItems.Broadcast(Kind, Stage);
+	// 打开面板时已能读取本阶段提示和复制资格，首帧也显示完整的三项状态。
+	ShowMessage(INVTEXT("通关奖励：请选择一项"), false);
 	SetPhase(ECastleDirectorPhase::Reward);
 	UCastleAudioSubsystem::PlaySFX(GetWorld(), ECastleSFXEvent::Victory);
-	ShowMessage(FText::FromString(TEXT("通关奖励：请选择一项")), false);
 	UE_LOG(LogMoving_Castle, Display, TEXT("导演清场：已通过 %d 关，进入三选一，建造面保持隐藏。"), ClearedSteps);
 }
 
@@ -962,20 +981,102 @@ void UCastleDirectorSubsystem::HandleBattleFailed(const ECastleBattleKind Kind, 
 	EnterGameOver(FText::FromString(TEXT("战斗系统出错：") + Reason.ToString()));
 }
 
+bool UCastleDirectorSubsystem::CollectCopyRewardBuildings(TArray<ACastleBuildingBase*>& OutBuildings, FText& OutReason) const
+{
+	OutBuildings.Reset();
+	OutReason = FText::GetEmpty();
+	if (!IsValid(Board))
+	{
+		OutReason = FText::Format(INVTEXT("棋盘 {0} 无效，无法收集可复制的功能建筑。"),
+			FText::FromString(GetPathNameSafe(Board)));
+		return false;
+	}
+	// 棋盘返回已登记且去重的 Actor。多格建筑只投一份权重，施工中和普通房按奖励资格排除。
+	for (ACastleBuildingBase* Building : Board->GetPlacedBuildings())
+	{
+		if (!IsValid(Building))
+		{
+			OutReason = FText::Format(INVTEXT("棋盘 {0} 登记的建筑 {1} 已失效。"),
+				FText::FromString(Board->GetPathName()), FText::FromString(GetPathNameSafe(Building)));
+			return false;
+		}
+		if (Building->CanReceiveBuildingTrigger() && Building->GetBuildingType() != ECastleBuildingType::NormalRoom)
+		{
+			if (Building->GetOccupiedCoordinates().IsEmpty())
+			{
+				OutReason = FText::Format(INVTEXT("功能建筑 {0} 已登记但没有占格。"), FText::FromString(Building->GetPathName()));
+				return false;
+			}
+			OutBuildings.Add(Building);
+		}
+	}
+	return true;
+}
+
+bool UCastleDirectorSubsystem::CanChooseCopyFunctionalBuildingReward(FText& OutReason) const
+{
+	TArray<ACastleBuildingBase*> Buildings;
+	if (!CollectCopyRewardBuildings(Buildings, OutReason))
+	{
+		UE_LOG(LogMoving_Castle, Error, TEXT("导演配置 %s 无法查询复制奖励：%s"),
+			*GetPathNameSafe(Config), *OutReason.ToString());
+		return false;
+	}
+	if (!Buildings.IsEmpty()) { return true; }
+	OutReason = INVTEXT("当前没有可复制的功能建筑");
+	return false;
+}
+
+bool UCastleDirectorSubsystem::PrepareCopyRewardCards(TArray<ACastleBuildingBase*>& Buildings, const int32 RewardStage,
+	TArray<FCastleBuildingDescriptor>& OutCards, FText& OutReason) const
+{
+	// 按棋盘锚点固定抽样顺序，避免 TSet 的遍历顺序影响同一局同一关的重试结果。
+	Buildings.Sort([](const ACastleBuildingBase& Left, const ACastleBuildingBase& Right)
+	{
+		const FIntVector A = Left.GetOccupiedCoordinates()[0];
+		const FIntVector B = Right.GetOccupiedCoordinates()[0];
+		if (A.X != B.X) { return A.X < B.X; }
+		if (A.Y != B.Y) { return A.Y < B.Y; }
+		return A.Z < B.Z;
+	});
+	// 复制与自环绕各自派生随机流，发放其中之一不会挪动另一项的抽取位置。
+	const uint32 Seed = static_cast<uint32>(ActiveRunSeed) ^ (static_cast<uint32>(RewardStage) * 0xc2b2ae35u);
+	FRandomStream Random(static_cast<int32>(Seed));
+	const int32 Count = GetCopyRewardCardCount();
+	OutCards.Reserve(Count);
+	for (int32 CardIndex = 0; CardIndex < Count; ++CardIndex)
+	{
+		const ACastleBuildingBase* Source = Buildings[Random.RandRange(0, Buildings.Num() - 1)];
+		const UCastleBuildingDefinition* Definition = Source->GetBuildingDefinition();
+		FCastleBuildingDescriptor Card;
+		// 用原资产重新创建一级描述，保留色号。CreateDescriptor 校验牌面，新描述的特质及轮数均为空。
+		if (!IsValid(Definition) || Definition->BuildingType != Source->GetBuildingType()
+			|| !Definition->CreateDescriptor(1, Source->GetBuildingColor(), Source->GetBuildingNumber(), Card, OutReason))
+		{
+			OutReason = FText::Format(INVTEXT("无法复制建筑 {0}（定义 {1}）：{2}"),
+				FText::FromString(Source->GetPathName()), FText::FromString(GetPathNameSafe(Definition)),
+				OutReason.IsEmpty() ? INVTEXT("建筑定义缺失或类别不一致。") : OutReason);
+			return false;
+		}
+		OutCards.Add(MoveTemp(Card));
+	}
+	return true;
+}
+
 bool UCastleDirectorSubsystem::TryChooseReward(const ECastleDirectorReward Reward, FText& OutReason)
 {
 	if (Phase != ECastleDirectorPhase::Reward
-		|| (Reward != ECastleDirectorReward::Gold && Reward != ECastleDirectorReward::Healing && Reward != ECastleDirectorReward::Shop))
+		|| (Reward != ECastleDirectorReward::Gold && Reward != ECastleDirectorReward::Healing && Reward != ECastleDirectorReward::CopyFunctionalBuilding))
 	{
 		OutReason = INVTEXT("当前阶段或奖励类型无效。");
 		UE_LOG(LogMoving_Castle, Error, TEXT("导演 %s 无法领取奖励：%s"), *GetPathName(), *OutReason.ToString());
 		return false;
 	}
 	return TryCommitRewards(Reward == ECastleDirectorReward::Gold, Reward == ECastleDirectorReward::Healing,
-		Reward == ECastleDirectorReward::Shop, OutReason);
+		Reward == ECastleDirectorReward::CopyFunctionalBuilding, OutReason);
 }
 
-bool UCastleDirectorSubsystem::TryCommitRewards(const bool bGold, const bool bHealing, const bool bShop, FText& OutReason,
+bool UCastleDirectorSubsystem::TryCommitRewards(const bool bGold, const bool bHealing, const bool bCopy, FText& OutReason,
 	const int32 EliteClearedStage)
 {
 	OutReason = FText::GetEmpty();
@@ -993,12 +1094,12 @@ bool UCastleDirectorSubsystem::TryCommitRewards(const bool bGold, const bool bHe
 	}
 	TGuardValue<bool> Guard(bApplyingReward, true);
 	UCastleEconomyComponent* Economy = Controller->GetEconomy();
-	UCastleShopComponent* Shop = Controller->GetShop();
-	if (!IsValid(Economy) || !IsValid(Shop) || Config->RewardGold < 1)
+	if (!IsValid(Economy) || Config->RewardGold < 1)
 	{
-		return Reject(FText::Format(INVTEXT("金币账户或商店无效，或基础奖励 RewardGold（{0}）不是正数。"), Config->RewardGold));
+		return Reject(FText::Format(INVTEXT("金币账户 {0} 无效，或基础奖励 RewardGold（{1}）不是正数。"),
+			FText::FromString(GetPathNameSafe(Economy)), Config->RewardGold));
 	}
-	// 回血、商品、下一批节点和清场状态都依赖本次奖励能完整提交，先验证含徽章的实际收入。
+	// 先验证含徽章的实际收入，之后才准备牌面、节点和自环绕结算。
 	if (bGold && !Economy->CanAddGameplayGold(Config->RewardGold, OutReason)) { return Reject(OutReason); }
 	if (!Config->ValidateTowerLevels(OutReason)) { return Reject(OutReason); }
 	if (bHealing && (!FMath::IsFinite(Tower->MaxHealth) || Tower->MaxHealth <= 0.0f
@@ -1009,14 +1110,24 @@ bool UCastleDirectorSubsystem::TryCommitRewards(const bool bGold, const bool bHe
 	}
 	const bool bEliteClear = EliteClearedStage != INDEX_NONE;
 	const int32 RewardStage = bEliteClear ? EliteClearedStage : ClearedSteps;
-	TStrongObjectPtr<UCastleShopComponent> PreparedShop;
-	if (bShop)
+	TArray<FCastleBuildingDescriptor> CopyCards;
+	if (bCopy)
 	{
-		PreparedShop.Reset(NewObject<UCastleShopComponent>());
-		if (!Shop->PrepareRewardShop(Economy, Board, GetCurrentMaxShopNumber(), *PreparedShop, OutReason))
+		TArray<ACastleBuildingBase*> Buildings;
+		if (!CollectCopyRewardBuildings(Buildings, OutReason)) { return Reject(OutReason); }
+		if (Buildings.IsEmpty())
 		{
-			return Reject(OutReason);
+			// 普通战仍可改选另外两项。精英的零目标情况在成功提交金币、回血后单独说明。
+			if (!bEliteClear)
+			{
+				OutReason = INVTEXT("当前没有可复制的功能建筑");
+				ShowMessage(OutReason, true);
+				UE_LOG(LogMoving_Castle, Warning, TEXT("导演配置 %s 第 %d 关：%s。"),
+					*Config->GetPathName(), RewardStage, *OutReason.ToString());
+				return false;
+			}
 		}
+		else if (!PrepareCopyRewardCards(Buildings, RewardStage, CopyCards, OutReason)) { return Reject(OutReason); }
 	}
 	TArray<TObjectPtr<ACastleDirectorNodeActor>> Candidates;
 	if (!PrepareNodes(RewardStage + 1, Candidates, OutReason)) { return Reject(OutReason); }
@@ -1031,12 +1142,28 @@ bool UCastleDirectorSubsystem::TryCommitRewards(const bool bGold, const bool bHe
 	{
 		if (!IsValid(Backpack)) { return RejectWithNodes(INVTEXT("棋盘缺少有效背包，无法结算自环绕炮塔。")); }
 		// 使用本局种子与已清场关号复现牌面；在奖励成功提交前重试不会改变本轮抽取。
-		const uint32 Seed = static_cast<uint32>(Config->RunSeed) ^ (static_cast<uint32>(RewardStage) * 0x27d4eb2du);
+		const uint32 Seed = static_cast<uint32>(ActiveRunSeed) ^ (static_cast<uint32>(RewardStage) * 0x27d4eb2du);
 		FRandomStream Random(static_cast<int32>(Seed));
 		if (!Backpack->TryPrepareSelfOrbitingRound(Board->BuildingDefinitions, Random, OrbitingRound, OutReason))
 		{
 			return RejectWithNodes(FText::Format(INVTEXT("背包 {0} 自环绕炮塔结算失败：{1}"),
 				FText::FromString(Backpack->GetPathName()), OutReason));
+		}
+	}
+	// 自环绕先结算本轮已有主栏，复制卡排在其奖励后面，并且不参与本轮自环绕抽取。
+	const bool bHasOrbiting = !OrbitingRound.Rewards.IsEmpty();
+	TArray<FCastleBuildingDescriptor> CardsToGrant = MoveTemp(OrbitingRound.Rewards);
+	CardsToGrant.Append(CopyCards);
+	if (!CopyCards.IsEmpty())
+	{
+		if (!IsValid(Backpack))
+		{
+			return RejectWithNodes(FText::Format(INVTEXT("棋盘 {0} 缺少有效背包，无法发放复制奖励。"),
+				FText::FromString(Board->GetPathName())));
+		}
+		if (!Backpack->CanApplyItemBatch(CardsToGrant, bHasOrbiting ? &OrbitingRound.MainBarAfter : nullptr, false, OutReason))
+		{
+			return RejectWithNodes(OutReason);
 		}
 	}
 	if (bEliteClear && !RecallBattleNPCs(OutReason)) { return RejectWithNodes(OutReason); }
@@ -1051,48 +1178,95 @@ bool UCastleDirectorSubsystem::TryCommitRewards(const bool bGold, const bool bHe
 		}
 		return RejectWithNodes(Reason);
 	};
-	// 在最后一次余额核对后登记精英标签。这两步之间没有能改变余额或徽章的通知。
-	if (bGold && !Economy->CanAddGameplayGold(Config->RewardGold, OutReason)) { return RejectAfterShowingSurface(OutReason); }
-	if (bEliteClear)
+	int32 GrantedGold = 0;
+	const auto CommitGoldAndUnlock = [&]()
 	{
-		const int32 EliteIndex = RewardStage / Config->EliteEveryNSteps;
-		const FName UnlockTag = EliteIndex == 1 ? FName(TEXT("Unlock.MiasmaWelp")) :
-			EliteIndex == 2 ? FName(TEXT("Unlock.LavaGoliath")) : NAME_None;
-		if (!UnlockTag.IsNone() && !Combat->UnlockEnemyTag(UnlockTag))
+		// 余额核对与精英标签登记之间没有对外回调，避免预检后已有收入抢占余额。
+		if (bGold && !Economy->CanAddGameplayGold(Config->RewardGold, OutReason)) { return false; }
+		if (bEliteClear)
 		{
-			return RejectAfterShowingSurface(FText::Format(INVTEXT("无法解锁精英敌人标签 {0}。"), FText::FromName(UnlockTag)));
+			const int32 EliteIndex = RewardStage / Config->EliteEveryNSteps;
+			const FName UnlockTag = EliteIndex == 1 ? FName(TEXT("Unlock.MiasmaWelp")) :
+				EliteIndex == 2 ? FName(TEXT("Unlock.LavaGoliath")) : NAME_None;
+			if (!UnlockTag.IsNone() && !Combat->UnlockEnemyTag(UnlockTag))
+			{
+				OutReason = FText::Format(INVTEXT("无法解锁精英敌人标签 {0}。"), FText::FromName(UnlockTag));
+				return false;
+			}
+		}
+		return !bGold || Economy->TryAddGameplayGold(Config->RewardGold, OutReason, &GrantedGold);
+	};
+	if (!CopyCards.IsEmpty())
+	{
+		// 溢出入包入口会同步发出背包事件。奖励事务暂存监听者，避免在金币预检和入账之间运行外部逻辑。
+		// 若随后拒绝提交，恢复原主栏和临时栏长度，外部从未看到暂存中的卡牌。
+		TArray<FCastleBuildingDescriptor> MainBarBefore = Backpack->GetItems();
+		const int32 TempCountBefore = Backpack->GetTempItemCount();
+		if (bHasOrbiting) { Backpack->Items = MoveTemp(OrbitingRound.MainBarAfter); }
+		bool bStagedCards;
+		{
+			TGuardValue<FCastleBackpackChanged> DeferBackpackChanged(Backpack->OnBackpackChanged, FCastleBackpackChanged{});
+			bStagedCards = Backpack->TryAddItemsAllowOverflow(CardsToGrant, OutReason);
+		}
+		if (!bStagedCards || !CommitGoldAndUnlock())
+		{
+			Backpack->Items = MoveTemp(MainBarBefore);
+			Backpack->TempItems.SetNum(TempCountBefore);
+			return RejectAfterShowingSurface(OutReason);
 		}
 	}
-	int32 GrantedGold = 0;
-	if (bGold && !Economy->TryAddGameplayGold(Config->RewardGold, OutReason, &GrantedGold))
+	else
 	{
-		return RejectAfterShowingSurface(OutReason);
+		if (!CommitGoldAndUnlock()) { return RejectAfterShowingSurface(OutReason); }
+		if (bHasOrbiting) { Backpack->ApplyValidatedItemBatch(CardsToGrant, &OrbitingRound.MainBarAfter, false); }
 	}
 	if (bEliteClear)
 	{
 		ResetBattleControls(true);
 		ClearedSteps = RewardStage;
-		// 清场道具事件可能另行发金币，放在精英三项奖励的金币入账之后，避免预检后余额被抢占。
+		// 先提交战斗奖励，再让清场道具监听者发放各自的收益。
 		OnBattleClearedForItems.Broadcast(ECastleBattleKind::Elite, RewardStage);
 	}
-	// 资源和棋盘操作均已成功。更新主栏与溢出奖励后再发布本次返编辑事件。
 	bSelfOrbitingRoundPending = false;
-	if (!OrbitingRound.Rewards.IsEmpty())
+	if (bHasOrbiting)
 	{
-		Backpack->ApplyValidatedItemBatch(OrbitingRound.Rewards, &OrbitingRound.MainBarAfter, false);
 		UE_LOG(LogMoving_Castle, Display, TEXT("背包 %s 在第 %d 关返编辑时获得 %d 张自环绕炮塔奖励。"),
-			*Backpack->GetPathName(), ClearedSteps, OrbitingRound.Rewards.Num());
+			*Backpack->GetPathName(), ClearedSteps, CardsToGrant.Num() - CopyCards.Num());
 	}
 	if (bHealing) { Tower->ApplyHealing(Tower->MaxHealth * Config->HealFraction); }
-	if (PreparedShop.IsValid()) { Shop->CommitRewardShop(*PreparedShop); }
 	Nodes = MoveTemp(Candidates);
 	// 三选一合模态时提示关闭，两类通关奖励只在事务成功后提示发放。
 	if (Phase == ECastleDirectorPhase::Reward) { UCastleAudioSubsystem::PlaySFX(GetWorld(), ECastleSFXEvent::ClosePanel); }
 	UCastleAudioSubsystem::PlaySFX(GetWorld(), ECastleSFXEvent::Reward);
 	SetPhase(ECastleDirectorPhase::Editing);
-	if (!OrbitingRound.Rewards.IsEmpty()) { Backpack->OnBackpackChanged.Broadcast(); }
+	if (!CardsToGrant.IsEmpty()) { Backpack->OnBackpackChanged.Broadcast(); }
 	for (ACastleDirectorNodeActor* Candidate : Nodes) { Candidate->ActivateNode(); }
 	StatusMessage = INVTEXT("飞向节点进入下一关");
+	if (!CopyCards.IsEmpty())
+	{
+		TArray<FString> CardNames;
+		CardNames.Reserve(CopyCards.Num());
+		for (const FCastleBuildingDescriptor& Card : CopyCards)
+		{
+			const FText& Name = Card.Definition->DisplayName;
+			const FString Color = UEnum::GetDisplayValueAsText(Card.Color).ToString();
+			CardNames.Add(FString::Printf(TEXT("%s（%s %d 号）"), *Name.ToString(), *Color, Card.Number));
+			UE_LOG(LogMoving_Castle, Display, TEXT("导演第 %d 关复制奖励入包：%s（%s %d 号，资产 %s）。"),
+				RewardStage, *Name.ToString(), *Color, Card.Number, *Card.Definition->GetPathName());
+		}
+		const FText Cards = FText::FromString(FString::Join(CardNames, TEXT("、")));
+		const FText GrantedMessage = bEliteClear
+			? FText::Format(INVTEXT("精英通关奖励：金币 +{0}、主塔回血，复制获得 {1}"), GrantedGold, Cards)
+			: FText::Format(INVTEXT("复制获得 {0}"), Cards);
+		ShowMessage(GrantedMessage, false);
+	}
+	else if (bEliteClear && bCopy)
+	{
+		const FText NoCopy = INVTEXT("场上无功能建筑可复制，仅发放金币与回血");
+		ShowMessage(NoCopy, false);
+		UE_LOG(LogMoving_Castle, Warning, TEXT("导演配置 %s 第 %d 关精英奖励：%s。"),
+			*Config->GetPathName(), RewardStage, *NoCopy.ToString());
+	}
 	UE_LOG(LogMoving_Castle, Display, TEXT("第 %d 关奖励已提交：实发金币 %d，主塔 %.2f/%.2f。"),
 		RewardStage, GrantedGold, Tower->CurrentHealth, Tower->MaxHealth);
 	return true;
@@ -1551,7 +1725,12 @@ void UCastleDirectorSubsystem::UpdatePresentation()
 	const bool bModalPhase = bRewardOpen || Phase == ECastleDirectorPhase::GameOver;
 	// 正常游玩阶段根容器采用 SelfHitTestInvisible，空白区域不阻挡准星，鼠标可见时仍可点击 HUD 按钮；模态阶段禁止穿透到底层按钮。
 	if (HUDWidget) { HUDWidget->SetVisibility(bModalPhase ? ESlateVisibility::HitTestInvisible : ESlateVisibility::SelfHitTestInvisible); }
-	if (RewardWidget) { RewardWidget->SetVisibility(Phase == ECastleDirectorPhase::Reward ? ESlateVisibility::Visible : ESlateVisibility::Collapsed); }
+	if (RewardWidget)
+	{
+		const bool bShowBattleReward = Phase == ECastleDirectorPhase::Reward;
+		if (bShowBattleReward) { CastChecked<UCastleRewardChoiceWidget>(RewardWidget)->RefreshRewardChoices(*this); }
+		RewardWidget->SetVisibility(bShowBattleReward ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	}
 	if (GameOverWidget) { GameOverWidget->SetVisibility(Phase == ECastleDirectorPhase::GameOver ? ESlateVisibility::Visible : ESlateVisibility::Collapsed); }
 	if (TowerUpgradeWidget) { TowerUpgradeWidget->SetVisibility(bUpgradeOpen ? ESlateVisibility::Visible : ESlateVisibility::Collapsed); }
 	UUserWidget* Focus = RewardWidget;
@@ -1576,7 +1755,10 @@ FText UCastleDirectorSubsystem::GetRewardLabel(const ECastleDirectorReward Rewar
 	{
 		return FText::FromString(FString::Printf(TEXT("回血 +%.0f（%.0f/%.0f）"), Tower->MaxHealth * Config->HealFraction, Tower->CurrentHealth, Tower->MaxHealth));
 	}
-	if (Reward == ECastleDirectorReward::Shop) { return FText::FromString(TEXT("开启商店（免费换一批新商品）")); }
+	if (Reward == ECastleDirectorReward::CopyFunctionalBuilding)
+	{
+		return FText::Format(INVTEXT("随机复制 {0} 张场上功能建筑"), GetCopyRewardCardCount());
+	}
 	UE_LOG(LogMoving_Castle, Error, TEXT("导演奖励标签读取失败：配置 %s 收到未知奖励类型 %d。"), *GetPathNameSafe(Config), static_cast<int32>(Reward));
 	return FText::FromString(TEXT("奖励类型无效，详见错误日志。"));
 }
@@ -1667,6 +1849,10 @@ void UCastleDirectorSubsystem::ConfigureForAutomation(UCastleDirectorConfigDataA
 	bAutomation = true;
 	bStartAttempted = true;
 	Config = InConfig; Board = InBoard; Controller = InController; Tower = InTower;
+	// 自动化夹具始终从配置读取种子，正式随机开关不会让单测样本漂移。
+	ActiveRunSeed = Config->RunSeed;
+	UE_LOG(LogMoving_Castle, Display, TEXT("导演自动化配置 %s 使用固定 ActiveRunSeed=%d。"),
+		*Config->GetPathName(), ActiveRunSeed);
 	bRunning = true;
 	Tower->OnHealthChanged.AddUniqueDynamic(this, &UCastleDirectorSubsystem::HandleTowerHealthChanged);
 	RunNPCCount = Config->InitialNPCCount;

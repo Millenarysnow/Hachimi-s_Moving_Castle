@@ -258,7 +258,7 @@ namespace
 	}
 
 	FOutputDeviceNull Output;
-	CheckActionIconStates(*Test, FindMainMapWidget<UCastleRewardChoiceWidget>(*Test, World), TEXT("ShopButton"), TEXT("ShopIconStates"));
+	CheckActionIconStates(*Test, FindMainMapWidget<UCastleRewardChoiceWidget>(*Test, World), TEXT("CopyButton"), TEXT("CopyIconStates"));
 	Test->TestTrue(TEXT("真实伤害命令可执行"), IConsoleManager::Get().ProcessUserConsoleInput(TEXT("CastleDamageMainTower 99999"), Output, World));
 	Test->TestEqual(TEXT("主塔死亡触发正式游戏结束"), Director->GetPhase(), ECastleDirectorPhase::GameOver);
 	Test->TestTrue(TEXT("世界已暂停"), World->IsPaused());
@@ -276,7 +276,7 @@ namespace
   int32 Stage = 0;
  };
 #if !UE_BUILD_SHIPPING
-	/** 在正式 MainMap 领取商店奖励，通过休息岛交互验证常驻商店及建造栏。 */
+	/** 在正式 MainMap 领取战斗奖励后，通过休息岛交互验证常驻商店及建造栏。 */
  class FCheckIslandShopAndBuildBar final : public IAutomationLatentCommand
  {
  public:
@@ -294,7 +294,7 @@ namespace
 
 	switch (Stage)
 	{
-	case EStage::EarnShop:
+	case EStage::ClaimBattleReward:
 	{
 		// 本用例从奖励选择开始。使用现有阶段测试入口，略过由战斗测试覆盖的路线布置与清场。
 		TActorIterator<ACastleBoard> Board(World);
@@ -309,7 +309,17 @@ namespace
 		{
 			return true;
 		}
-		if (!Test.TestTrue(TEXT("领取商店奖励"), Director->TryChooseReward(ECastleDirectorReward::Shop, Reason)))
+		// 阶段夹具不挂起模态输入，在已经挂载的正式 WBP 上显式调用相同的刷新入口。
+		auto* Panel = FindMainMapWidget<UCastleRewardChoiceWidget>(Test, World);
+		if (!Panel) { return true; }
+		Panel->RefreshRewardChoices(*Director);
+		const auto* Copy = Panel ? Cast<UButton>(Panel->GetWidgetFromName(TEXT("CopyButton"))) : nullptr;
+		const auto* ReasonLabel = Panel ? Cast<UTextBlock>(Panel->GetWidgetFromName(TEXT("FailureText"))) : nullptr;
+		if (!Test.TestTrue(TEXT("视口奖励面板绑定复制按钮与原因"), Copy && ReasonLabel)) { return true; }
+		Test.TestFalse(TEXT("棋盘无功能建筑时第三项置灰"), Copy->GetIsEnabled());
+		Test.TestEqual(TEXT("复制按钮禁用原因可见"), ReasonLabel->GetText().ToString(),
+			FString(TEXT("当前没有可复制的功能建筑")));
+		if (!Test.TestTrue(TEXT("领取金币奖励"), Director->TryChooseReward(ECastleDirectorReward::Gold, Reason)))
 		{
 			Test.AddError(Reason.ToString());
 			return true;
@@ -361,9 +371,9 @@ namespace
   }
 
  private:
-  enum class EStage { EarnShop, InteractOnIsland, Returned };
+  enum class EStage { ClaimBattleReward, InteractOnIsland, Returned };
   FAutomationTestBase& Test;
-  EStage Stage = EStage::EarnShop;
+  EStage Stage = EStage::ClaimBattleReward;
   double Deadline = 0.0;
 
   /** PIE 事件由世界 Tick 提交，按真实时间设置上限并报告超时阶段。 */
