@@ -14,6 +14,9 @@
 #include "Castle/UI/Common/CastleHUDControls.h"
 #include "Castle/UI/Director/CastleDirectorWidgets.h"
 #include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/UserInterfaceSettings.h"
+#include "Framework/Application/SlateApplication.h"
 #include "HAL/FileManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "UnrealClient.h"
@@ -70,6 +73,21 @@ bool FCastleLoadingTimingTest::RunTest(const FString& Parameters)
 	{
 		TestEqual(TEXT("省略号随时间在一、二、三点之间循环"), SCastleLoadingScreenWidget::DotsAt(Times[Index]), Counts[Index]);
 	}
+	// 校验 MoviePlayer DPI 缩放换算在多档常见分辨率与非 1.0 应用缩放下与 UUserInterfaceSettings 一致。
+	const FIntPoint TestSizes[] = { FIntPoint(1280, 720), FIntPoint(1920, 1080), FIntPoint(2560, 1440), FIntPoint(3840, 2160) };
+	const float TestAppScales[] = { 1.0f, 1.25f };
+	for (const FIntPoint Size : TestSizes)
+	{
+		const float ExpectedGameScale = GetDefault<UUserInterfaceSettings>()->GetDPIScaleBasedOnSize(Size);
+		for (const float AppScale : TestAppScales)
+		{
+			const float MovieScale = UCastleLoadingScreenSubsystem::ComputeMoviePlayerDPIScale(Size, AppScale);
+			TestTrue(FString::Printf(TEXT("分辨率 %dx%d（AppScale=%.2f）换算后的 MoviePlayer 有效缩放与视口一致"),
+				Size.X, Size.Y, AppScale),
+				FMath::IsNearlyEqual(MovieScale * AppScale, ExpectedGameScale, 1e-4f));
+		}
+	}
+	TestEqual(TEXT("非法零尺寸返回 0 拒绝静默设置"), UCastleLoadingScreenSubsystem::ComputeMoviePlayerDPIScale(FIntPoint::ZeroValue, 1.0f), 0.0f);
 	return true;
 }
 
@@ -119,6 +137,22 @@ namespace
 			{
 				const auto* Widget = Loading->GetScreenForAutomation();
 				bSawTicks |= Widget && Widget->GetTickCount() > 1 && Widget->GetPaintedFrame() != 0;
+				if (Widget && Widget->GetTickCount() > 1)
+				{
+					const UGameViewportClient* GameViewport = World->GetGameViewport();
+					const FIntPoint ViewportSize = (GameViewport && GameViewport->Viewport)
+						? GameViewport->Viewport->GetSizeXY()
+						: FIntPoint::ZeroValue;
+					const float AppScale = FSlateApplication::Get().GetApplicationScale();
+					const float ExpectedEffectiveScale = UCastleLoadingScreenSubsystem::ComputeMoviePlayerDPIScale(ViewportSize, AppScale) * AppScale;
+					const float ActualEffectiveScale = Widget->GetCachedGeometry().Scale;
+					if (ActualEffectiveScale > 0.0f)
+					{
+						Test.TestTrue(FString::Printf(TEXT("MoviePlayer 换算缩放（%.4f）与游戏视口实测缩放（%.4f）一致"),
+							ExpectedEffectiveScale, ActualEffectiveScale),
+							FMath::IsNearlyEqual(ExpectedEffectiveScale, ActualEffectiveScale, 1e-3f));
+					}
+				}
 				// 仅在有真实 RHI 的正式地图用例取证，避免教程用例覆盖同名图片。
 				if (!bTutorial && Widget && Widget->GetTickCount() > 1 && Widget->GetDisplayedDotCount() == CapturedDots + 1
 					&& CapturedDots < 2 && FApp::CanEverRender())

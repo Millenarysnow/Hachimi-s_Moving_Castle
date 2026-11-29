@@ -28,6 +28,8 @@ public:
 		FCastleLoadingFailure OnFailure = {});
 	bool IsTravelInProgress() const { return Screen.IsValid(); }
 	static UCastleLoadingScreenSubsystem* Get(const UWorld* World);
+	/** 按 SGameLayerManager 同款 DPI 曲线折算 MoviePlayer 的 ViewportDPIScale，确保打包切图不缩放跳变。 */
+	static float ComputeMoviePlayerDPIScale(FIntPoint ViewportSize, float ApplicationScale);
 
 #if WITH_DEV_AUTOMATION_TESTS
 	const SCastleLoadingScreenWidget* GetScreenForAutomation() const { return Screen.Get(); }

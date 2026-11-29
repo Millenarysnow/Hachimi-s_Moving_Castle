@@ -7,18 +7,33 @@
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/StreamableManager.h"
+#include "Engine/UserInterfaceSettings.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/PackageName.h"
 #include "MoviePlayer.h"
 #include "Moving_Castle.h"
+#include "UnrealClient.h"
 #include "UObject/UObjectGlobals.h"
 
 UCastleLoadingScreenSubsystem* UCastleLoadingScreenSubsystem::Get(const UWorld* World)
 {
 	UGameInstance* Instance = World ? World->GetGameInstance() : nullptr;
 	return Instance ? Instance->GetSubsystem<UCastleLoadingScreenSubsystem>() : nullptr;
+}
+
+float UCastleLoadingScreenSubsystem::ComputeMoviePlayerDPIScale(const FIntPoint ViewportSize, const float ApplicationScale)
+{
+	if (ViewportSize.X <= 0 || ViewportSize.Y <= 0 || !FMath::IsFinite(ApplicationScale) || ApplicationScale <= 0.0f)
+	{
+		return 0.0f;
+	}
+	// SGameLayerManager 使游戏视口控件的最终像素缩放严格等于 UUserInterfaceSettings::GetDPIScaleBasedOnSize；
+	// MoviePlayer 调用 SetViewportDPIScale 后会关闭平台 DPI 乘数并应用 ApplicationScale * ViewportDPIScale，
+	// 因此除以 ApplicationScale 即可在任意分辨率、Windows DPI 与窗口模式下保持两阶段像素尺寸完全一致。
+	const float GameUIScale = GetDefault<UUserInterfaceSettings>()->GetDPIScaleBasedOnSize(ViewportSize);
+	return (FMath::IsFinite(GameUIScale) && GameUIScale > 0.0f) ? (GameUIScale / ApplicationScale) : 0.0f;
 }
 
 void UCastleLoadingScreenSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -182,6 +197,24 @@ bool UCastleLoadingScreenSubsystem::TickTravel(float DeltaTime)
 	bOpeningMap = true;
 	if (IsMoviePlayerEnabled())
 	{
+		const UGameViewportClient* GameViewport = Viewport.Get();
+		const FIntPoint ViewportSize = (GameViewport && GameViewport->Viewport)
+			? GameViewport->Viewport->GetSizeXY()
+			: FIntPoint::ZeroValue;
+		const float AppScale = FSlateApplication::IsInitialized()
+			? FSlateApplication::Get().GetApplicationScale()
+			: 0.0f;
+		const float MovieDPIScale = ComputeMoviePlayerDPIScale(ViewportSize, AppScale);
+		if (MovieDPIScale > 0.0f)
+		{
+			GetMoviePlayer()->SetViewportDPIScale(MovieDPIScale);
+		}
+		else
+		{
+			UE_LOG(LogMoving_Castle, Error,
+				TEXT("跨图加载 %s 切入 MoviePlayer 前无法计算有效视口 DPI 缩放（ViewportSize=%dx%d，AppScale=%.3f）。"),
+				*PendingMap.ToString(), ViewportSize.X, ViewportSize.Y, AppScale);
+		}
 		FLoadingScreenAttributes Attributes;
 		Attributes.bAutoCompleteWhenLoadingCompletes = true;
 		Attributes.bMoviesAreSkippable = false;

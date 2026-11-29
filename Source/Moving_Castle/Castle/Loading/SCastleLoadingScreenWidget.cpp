@@ -29,6 +29,10 @@ void SCastleLoadingScreenWidget::Construct(const FArguments& Args)
 	StartedAt = Args._StartedAt;
 	FramesPerSecond = Config.FramesPerSecond;
 	Progress = Args._Progress;
+	// 构造瞬间即按共享时钟对齐帧号与省略号数，防止切入 MoviePlayer 的首帧回闪到第 0 帧。
+	const double InitialElapsed = FMath::Max(0.0, FPlatformTime::Seconds() - StartedAt);
+	CurrentFrame = FrameAt(InitialElapsed, FramesPerSecond);
+	DotCount = DotsAt(InitialElapsed);
 	// 只在游戏线程构建画刷、读取 UObject。随后两条渲染路径只操作各自的 Slate 状态。
 	PaperBrush.SetResourceObject(Config.Paper);
 	FrameBrushes.SetNum(Config.Frames.Num());
