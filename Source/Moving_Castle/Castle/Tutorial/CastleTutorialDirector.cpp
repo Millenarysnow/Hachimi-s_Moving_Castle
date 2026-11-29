@@ -103,6 +103,10 @@ ACastleTutorialDirector::ACastleTutorialDirector()
 {
 	// 首个世界 Tick 发生在关卡全部 Actor 的 BeginPlay 后，主塔、控制器及路线均已完成注册。
 	PrimaryActorTick.bCanEverTick = true;
+	// 打包版（!WITH_EDITOR）中 UE 5.8 Mass 的 PrePhysics 队列默认在 TG_PrePhysics 内异步执行，
+	// 若教程导演停留在默认 TG_PrePhysics，则 S10 开战与读取城主快照时会命中 Mass IsProcessing() 被拒；
+	// 放到 TG_PostUpdateWork 可确保位于 PrePhysics～PostPhysics 全部 Mass 阶段完成之后、FrameEnd 之前。
+	PrimaryActorTick.TickGroup = TG_PostUpdateWork;
 }
 
 bool ACastleTutorialDirector::InitializeTutorial(FText& OutReason)

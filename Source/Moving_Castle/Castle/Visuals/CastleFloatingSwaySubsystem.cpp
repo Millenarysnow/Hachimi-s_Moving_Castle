@@ -44,9 +44,13 @@ namespace
 		{
 			return true;
 		}
-		for (int32 Channel = 0; Channel < ECC_MAX; ++Channel)
+		// FCollisionResponseContainer::EnumArray 仅包含前 64 个可序列化通道（0～63），
+		// ECC_OverlapAll_Deprecated(64) 与 ECC_MAX(65) 越界；Shipping 下读取第 64 字节会落入相邻的 ResponseArray 指针内存。
+		const FCollisionResponseContainer& Responses = Primitive->GetCollisionResponseToChannels();
+		static_assert(ECC_Visibility < UE_ARRAY_COUNT(FCollisionResponseContainer::EnumArray), "ECC_Visibility 必须在有效通道表内");
+		for (int32 Channel = 0; Channel < UE_ARRAY_COUNT(FCollisionResponseContainer::EnumArray); ++Channel)
 		{
-			if (Channel != ECC_Visibility && Primitive->GetCollisionResponseToChannel(ECollisionChannel(Channel)) != ECR_Ignore)
+			if (Channel != ECC_Visibility && Responses.EnumArray[Channel] != ECR_Ignore)
 			{
 				return true;
 			}

@@ -184,14 +184,20 @@ namespace
 			for (auto* Component : TInlineComponentArray<USceneComponent*>(&Actor))
 			{
 				FTransform Rest;
-				if (Sway->TryGetRestTransform(*Component, Rest))
+				const bool bInSway = Sway->TryGetRestTransform(*Component, Rest);
+				bool bParentInSway = false;
+				for (USceneComponent* Parent = Component->GetAttachParent(); Parent; Parent = Parent->GetAttachParent())
+				{
+					FTransform ParentRest;
+					if (Sway->TryGetRestTransform(*Parent, ParentRest)) { bParentInSway = true; break; }
+				}
+				if (bInSway)
 				{
 					Moving.Add(Component, Rest);
 					if (Component->GetFName() == TEXT("TowerBodyMesh")) { TowerMesh = Component; }
 					if (Component->IsA<UDecalComponent>()) { ++DecalCount; }
 				}
-				else if (Component->IsA<UNiagaraComponent>() && Component->GetAttachParent()
-					&& Sway->TryGetRestTransform(*Component->GetAttachParent(), Rest))
+				else if (Component->IsA<UNiagaraComponent>() && bParentInSway)
 				{
 					// 喷口附着在底座上。采样其静息位置，确认只通过父件继承一次偏移。
 					Moving.Add(Component, Component->GetComponentTransform());
@@ -199,6 +205,23 @@ namespace
 				if (Component->CanEverAffectNavigation() || UBuildingGameplayRootComponent::IsInGameplayHierarchy(Component))
 				{
 					Fixed.Add(Component, Component->GetComponentTransform());
+					continue;
+				}
+				// 非功能子树且无导航影响的纯视觉/仅 Visibility 查询组件必须全部纳入摇摆，不能漏掉任一零件或贴花。
+				if (Component != Actor.GetRootComponent() && (Component->IsA<UPrimitiveComponent>() || Component->IsA<UDecalComponent>()))
+				{
+					const auto* Primitive = Cast<UPrimitiveComponent>(Component);
+					const bool bExpectedVisual = !Primitive
+						|| Primitive->GetCollisionEnabled() == ECollisionEnabled::NoCollision
+						|| (Primitive->GetCollisionEnabled() == ECollisionEnabled::QueryOnly
+							&& !Primitive->GetGenerateOverlapEvents()
+							&& !Primitive->IsSimulatingPhysics()
+							&& Primitive->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Ignore);
+					if (bExpectedVisual && !bInSway && !bParentInSway)
+					{
+						Test.AddError(FString::Printf(TEXT("非功能视觉组件未被浮空摇摆纳管：%s.%s"),
+							*Actor.GetName(), *Component->GetName()));
+					}
 				}
 			}
 		}
@@ -421,6 +444,86 @@ bool FCastleFloatingSwayCurveTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("复合波位移与角度均在设计范围"), bBounded);
 	TestTrue(TEXT("相邻采样点连续且缓慢"), bSmooth);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCastleFloatingSwayCollisionBoundsTest, "MovingCastle.Visuals.FloatingSway.CollisionResponseBounds",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCastleFloatingSwayCollisionBoundsTest::RunTest(const FString& Parameters)
+{
+	// 回归锁定：FCollisionResponseContainer::EnumArray 只有 64 项（0～63），而 ECC_MAX 为 65。
+	// 当组件通过 SetCollisionResponseToChannel 在堆上分配非空 ResponseArray 时，若按 < ECC_MAX 越界读取，
+	// 会把相邻指针的低字节误判为非 Ignore 碰撞响应，导致视觉网格被错误归类为静止组件。
+	static_assert(UE_ARRAY_COUNT(FCollisionResponseContainer::EnumArray) < ECC_MAX,
+		"确认引擎中 EnumArray 长度仍小于 ECC_MAX，越界回归测试才有意义");
+	const auto Settings = UWorld::InitializationValues().AllowAudioPlayback(false).RequiresHitProxies(false)
+		.CreatePhysicsScene(false).CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).SetTransactional(false);
+	// UWorld::GetMapName() 读取最外层包资产名；将临时世界放入末段为 MainMap 的瞬态包，使 RegisterBoard 正常启用。
+	UPackage* WorldPackage = CreatePackage(TEXT("/Temp/CastleSwayTest/MainMap"));
+	WorldPackage->SetFlags(RF_Transient);
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, FName(TEXT("MainMap")), WorldPackage, true, ERHIFeatureLevel::Num, &Settings);
+	if (!TestTrue(TEXT("创建浮空摇摆回归测试世界且地图名为 MainMap"), World && World->GetMapName() == TEXT("MainMap"))) { return false; }
+	FWorldContext& WorldContext = GEngine->CreateNewWorldContext(EWorldType::Game);
+	WorldContext.SetCurrentWorld(World);
+	ON_SCOPE_EXIT
+	{
+		World->BeginTearingDown();
+		World->DestroyWorld(false);
+		GEngine->DestroyWorldContext(World);
+	};
+
+	auto* Sway = World->GetSubsystem<UCastleFloatingSwaySubsystem>();
+	auto* Board = World->SpawnActor<ACastleBoard>();
+	auto* Tower = World->SpawnActor<AActor>();
+	if (!TestTrue(TEXT("初始化测试棋盘与主塔宿主"), Sway && Board && Tower)) { return false; }
+	auto* Root = NewObject<USceneComponent>(Tower, TEXT("Root"));
+	Tower->SetRootComponent(Root);
+	Root->RegisterComponent();
+	Board->MainTowerActor = Tower;
+
+	// 创建 32 个仅阻挡 ECC_Visibility 的 QueryOnly 视觉组件并显式写入自定义通道表，迫使各自 ResponseArray 在堆上获得不同低字节地址。
+	TArray<UStaticMeshComponent*> QueryVisuals;
+	constexpr int32 VisualCount = 32;
+	QueryVisuals.Reserve(VisualCount);
+	for (int32 Index = 0; Index < VisualCount; ++Index)
+	{
+		auto* Mesh = NewObject<UStaticMeshComponent>(Tower, *FString::Printf(TEXT("QueryVisual_%02d"), Index));
+		Mesh->SetupAttachment(Root);
+		Mesh->SetMobility(EComponentMobility::Movable);
+		Mesh->SetCanEverAffectNavigation(false);
+		Mesh->SetGenerateOverlapEvents(false);
+		Mesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		Mesh->SetCollisionProfileName(TEXT("Custom"));
+		Mesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+		Mesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+		Mesh->RegisterComponent();
+		QueryVisuals.Add(Mesh);
+	}
+
+	auto* FixedPawnBlocker = NewObject<UStaticMeshComponent>(Tower, TEXT("FixedPawnBlocker"));
+	FixedPawnBlocker->SetupAttachment(Root);
+	FixedPawnBlocker->SetMobility(EComponentMobility::Movable);
+	FixedPawnBlocker->SetCanEverAffectNavigation(false);
+	FixedPawnBlocker->SetGenerateOverlapEvents(false);
+	FixedPawnBlocker->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	FixedPawnBlocker->SetCollisionProfileName(TEXT("Custom"));
+	FixedPawnBlocker->SetCollisionResponseToAllChannels(ECR_Ignore);
+	FixedPawnBlocker->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+	FixedPawnBlocker->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+	FixedPawnBlocker->RegisterComponent();
+
+	Sway->RegisterBoard(*Board);
+	int32 RegisteredCount = 0;
+	for (UStaticMeshComponent* Mesh : QueryVisuals)
+	{
+		FTransform Rest;
+		if (Sway->TryGetRestTransform(*Mesh, Rest)) { ++RegisteredCount; }
+	}
+	TestEqual(TEXT("全部 32 个仅阻挡 Visibility 的视觉组件均纳入摇摆"), RegisteredCount, VisualCount);
+	FTransform FixedRest;
+	TestFalse(TEXT("阻挡 Pawn 的组件必须保持静止不纳入摇摆"), Sway->TryGetRestTransform(*FixedPawnBlocker, FixedRest));
+	Sway->UnregisterBoard(*Board);
 	return true;
 }
 

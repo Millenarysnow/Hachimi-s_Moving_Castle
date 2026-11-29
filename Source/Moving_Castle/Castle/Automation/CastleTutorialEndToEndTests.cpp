@@ -24,6 +24,8 @@
 #include "Castle/UI/Items/CastleBadgeBarWidget.h"
 #include "Castle/UI/Items/CastleWildcardRoomPickerWidget.h"
 #include "Castle/UI/Shop/CastleShopOfferSlotWidget.h"
+#include "Components/Building/Effects/Attack/CastleCannonTowerAttackEffectComponent.h"
+#include "Components/Building/Effects/Attack/CastleTowerAttackEffectComponent.h"
 #include "CastleBackpackComponent.h"
 #include "CastleBoard.h"
 #include "CastleBuildingBase.h"
@@ -366,6 +368,14 @@ public:
 		case 10:
 			if (Action++ == 0)
 			{
+				Test.TestEqual(TEXT("教程导演位于 Mass 安全 TickGroup（TG_PostUpdateWork）"),
+					Tutorial->PrimaryActorTick.TickGroup.GetValue(), TG_PostUpdateWork);
+				if (const auto* ArcherBuilding = Board->GetBuildingAt(Archer))
+				{
+					Test.TestTrue(TEXT("箭塔攻击组件位于 Mass 安全 TickGroup（TG_PostUpdateWork）"),
+						ArcherBuilding->BuildingEffect
+						&& ArcherBuilding->BuildingEffect->PrimaryComponentTick.TickGroup == TG_PostUpdateWork);
+				}
 				Test.TestTrue(TEXT("S10 对话关闭后才启动出兵战斗"), World->GetSubsystem<UCastleCombatSubsystem>()->IsBattleActive());
 				Test.TestTrue(TEXT("S10 对话关闭后才创建城主待命会话"), World->GetSubsystem<UCastleTowerDispatchSubsystem>()->IsSessionActive());
 				auto* Dispatch = World->GetSubsystem<UCastleTowerDispatchSubsystem>();
@@ -813,8 +823,18 @@ bool FCastleTutorialDialogueViewportTest::RunTest(const FString&)
 		TestTrue(TEXT("两张立绘均已绘制"), Left.X > 0 && Left.Y > 0 && Right.X > 0 && Right.Y > 0);
 		TestEqual(TEXT("独立 PIE 视口为 1280×720"), FIntPoint(ViewportWidth, ViewportHeight), FIntPoint(1280, 720));
 		TestTrue(TEXT("面板实际覆盖超过视口宽度的 75%"), Panel.X > ViewportWidth * 0.75);
-		TestTrue(TEXT("两张立绘底边均贴合对话面板上沿"), FMath::IsNearlyEqual(LeftMax.Y, PanelMin.Y, 2.0)
-			&& FMath::IsNearlyEqual(RightMax.Y, PanelMin.Y, 2.0));
+		const auto* PanelCanvasSlot = Cast<UCanvasPanelSlot>(Widget->GetWidgetFromName(TEXT("DialoguePanel"))->Slot);
+		const auto* LeftCanvasSlot = Cast<UCanvasPanelSlot>(Widget->GetWidgetFromName(TEXT("LeftPortraitSlot"))->Slot);
+		const auto* RightCanvasSlot = Cast<UCanvasPanelSlot>(Widget->GetWidgetFromName(TEXT("RightPortraitSlot"))->Slot);
+		// 策划允许将双立绘槽底边负偏移以贴合/嵌入金边上沿（消除 PNG 底部透明留白），仍须保持左右对齐、贴槽底且以底板上沿为下锚点。
+		TestTrue(TEXT("双立绘槽以对话面板上沿为下锚点且底边左右对齐"),
+			PanelCanvasSlot && LeftCanvasSlot && RightCanvasSlot
+			&& FMath::IsNearlyEqual(LeftCanvasSlot->GetAnchors().Maximum.Y, PanelCanvasSlot->GetAnchors().Minimum.Y, 0.001f)
+			&& FMath::IsNearlyEqual(RightCanvasSlot->GetAnchors().Maximum.Y, PanelCanvasSlot->GetAnchors().Minimum.Y, 0.001f)
+			&& FMath::IsNearlyEqual(LeftMax.Y, LeftSlotMax.Y, 2.0)
+			&& FMath::IsNearlyEqual(RightMax.Y, RightSlotMax.Y, 2.0)
+			&& FMath::IsNearlyEqual(LeftMax.Y, RightMax.Y, 2.0)
+			&& LeftMax.Y >= PanelMin.Y - 2.0 && LeftMax.Y < (PanelMin.Y + PanelMax.Y) * 0.5);
 		// 离屏窗口合成到固定渲染目标时会应用各轴像素缩放，正方形基准从实际生成的 UMG 盒校验。
 		const auto* LeftBox = Cast<USizeBox>(Widget->GetWidgetFromName(TEXT("LeftPortrait"))->GetParent());
 		const auto* RightBox = Cast<USizeBox>(RightImage->GetParent());
@@ -1097,6 +1117,38 @@ bool FCastleDialoguePresentationTest::RunTest(const FString&)
 		return true;
 	}));
 	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FFunctionLatentCommand>(StopPIE()));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCastleMassSafeTickGroupTest, "MovingCastle.Tutorial.MassSafeTickGroups",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCastleMassSafeTickGroupTest::RunTest(const FString&)
+{
+	// 打包版（!WITH_EDITOR）中 Mass PrePhysics 队列在 TG_PrePhysics 内异步并发运行，
+	// 任何在 Tick 中同步调用 Mass/开战/射弹接口的 Actor 与组件必须位于 TG_PostUpdateWork，避免命中 IsProcessing()。
+	TestEqual(TEXT("ACastleTutorialDirector CDO 位于 TG_PostUpdateWork"),
+		GetDefault<ACastleTutorialDirector>()->PrimaryActorTick.TickGroup.GetValue(), TG_PostUpdateWork);
+	TestEqual(TEXT("UCastleTowerAttackEffectComponent CDO 位于 TG_PostUpdateWork"),
+		GetDefault<UCastleTowerAttackEffectComponent>()->PrimaryComponentTick.TickGroup.GetValue(), TG_PostUpdateWork);
+	TestEqual(TEXT("UCastleCannonTowerAttackEffectComponent CDO 位于 TG_PostUpdateWork"),
+		GetDefault<UCastleCannonTowerAttackEffectComponent>()->PrimaryComponentTick.TickGroup.GetValue(), TG_PostUpdateWork);
+	// 同时校验全部箭塔与炮塔等级蓝图 CDO（含垂直变体），确保蓝图未把 TickGroup 覆写回 TG_PrePhysics。
+	for (const TCHAR* AssetPath : {TEXT("/Game/MovingCastle/Data/Buildings/DA_ArcherTower"), TEXT("/Game/MovingCastle/Data/Buildings/DA_CannonTower")})
+	{
+		const auto* Definition = LoadObject<UCastleBuildingDefinition>(nullptr, AssetPath);
+		if (!TestNotNull(FString::Printf(TEXT("加载攻击塔定义 %s"), AssetPath), Definition)) { return false; }
+		for (const FCastleBuildingLevelDefinition& Level : Definition->Levels)
+		{
+			for (TSubclassOf<ACastleBuildingBase> BuildingClass : {Level.BuildingClass, Level.VerticalBuildingClass})
+			{
+				if (!BuildingClass) { continue; }
+				const ACastleBuildingBase* CDO = BuildingClass->GetDefaultObject<ACastleBuildingBase>();
+				TestTrue(FString::Printf(TEXT("蓝图 %s 的攻击组件位于 TG_PostUpdateWork"), *BuildingClass->GetName()),
+					CDO && CDO->BuildingEffect && CDO->BuildingEffect->PrimaryComponentTick.TickGroup == TG_PostUpdateWork);
+			}
+		}
+	}
 	return true;
 }
 
