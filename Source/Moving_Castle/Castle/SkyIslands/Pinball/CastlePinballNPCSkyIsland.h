@@ -65,8 +65,9 @@ private:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> Playfield;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UCastlePinballNPCSimulationComponent> Simulation;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UCastlePinballNPCConsoleComponent> Console;
-	UPROPERTY(EditDefaultsOnly, Category = "Pinball") TSoftObjectPtr<UCastlePinballNPCSkyIslandDataAsset> IslandConfig;
-	UPROPERTY(EditDefaultsOnly, Category = "Pinball") TSoftClassPtr<UCastlePinballNPCStatusWidget> StatusWidgetClass;
+	/** 由 BP_PinballNPCSkyIsland 显式绑定的配置与状态面板类，随导演引用链自动入 Cook。 */
+	UPROPERTY(EditDefaultsOnly, Category = "Pinball") TObjectPtr<UCastlePinballNPCSkyIslandDataAsset> IslandConfig;
+	UPROPERTY(EditDefaultsOnly, Category = "Pinball") TSubclassOf<UCastlePinballNPCStatusWidget> StatusWidgetClass;
 	UPROPERTY(Transient) TObjectPtr<UCastlePinballNPCSkyIslandDataAsset> Config;
 	UPROPERTY(Transient) TSubclassOf<UCastlePinballNPCStatusWidget> LoadedStatusWidgetClass;
 	/** 固定盘面、活动机构、碰撞柱与金币分别保留作者的组件轴心。 */

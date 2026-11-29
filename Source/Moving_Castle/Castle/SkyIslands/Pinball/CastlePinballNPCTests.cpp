@@ -71,8 +71,14 @@ namespace
 		}
 		auto* Config = DuplicateObject(Director.GetConfig(), World);
 		Config->SetFlags(RF_Transient);
+		const TSubclassOf<ACastleSkyIslandBase> FormalNPCClass = Director.GetConfig()->SkyIslandClasses.FindRef(ECastleSkyIslandType::NPC);
+		if (!Test.TestTrue(TEXT("正式导演配置已登记弹珠机空岛蓝图类"),
+			FormalNPCClass != nullptr && FormalNPCClass->IsChildOf(ACastlePinballNPCSkyIsland::StaticClass())))
+		{
+			return false;
+		}
 		Config->SkyIslandClasses.Reset();
-		Config->SkyIslandClasses.Add(ECastleSkyIslandType::NPC, ACastlePinballNPCSkyIsland::StaticClass());
+		Config->SkyIslandClasses.Add(ECastleSkyIslandType::NPC, FormalNPCClass);
 		// 设置单类测试权重，交给正式导演决定奖励节点抽样与种子。
 		Config->SkyIslandWeights = NewObject<UCastleSkyIslandWeightsDataAsset>(Config);
 		Config->SkyIslandWeights->RewardShopWeight = 0;

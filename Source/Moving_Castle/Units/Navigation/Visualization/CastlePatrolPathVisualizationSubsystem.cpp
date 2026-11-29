@@ -1,11 +1,14 @@
 ﻿#include "Visualization/CastlePatrolPathVisualizationSubsystem.h"
 
+#include "Castle/GameModes/CastleGameMode.h"
+#include "Castle/GameModes/CastleRuntimeAssetsDataAsset.h"
 #include "CastleNavigationSubsystem.h"
 #include "Components/SceneComponent.h"
 #include "Components/SplineMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/WorldSettings.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -14,9 +17,6 @@
 
 namespace
 {
-	// Overview / PathTracer_08 使用原包圆柱和 M_PT_DottedLine_Anim；项目材质实例保存原黄橙配色、透明间隔及动画速率。
-	constexpr const TCHAR* LineMeshAsset = TEXT("/Game/PathTracer/Meshes/SM_Cylinder_Line.SM_Cylinder_Line");
-	constexpr const TCHAR* LineMaterialAsset = TEXT("/Game/MovingCastle/FX/Navigation/MI_CastlePatrolLine.MI_CastlePatrolLine");
 	// 复用演示直段的截面缩放 4，以及 75 cm 直段的 ScaleUV=1.5（一个 UV 周期对应 50 cm）。
 	const FVector2D DashCrossSection(4.0, 4.0);
 	constexpr double DashPeriodCm = 50.0;
@@ -123,6 +123,19 @@ bool UCastlePatrolPathVisualizationSubsystem::DoesSupportWorldType(EWorldType::T
 	return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;
 }
 
+bool UCastlePatrolPathVisualizationSubsystem::ShouldCreateSubsystem(UObject* Outer) const
+{
+	if (!Super::ShouldCreateSubsystem(Outer))
+	{
+		return false;
+	}
+	const UWorld* World = Cast<UWorld>(Outer);
+	const AWorldSettings* Settings = World ? World->GetWorldSettings() : nullptr;
+	const TSubclassOf<AGameModeBase> DefaultMode = Settings ? Settings->DefaultGameMode : nullptr;
+	// 显式指定为非 ACastleGameMode（如 StartMenu）的展示世界不创建巡逻线子系统。
+	return !DefaultMode || DefaultMode->IsChildOf(ACastleGameMode::StaticClass());
+}
+
 void UCastlePatrolPathVisualizationSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
@@ -139,9 +152,9 @@ void UCastlePatrolPathVisualizationSubsystem::Initialize(FSubsystemCollectionBas
 void UCastlePatrolPathVisualizationSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
-	// 世界开始播放时子系统均已完成 PostInitialize，因此可以复用带完整门控和资产校验的正式开关入口。
+	// 世界开始播放时子系统均已完成 PostInitialize，仅在挂载了 ACastleGameMode 的玩法世界自动开启巡逻线。
 	// 专用服务器没有渲染视图，沿用 SetPathDrawingEnabled 的既有限制，不启动巡逻线绘制。
-	if (InWorld.GetNetMode() != NM_DedicatedServer)
+	if (InWorld.GetNetMode() != NM_DedicatedServer && InWorld.GetAuthGameMode<ACastleGameMode>() != nullptr)
 	{
 		// 开启失败时 SetPathDrawingEnabled 已通过 RejectDrawing 输出资产及失败原因，不用默认资源继续运行。
 		SetPathDrawingEnabled(true);
@@ -162,9 +175,16 @@ bool UCastlePatrolPathVisualizationSubsystem::SetPathDrawingEnabled(bool bEnable
 		return true;
 	}
 
-	// 开启时先核对正式样式，即使当前还没有路线，也不能对缺失或错误配置报开启成功。
-	LineMesh = LoadObject<UStaticMesh>(nullptr, LineMeshAsset);
-	LineMaterial = LoadObject<UMaterialInterface>(nullptr, LineMaterialAsset);
+	// 开启时从当前世界 GameMode 强引用链获取正式样式，即使当前还没有路线，也不能对缺失或错误配置报开启成功。
+	FText AssetsReason;
+	const UCastleRuntimeAssetsDataAsset* RuntimeAssets = ACastleGameMode::ResolveRuntimeAssets(World, &AssetsReason);
+	if (!RuntimeAssets)
+	{
+		StopDrawing();
+		return RejectDrawing(AssetsReason.ToString());
+	}
+	LineMesh = RuntimeAssets->PatrolLineMesh.Get();
+	LineMaterial = RuntimeAssets->PatrolLineMaterial.Get();
 	if (!IsValid(LineMesh) || !LineMesh->HasValidRenderData() || LineMesh->GetStaticMaterials().Num() != 1
 		|| !IsValid(LineMaterial) || !LineMaterial->GetUsageByFlag(MATUSAGE_SplineMesh))
 	{
@@ -388,7 +408,7 @@ bool UCastlePatrolPathVisualizationSubsystem::BuildPathSegments(const FCastleSha
 bool UCastlePatrolPathVisualizationSubsystem::RejectDrawing(const FString& Reason) const
 {
 	UE_LOG(LogMoving_Castle, Error, TEXT("NPC 巡逻线 %s（网格 %s，材质 %s）：%s"),
-		*GetPathName(), LineMeshAsset, LineMaterialAsset, *Reason);
+		*GetPathName(), *GetPathNameSafe(LineMesh.Get()), *GetPathNameSafe(LineMaterial.Get()), *Reason);
 	return false;
 }
 

@@ -328,9 +328,16 @@ private:
 	{
 		const FCastleSkyIslandContext Context{&Director, &Controller, ECastleSkyIslandType::Shop, 1, 25496};
 		TArray<FText> Previous;
+		UClass* ShopIslandClass = Director.GetConfig()
+			? Director.GetConfig()->SkyIslandClasses.FindRef(ECastleSkyIslandType::Shop).Get() : nullptr;
+		if (!Test.TestTrue(TEXT("正式导演配置已登记商店空岛蓝图类"),
+			ShopIslandClass != nullptr && ShopIslandClass->IsChildOf(ACastleShopSkyIsland::StaticClass())))
+		{
+			return false;
+		}
 		for (int32 Copy = 0; Copy < 2; ++Copy)
 		{
-			auto* Island = World.SpawnActor<ACastleShopSkyIsland>(FVector(50000, 5000 * Copy, 20000), FRotator::ZeroRotator);
+			auto* Island = World.SpawnActor<ACastleShopSkyIsland>(ShopIslandClass, FVector(50000, 5000 * Copy, 20000), FRotator::ZeroRotator);
 			if (!Test.TestNotNull(TEXT("确定性生成测试空岛"), Island)) { return false; }
 			FText Reason;
 			if (!Test.TestTrue(TEXT("正式商品 DA 能初始化"), Island->InitializeIsland(Context, Reason)))
@@ -597,7 +604,12 @@ static bool QueueShopSkyIslandScenario(FAutomationTestBase& Test, const EShopIsl
 	auto* Source = Previous.LoadSynchronous();
 	if (!Test.TestNotNull(TEXT("正式导演配置"), Source)) { return false; }
 	TStrongObjectPtr<UCastleDirectorConfigDataAsset> Config(DuplicateObject(Source, GetTransientPackage()));
-	Config->SkyIslandClasses.Add(ECastleSkyIslandType::Shop, ACastleShopSkyIsland::StaticClass());
+	const UClass* RegisteredShopClass = Config->SkyIslandClasses.FindRef(ECastleSkyIslandType::Shop).Get();
+	if (!Test.TestTrue(TEXT("正式导演配置已登记商店空岛蓝图类"),
+		RegisteredShopClass != nullptr && RegisteredShopClass->IsChildOf(ACastleShopSkyIsland::StaticClass())))
+	{
+		return false;
+	}
 	// 事务场景需要固定商店岛，使用合法的单类分布，所有种子与节点序号均可复现。
 	Config->SkyIslandWeights = NewObject<UCastleSkyIslandWeightsDataAsset>(Config.Get());
 	Config->SkyIslandWeights->RewardNPCWeight = 0;

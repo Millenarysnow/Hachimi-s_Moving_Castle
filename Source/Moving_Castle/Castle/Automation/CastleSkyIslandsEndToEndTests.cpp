@@ -49,19 +49,20 @@ namespace
 		const TCHAR* Command;
 		const TCHAR* ArtMeshName;
 		const TCHAR* DepartureMeshName;
+		const TCHAR* BlueprintClassPath;
 		UClass* (*GetClass)();
 	};
 
 	// 先验证首步没有空岛节点时也能直入，再让四次访问共用同一个正式单局。
 	const FIslandVisit Visits[] = {
 		{ECastleSkyIslandType::Rest, TEXT("CastleEnterSkyIsland Rest"), TEXT("SM_SkyIsland_Rest"),
-			TEXT("SM_SkyIsland_Departure_Rest"), &ACastleRestSkyIsland::StaticClass},
+			TEXT("SM_SkyIsland_Departure_Rest"), TEXT("/Game/MovingCastle/BP/SkyIslands/BP_RestSkyIsland.BP_RestSkyIsland_C"), &ACastleRestSkyIsland::StaticClass},
 		{ECastleSkyIslandType::Shop, TEXT("CastleEnterSkyIsland Shop"), TEXT("SM_SkyIsland_Shop"),
-			TEXT("SM_SkyIsland_Departure_Shop"), &ACastleShopSkyIsland::StaticClass},
+			TEXT("SM_SkyIsland_Departure_Shop"), TEXT("/Game/MovingCastle/BP/SkyIslands/BP_ShopSkyIsland.BP_ShopSkyIsland_C"), &ACastleShopSkyIsland::StaticClass},
 		{ECastleSkyIslandType::NPC, TEXT("CastleEnterSkyIsland NPC"), TEXT("SM_SkyIsland_PinballNPC"),
-			TEXT("SM_SkyIsland_Departure_PinballNPC"), &ACastlePinballNPCSkyIsland::StaticClass},
+			TEXT("SM_SkyIsland_Departure_PinballNPC"), TEXT("/Game/MovingCastle/BP/SkyIslands/BP_PinballNPCSkyIsland.BP_PinballNPCSkyIsland_C"), &ACastlePinballNPCSkyIsland::StaticClass},
 		{ECastleSkyIslandType::Gamble, TEXT("CastleEnterSkyIsland Gamble"), TEXT("SM_SkyIsland_Gamble"),
-			TEXT("SM_SkyIsland_Departure_Gamble"), &ACastleGambleSkyIsland::StaticClass}
+			TEXT("SM_SkyIsland_Departure_Gamble"), TEXT("/Game/MovingCastle/BP/SkyIslands/BP_GambleSkyIsland.BP_GambleSkyIsland_C"), &ACastleGambleSkyIsland::StaticClass}
 	};
 	// 三个奖励岛各重访一次，继续复用同一 GameInstance 验证已读标记。
 	constexpr int32 FirstVisitCount = UE_ARRAY_COUNT(Visits);
@@ -158,7 +159,8 @@ namespace
 				return false;
 			}
 			ActiveIsland = *Island;
-			if (!Test.TestEqual(TEXT("场上岛屿属于指定正式类"), Island->GetClass(), Visit.GetClass())) { return false; }
+			if (!Test.TestEqual(TEXT("场上岛屿属于指定正式蓝图类"), Island->GetClass()->GetPathName(), FString(Visit.BlueprintClassPath))
+				|| !Test.TestTrue(TEXT("场上岛屿继承自对应 C++ 空岛基类"), Island->GetClass()->IsChildOf(Visit.GetClass()))) { return false; }
 			// 从正式生成的 Actor 读取可见网格，捕捉岛型配错、重复换算厘米及装饰挡住射线的回归。
 			auto* Art = FindObjectFast<UStaticMeshComponent>(ActiveIsland.Get(), TEXT("IslandArt"));
 			if (!Test.TestTrue(TEXT("岛体挂载了对应的可见美术网格"), Art && Art->IsVisible() && Art->GetStaticMesh()
@@ -683,7 +685,16 @@ bool FCastleSkyIslandsEndToEndTest::RunTest(const FString&)
 	TestFalse(TEXT("正式配置包没有未保存改动"), Config->GetOutermost()->IsDirty());
 	TestEqual(TEXT("正式配置恰好登记四类空岛"), Config->SkyIslandClasses.Num(), static_cast<int32>(UE_ARRAY_COUNT(Visits)));
 	TestEqual(TEXT("正式配置登记三类首访剧情"), Config->SkyIslandArrivalDialogues.Num(), 3);
-	for (const auto& Visit : Visits) { TestEqual(Visit.Command, Config->SkyIslandClasses.FindRef(Visit.Type).Get(), Visit.GetClass()); }
+	for (const auto& Visit : Visits)
+	{
+		UClass* RegisteredClass = Config->SkyIslandClasses.FindRef(Visit.Type).Get();
+		TestNotNull(Visit.Command, RegisteredClass);
+		if (RegisteredClass)
+		{
+			TestEqual(Visit.Command, RegisteredClass->GetPathName(), FString(Visit.BlueprintClassPath));
+			TestTrue(FString::Printf(TEXT("%s 继承自对应 C++ 空岛基类"), Visit.Command), RegisteredClass->IsChildOf(Visit.GetClass()));
+		}
+	}
 	FText Reason;
 	const bool bValid = Config->ValidateConfig(Reason);
 	if (!TestTrue(FString::Printf(TEXT("正式配置通过 ValidateConfig %s"), *Reason.ToString()), bValid)) { return false; }

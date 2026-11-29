@@ -46,6 +46,14 @@ namespace
 			return;
 		}
 
+		const TSubclassOf<ACastleSkyIslandBase> RegisteredGambleClass = Config->SkyIslandClasses.FindRef(ECastleSkyIslandType::Gamble);
+		const auto* GambleTemplate = RegisteredGambleClass && RegisteredGambleClass->IsChildOf(ACastleGambleSkyIsland::StaticClass())
+			? Cast<ACastleGambleSkyIsland>(RegisteredGambleClass->GetDefaultObject()) : nullptr;
+		if (!GambleTemplate)
+		{
+			ShowFailure(INVTEXT("导演配置未登记继承自 ACastleGambleSkyIsland 的正式赌博空岛蓝图类。"));
+			return;
+		}
 		const AActor& TowerActor = *Tower->GetOwner();
 		const FVector Origin = TowerActor.GetActorLocation() + TowerActor.GetActorForwardVector() * Config->SkyIslandSpawnDistance
 			+ FVector::UpVector * Config->SkyIslandHeightOffset;
@@ -53,6 +61,8 @@ namespace
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		auto* Island = World->SpawnActor<ACastleGambleAcceptanceIsland>(Origin, FRotator(0, TowerActor.GetActorRotation().Yaw, 0), Params);
 		if (!Island) { ShowFailure(INVTEXT("无法生成赌博空岛验收载体。")); return; }
+		// 复用正式 BP_GambleSkyIsland CDO 上的强引用资产，不在验收代码中硬编码资产路径。
+		Island->ApplyBlueprintDefaults(*GambleTemplate);
 		FText Reason;
 		const FCastleSkyIslandContext Context{Director, Controller, ECastleSkyIslandType::Gamble, Director->GetNextStep(), Config->RunSeed};
 		if (!Island->Enter(Context, Config->SkyIslandInteractKey, Reason))
@@ -78,6 +88,12 @@ namespace
 		TEXT("MainMap PIE：往返赌博空岛并验收三台机台。"), FConsoleCommandWithWorldDelegate::CreateStatic(&StartGambleAcceptance));
 }
 #endif
+
+void ACastleGambleAcceptanceIsland::ApplyBlueprintDefaults(const ACastleGambleSkyIsland& Template)
+{
+	ConfigAsset = Template.ConfigAsset;
+	RoulettePanelClass = Template.RoulettePanelClass;
+}
 
 bool ACastleGambleAcceptanceIsland::Enter(const FCastleSkyIslandContext& Context, const FKey& InteractKey, FText& OutReason)
 {

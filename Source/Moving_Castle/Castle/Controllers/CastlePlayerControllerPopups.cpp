@@ -14,22 +14,6 @@
 #include "Interaction/CastlePatrolRoute.h"
 #include "Kismet/GameplayStatics.h"
 #include "Moving_Castle.h"
-#include "UObject/ConstructorHelpers.h"
-
-namespace
-{
-	constexpr TCHAR ControlSettingsPath[] = TEXT("/Game/MovingCastle/UI/Common/WBP_ControlSettings");
-	constexpr TCHAR DemolishMenuPath[] = TEXT("/Game/MovingCastle/UI/Common/WBP_BuildingDemolishMenu");
-}
-
-void ACastlePlayerController::InitializePopupClasses()
-{
-	// 采用现有 HUD 的硬引用加载方式，保证打包包含正式 WBP 及字体等依赖。
-	static const ConstructorHelpers::FClassFinder<UCastleControlSettingsWidget> Settings(ControlSettingsPath);
-	static const ConstructorHelpers::FClassFinder<UCastleBuildingDemolishMenuWidget> Demolish(DemolishMenuPath);
-	ControlSettingsClass = Settings.Class;
-	BuildingDemolishMenuClass = Demolish.Class;
-}
 
 void ACastlePlayerController::ToggleControlSettings()
 {
@@ -51,7 +35,8 @@ void ACastlePlayerController::ToggleControlSettings()
 	if (!Settings || !Settings->BindController(*this) || !Viewport || !Viewport->AddWidget(Settings, Slot))
 	{
 		if (Settings) { Settings->RemoveFromParent(); }
-		UE_LOG(LogMoving_Castle, Error, TEXT("控制器 %s 无法加载、绑定或挂载设置资产 %s 至 Viewport 层。"), *GetPathName(), ControlSettingsPath);
+		UE_LOG(LogMoving_Castle, Error, TEXT("控制器 %s 无法加载、绑定或挂载设置资产 %s 至 Viewport 层。"),
+			*GetPathName(), *GetPathNameSafe(ControlSettingsClass.Get()));
 		return;
 	}
 	ControlSettings = Settings;
@@ -146,7 +131,8 @@ bool ACastlePlayerController::OpenBuildingDemolishMenu(ACastleBuildingBase& Buil
 		|| !Viewport || !Viewport->AddWidget(Menu, Slot))
 	{
 		if (Menu) { Menu->RemoveFromParent(); }
-		UE_LOG(LogMoving_Castle, Error, TEXT("控制器 %s 无法加载、绑定或挂载拆除资产 %s 至 Viewport 层。"), *GetPathName(), DemolishMenuPath);
+		UE_LOG(LogMoving_Castle, Error, TEXT("控制器 %s 无法加载、绑定或挂载拆除资产 %s 至 Viewport 层。"),
+			*GetPathName(), *GetPathNameSafe(BuildingDemolishMenuClass.Get()));
 		return false;
 	}
 	const bool bFirstOpen = !BuildingDemolishMenu;

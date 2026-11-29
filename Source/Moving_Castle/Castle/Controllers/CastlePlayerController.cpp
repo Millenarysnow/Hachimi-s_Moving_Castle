@@ -45,7 +45,6 @@ ACastlePlayerController::ACastlePlayerController()
 	PrimaryActorTick.TickGroup = TG_PostUpdateWork;
 	Economy = CreateDefaultSubobject<UCastleEconomyComponent>(TEXT("Economy"));
 	Shop = CreateDefaultSubobject<UCastleShopComponent>(TEXT("Shop"));
-	InitializePopupClasses();
 }
 
 bool ACastlePlayerController::InputKey(const FInputKeyEventArgs& Params)
@@ -978,9 +977,13 @@ bool ACastlePlayerController::MountDirectorItemHUD(UCastleBackpackComponent* Bac
 	{
 		return FailMount(INVTEXT("视口子系统或棋盘背包不可用。"));
 	}
-	UClass* TempClass = LoadClass<UCastleTempBuildBarWidget>(nullptr,
-		TEXT("/Game/MovingCastle/UI/Items/WBP_TempBuildBar.WBP_TempBuildBar_C"));
-	auto* Temp = TempClass ? CreateWidget<UCastleTempBuildBarWidget>(this, TempClass) : nullptr;
+	UClass* TempClass = TempBuildBarWidgetClass.Get();
+	if (!IsValid(TempClass) || TempClass->HasAnyClassFlags(CLASS_Abstract))
+	{
+		return FailMount(FText::FromString(FString::Printf(
+			TEXT("控制器 %s 未配置有效的临时建筑栏类 TempBuildBarWidgetClass。"), *GetClass()->GetPathName())));
+	}
+	auto* Temp = CreateWidget<UCastleTempBuildBarWidget>(this, TempClass);
 	if (!Temp || !Temp->BindBackpack(Backpack))
 	{
 		return FailMount(INVTEXT("WBP_TempBuildBar 无法加载或绑定背包。"));
@@ -992,13 +995,17 @@ bool ACastlePlayerController::MountDirectorItemHUD(UCastleBackpackComponent* Bac
 	if (bIncludeBadges)
 	{
 		// 只有正式导演需要徽章资产与订阅，教程只展示临时建筑卡。
-		UClass* BadgeClass = LoadClass<UCastleBadgeBarWidget>(nullptr,
-			TEXT("/Game/MovingCastle/UI/Items/WBP_BadgeBar.WBP_BadgeBar_C"));
-		UClass* ReplaceClass = LoadClass<UCastleBadgeReplaceModalWidget>(nullptr,
-			TEXT("/Game/MovingCastle/UI/Items/WBP_BadgeReplaceModal.WBP_BadgeReplaceModal_C"));
+		UClass* BadgeClass = BadgeBarWidgetClass.Get();
+		UClass* ReplaceClass = BadgeReplaceModalWidgetClass.Get();
+		if (!IsValid(BadgeClass) || BadgeClass->HasAnyClassFlags(CLASS_Abstract)
+			|| !IsValid(ReplaceClass) || ReplaceClass->HasAnyClassFlags(CLASS_Abstract))
+		{
+			return FailMount(FText::FromString(FString::Printf(
+				TEXT("控制器 %s 未配置有效的 BadgeBarWidgetClass 或 BadgeReplaceModalWidgetClass。"), *GetClass()->GetPathName())));
+		}
 		Badges = UCastleBadgeSubsystem::GetForWorld(GetWorld());
-		Bar = BadgeClass ? CreateWidget<UCastleBadgeBarWidget>(this, BadgeClass) : nullptr;
-		Modal = ReplaceClass ? CreateWidget<UCastleBadgeReplaceModalWidget>(this, ReplaceClass) : nullptr;
+		Bar = CreateWidget<UCastleBadgeBarWidget>(this, BadgeClass);
+		Modal = CreateWidget<UCastleBadgeReplaceModalWidget>(this, ReplaceClass);
 		if (!Badges || !Bar || !Modal || !Bar->BindBadges(Badges) || !Modal->BindBadges(Badges))
 		{
 			return FailMount(INVTEXT("WBP_BadgeBar、WBP_BadgeReplaceModal 或徽章源无效，无法绑定徽章 HUD。"));

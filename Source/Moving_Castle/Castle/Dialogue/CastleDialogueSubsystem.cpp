@@ -5,14 +5,10 @@
 #include "Castle/Controllers/CastlePlayerController.h"
 #include "Castle/Dialogue/CastleDialogueScriptDataAsset.h"
 #include "Castle/Dialogue/CastleDialogueWidget.h"
+#include "Castle/GameModes/CastleGameMode.h"
+#include "Castle/GameModes/CastleRuntimeAssetsDataAsset.h"
 #include "Engine/World.h"
 #include "Moving_Castle.h"
-#include "UObject/SoftObjectPath.h"
-
-namespace
-{
-	constexpr TCHAR DialogueWidgetClassPath[] = TEXT("/Game/MovingCastle/UI/Dialogue/WBP_CastleDialogue.WBP_CastleDialogue_C");
-}
 
 bool UCastleDialogueSubsystem::PlayScript(UCastleDialogueScriptDataAsset* Script,
 	ACastlePlayerController* Controller, FText& OutReason)
@@ -50,11 +46,16 @@ UCastleDialogueWidget* UCastleDialogueSubsystem::PrepareScript(UCastleDialogueSc
 		return nullptr;
 	}
 
-	UClass* WidgetClass = LoadClass<UCastleDialogueWidget>(nullptr, DialogueWidgetClassPath);
-	if (!WidgetClass)
+	const UCastleRuntimeAssetsDataAsset* RuntimeAssets = ACastleGameMode::ResolveRuntimeAssets(Controller->GetWorld(), &OutReason);
+	if (!RuntimeAssets)
 	{
-		OutReason = FText::FromString(FString::Printf(TEXT("剧本 %s 无法加载必需界面 %s。"),
-			*Script->GetPathName(), DialogueWidgetClassPath));
+		return nullptr;
+	}
+	UClass* WidgetClass = RuntimeAssets->DialogueWidgetClass.Get();
+	if (!IsValid(WidgetClass) || WidgetClass->HasAnyClassFlags(CLASS_Abstract))
+	{
+		OutReason = FText::FromString(FString::Printf(TEXT("剧本 %s 的全局资产配置 %s 未配置有效的对话界面类 DialogueWidgetClass。"),
+			*Script->GetPathName(), *RuntimeAssets->GetPathName()));
 		UE_LOG(LogMoving_Castle, Error, TEXT("%s"), *OutReason.ToString());
 		return nullptr;
 	}
@@ -70,7 +71,7 @@ UCastleDialogueWidget* UCastleDialogueSubsystem::PrepareScript(UCastleDialogueSc
 		if (OutReason.IsEmpty())
 		{
 			OutReason = FText::FromString(FString::Printf(TEXT("剧本 %s 的界面 %s 创建或挂载 Viewport 层失败。"),
-				*Script->GetPathName(), DialogueWidgetClassPath));
+				*Script->GetPathName(), *WidgetClass->GetPathName()));
 		}
 		if (IsValid(Widget)) { Widget->RemoveFromParent(); }
 		UE_LOG(LogMoving_Castle, Error, TEXT("%s"), *OutReason.ToString());

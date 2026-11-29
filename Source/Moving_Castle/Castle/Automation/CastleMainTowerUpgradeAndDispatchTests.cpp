@@ -7,6 +7,7 @@
 #include "Castle/Components/CastleMainTowerComponent.h"
 #include "Castle/Actors/CastleBoard.h"
 #include "Castle/Actors/CastleBuildingBase.h"
+#include "CastleCombatData.h"
 #include "Castle/Automation/CastleBuildingTestUtilities.h"
 #include "Castle/PCG/CastleBuildingPCGRule.h"
 #include "Castle/PCG/HachimisV4/CastleHachimisV4Layout.h"
@@ -278,9 +279,11 @@ bool FCastleMainTowerBoardGrowthTest::RunTest(const FString& Parameters)
 	Board->bEnableProgressiveTowerLayers = true;
 	Board->bSpawnMainTowerOnBeginPlay = true;
 	Board->bSpawnInitialEnemiesOnBeginPlay = false;
-	// 使用正式地图同一蓝图与套件，不用占位网格替代主塔。
+	// 使用正式地图同一蓝图、战斗数据与套件，不用占位网格或运行时路径兜底。
+	Board->CombatData = LoadObject<UCastleCombatDataAsset>(nullptr, TEXT("/Game/MovingCastle/Data/DA_CastleCombat.DA_CastleCombat"));
 	Board->MainTowerClass = LoadClass<AActor>(nullptr, TEXT("/Game/MovingCastle/BP/BP_MainTower.BP_MainTower_C"));
-	if (!TestNotNull(TEXT("正式主塔蓝图可加载"), Board->MainTowerClass.Get())) { return false; }
+	if (!TestNotNull(TEXT("正式战斗数据可加载"), Board->CombatData.Get())
+		|| !TestNotNull(TEXT("正式主塔蓝图可加载"), Board->MainTowerClass.Get())) { return false; }
 	World->InitializeActorsForPlay(FURL());
 	World->GetWorldSettings()->NotifyBeginPlay();
 	if (!TestNotNull(TEXT("开局成功生成塔身"), Board->MainTowerActor.Get())) { return false; }

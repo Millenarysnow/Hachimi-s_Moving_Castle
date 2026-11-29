@@ -9,6 +9,7 @@ class ACastlePlayerController;
 class UCastleGuideBookWidget;
 class UCastleGuideDataAsset;
 class UCastleGuidePopupWidget;
+class UCastleRuntimeAssetsDataAsset;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FCastleGuideEntryLearned, FName);
 
@@ -32,8 +33,9 @@ public:
 	FCastleGuideEntryLearned OnGuideEntryLearned;
 
 private:
-	bool EnsureGuideData(FText& OutReason);
-	UClass* LoadRequiredWidgetClass(const TCHAR* AssetPath, FText& OutReason) const;
+	/** 从当前世界的 GameMode 引用链解析并校验图文百科资产配置。 */
+	const UCastleRuntimeAssetsDataAsset* EnsureGuideData(const UWorld* World, FText& OutReason);
+	UClass* ValidateRequiredWidgetClass(const UCastleRuntimeAssetsDataAsset& RuntimeAssets, UClass* WidgetClass, const TCHAR* FieldName, FText& OutReason) const;
 	void CloseEntryPopup();
 	void CloseGuideBook();
 	void BindModalController(ACastlePlayerController& Controller);

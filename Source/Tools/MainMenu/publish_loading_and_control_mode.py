@@ -12,7 +12,10 @@ MENU = "/Game/MovingCastle/UI/MainMenu"
 FONT = "/Game/MovingCastle/Fonts/MicrosoftYaHei_Font"
 GAMEPLAY_ASSETS = (
     "/Game/MovingCastle/Data/Director/DA_DirectorConfig",
-    "/Game/MovingCastle/UI/Director/WBP_DirectorHUD",
+)
+# 蓝图类必须按生成类（_C）写入 GameplayPreloadClasses，避免 Cook 剥离编辑器态 UBlueprint 导致打包后预加载失败。
+GAMEPLAY_CLASSES = (
+    "/Game/MovingCastle/UI/Director/WBP_DirectorHUD.WBP_DirectorHUD_C",
 )
 # 与 ACastleMenuStage 的画刷顺序一致，文件尺寸使用套件原始像素。
 CONTROL_MODE_ART = (
@@ -89,6 +92,7 @@ def publish(frames_folder):
     font = require(unreal.load_asset(FONT), f"缺少中文字体 {FONT}")
     paper = require(unreal.load_asset(f"{MENU}/T_StartMenuPaper"), "缺少开始菜单纸纹 T_StartMenuPaper")
     gameplay = [require(unreal.load_asset(path), f"缺少地图预热资源 {path}") for path in GAMEPLAY_ASSETS]
+    gameplay_classes = [require(unreal.load_class(None, path), f"缺少地图预热蓝图类 {path}") for path in GAMEPLAY_CLASSES]
     frames = import_ui_textures([
         (frames_folder / f"Hachimis_Loading_{index:04}.png", LOADING, f"T_Loading_{index:04}", (512, 512))
         for index in range(1, 49)
@@ -110,6 +114,7 @@ def publish(frames_folder):
     config.set_editor_property("frames_per_second", 24.0)
     config.set_editor_property("minimum_display_seconds", 0.8)
     config.set_editor_property("gameplay_preload_assets", [unreal.SoftObjectPath(obj.get_path_name()) for obj in gameplay])
+    config.set_editor_property("gameplay_preload_classes", gameplay_classes)
     require(unreal.EditorAssetLibrary.save_loaded_asset(config, False), f"保存加载配置失败 {path}")
 
     bind_stage("loading_screen_config", config)

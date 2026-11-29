@@ -48,6 +48,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UWorld> PreloadedWorld;
 	TWeakObjectPtr<UWorld> OriginWorld;
 	TWeakObjectPtr<UGameViewportClient> Viewport;
+	/** 本次跨图预热合并后的完整软路径（含数据资产与蓝图 _C 类），用于加载与结果核验。 */
+	TArray<FSoftObjectPath> PendingPreloadPaths;
 	TSharedPtr<FStreamableHandle> PreloadHandle;
 	TSharedPtr<SCastleLoadingScreenWidget> Screen;
 	TWeakPtr<SWidget> PreviousFocus;

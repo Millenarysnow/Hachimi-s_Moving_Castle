@@ -27,6 +27,8 @@ public:
 
 protected:
 	virtual bool DoesSupportWorldType(EWorldType::Type WorldType) const override;
+	/** StartMenu 等非玩法 GameMode 地图不创建巡逻线子系统。 */
+	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	/** 世界开始播放时自动开启巡逻线；专用服务器不启用渲染。 */
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
@@ -47,7 +49,7 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UCastleNavigationSubsystem> Navigation;
 
-	/** 正式样式只在开关开启时加载并持有，Cook 依赖由 PAL_CastlePatrolLine 显式标记。 */
+	/** 正式样式通过 GameMode 的 DA_CastleRuntimeAssets 强引用链提供，在开关开启时校验并持有。 */
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMesh> LineMesh;
 

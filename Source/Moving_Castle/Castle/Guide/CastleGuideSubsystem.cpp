@@ -4,6 +4,8 @@
 
 #include "Castle/Controllers/CastlePlayerController.h"
 #include "Castle/Dialogue/CastleDialogueSubsystem.h"
+#include "Castle/GameModes/CastleGameMode.h"
+#include "Castle/GameModes/CastleRuntimeAssetsDataAsset.h"
 #include "Castle/Guide/CastleGuideDataAsset.h"
 #include "Castle/Guide/CastleGuideWidgets.h"
 #include "Components/Button.h"
@@ -15,10 +17,6 @@
 
 namespace
 {
-	constexpr TCHAR GuideDataPath[] = TEXT("/Game/MovingCastle/Data/Tutorial/DA_CastleGuideEntries.DA_CastleGuideEntries");
-	constexpr TCHAR GuidePopupClassPath[] = TEXT("/Game/MovingCastle/UI/Dialogue/WBP_CastleGuidePopup.WBP_CastleGuidePopup_C");
-	constexpr TCHAR GuideBookClassPath[] = TEXT("/Game/MovingCastle/UI/Dialogue/WBP_CastleGuideBook.WBP_CastleGuideBook_C");
-
 	/** 可选图像槽与词条文案独立，空贴图不占任何版面。 */
 	void SetGuideIllustration(UImage& Image, UTexture2D* Texture)
 	{
@@ -30,12 +28,14 @@ namespace
 bool UCastleGuideSubsystem::ShowEntryPopup(const FName EntryId, ACastlePlayerController* Controller, FText& OutReason)
 {
 	OutReason = FText::GetEmpty();
+	const UCastleRuntimeAssetsDataAsset* RuntimeAssets = nullptr;
 	if (ActivePopup || ActiveBook || !IsValid(Controller) || Controller->GetWorld() != GetWorld())
 	{
 		OutReason = FText::FromString(FString::Printf(TEXT("百科弹窗 %s 无法打开：已有百科模态，或当前玩家控制器无效。"), *EntryId.ToString()));
 	}
-	else if (!EnsureGuideData(OutReason))
+	else
 	{
+		RuntimeAssets = EnsureGuideData(Controller->GetWorld(), OutReason);
 	}
 	const FCastleGuideEntry* Entry = OutReason.IsEmpty() ? GuideData->FindEntry(EntryId) : nullptr;
 	if (OutReason.IsEmpty() && !Entry)
@@ -43,7 +43,9 @@ bool UCastleGuideSubsystem::ShowEntryPopup(const FName EntryId, ACastlePlayerCon
 		OutReason = FText::FromString(FString::Printf(TEXT("百科资产 %s 不包含必需条目 %s。"),
 			*GetPathNameSafe(GuideData), *EntryId.ToString()));
 	}
-	UClass* WidgetClass = OutReason.IsEmpty() ? LoadRequiredWidgetClass(GuidePopupClassPath, OutReason) : nullptr;
+	UClass* WidgetClass = OutReason.IsEmpty() && RuntimeAssets
+		? ValidateRequiredWidgetClass(*RuntimeAssets, RuntimeAssets->GuidePopupWidgetClass.Get(), TEXT("GuidePopupWidgetClass"), OutReason)
+		: nullptr;
 	UCastleGuidePopupWidget* Widget = WidgetClass ? CreateWidget<UCastleGuidePopupWidget>(Controller, WidgetClass) : nullptr;
 	// 百科与对话共用 Viewport 层，百科弹窗保持在同层对话的上方。
 	auto* Viewport = UGameViewportSubsystem::Get();
@@ -53,7 +55,7 @@ bool UCastleGuideSubsystem::ShowEntryPopup(const FName EntryId, ACastlePlayerCon
 		|| !Viewport || !Viewport->AddWidget(Widget, Slot)))
 	{
 		OutReason = FText::FromString(FString::Printf(TEXT("百科条目 %s 的界面 %s 创建、绑定或挂载 Viewport 层失败。"),
-			*EntryId.ToString(), GuidePopupClassPath));
+			*EntryId.ToString(), *GetPathNameSafe(WidgetClass)));
 	}
 	if (!OutReason.IsEmpty())
 	{
@@ -77,14 +79,18 @@ bool UCastleGuideSubsystem::ShowGuideBook(ACastlePlayerController* Controller, F
 		CloseGuideBook();
 		return true;
 	}
+	const UCastleRuntimeAssetsDataAsset* RuntimeAssets = nullptr;
 	if (ActivePopup || ActiveBook || !IsValid(Controller) || Controller->GetWorld() != GetWorld())
 	{
 		OutReason = INVTEXT("图文百科无法打开：已有百科模态，或当前玩家控制器无效。");
 	}
-	else if (!EnsureGuideData(OutReason))
+	else
 	{
+		RuntimeAssets = EnsureGuideData(Controller->GetWorld(), OutReason);
 	}
-	UClass* WidgetClass = OutReason.IsEmpty() ? LoadRequiredWidgetClass(GuideBookClassPath, OutReason) : nullptr;
+	UClass* WidgetClass = OutReason.IsEmpty() && RuntimeAssets
+		? ValidateRequiredWidgetClass(*RuntimeAssets, RuntimeAssets->GuideBookWidgetClass.Get(), TEXT("GuideBookWidgetClass"), OutReason)
+		: nullptr;
 	TArray<FCastleGuideEntry> UnlockedEntries;
 	if (OutReason.IsEmpty())
 	{
@@ -105,7 +111,7 @@ bool UCastleGuideSubsystem::ShowGuideBook(ACastlePlayerController* Controller, F
 		|| !Viewport || !Viewport->AddWidget(Widget, Slot)))
 	{
 		OutReason = FText::Format(INVTEXT("图文百科界面 {0} 创建、必需控件绑定或挂载 Viewport 层失败。"),
-			FText::FromString(GuideBookClassPath));
+			FText::FromString(GetPathNameSafe(WidgetClass)));
 	}
 	if (!OutReason.IsEmpty())
 	{
@@ -124,7 +130,8 @@ bool UCastleGuideSubsystem::ShowGuideBook(ACastlePlayerController* Controller, F
 
 bool UCastleGuideSubsystem::BeginTutorial(ACastlePlayerController& Controller, TConstArrayView<FName> RequiredIds, FText& OutReason)
 {
-	if (!EnsureGuideData(OutReason)) { return false; }
+	const UCastleRuntimeAssetsDataAsset* RuntimeAssets = EnsureGuideData(Controller.GetWorld(), OutReason);
+	if (!RuntimeAssets) { return false; }
 	for (const FName Id : RequiredIds)
 	{
 		if (!GuideData->FindEntry(Id))
@@ -134,9 +141,9 @@ bool UCastleGuideSubsystem::BeginTutorial(ACastlePlayerController& Controller, T
 			return false;
 		}
 	}
-	auto* PopupClass = LoadRequiredWidgetClass(GuidePopupClassPath, OutReason);
+	UClass* PopupClass = ValidateRequiredWidgetClass(*RuntimeAssets, RuntimeAssets->GuidePopupWidgetClass.Get(), TEXT("GuidePopupWidgetClass"), OutReason);
 	if (!PopupClass) { return false; }
-	auto* BookClass = LoadRequiredWidgetClass(GuideBookClassPath, OutReason);
+	UClass* BookClass = ValidateRequiredWidgetClass(*RuntimeAssets, RuntimeAssets->GuideBookWidgetClass.Get(), TEXT("GuideBookWidgetClass"), OutReason);
 	if (!BookClass) { return false; }
 	const auto* Popup = CreateWidget<UCastleGuidePopupWidget>(&Controller, PopupClass);
 	const auto* Book = CreateWidget<UCastleGuideBookWidget>(&Controller, BookClass);
@@ -191,25 +198,33 @@ void UCastleGuideSubsystem::CancelForController(const ACastlePlayerController& C
 	}
 }
 
-bool UCastleGuideSubsystem::EnsureGuideData(FText& OutReason)
+const UCastleRuntimeAssetsDataAsset* UCastleGuideSubsystem::EnsureGuideData(const UWorld* World, FText& OutReason)
 {
-	if (!GuideData) { GuideData = LoadObject<UCastleGuideDataAsset>(nullptr, GuideDataPath); }
-	if (!GuideData)
+	const UCastleRuntimeAssetsDataAsset* RuntimeAssets = ACastleGameMode::ResolveRuntimeAssets(World, &OutReason);
+	if (!RuntimeAssets)
 	{
-		OutReason = FText::FromString(FString::Printf(TEXT("无法加载必需图文百科资产 %s。"), GuideDataPath));
-		UE_LOG(LogMoving_Castle, Error, TEXT("%s"), *OutReason.ToString());
-		return false;
+		return nullptr;
 	}
-	return GuideData->ValidateEntries(OutReason);
+	GuideData = RuntimeAssets->GuideData.Get();
+	if (!IsValid(GuideData))
+	{
+		OutReason = FText::FromString(FString::Printf(TEXT("全局资产配置 %s 未配置有效的图文百科资产 GuideData。"),
+			*RuntimeAssets->GetPathName()));
+		UE_LOG(LogMoving_Castle, Error, TEXT("%s"), *OutReason.ToString());
+		return nullptr;
+	}
+	return GuideData->ValidateEntries(OutReason) ? RuntimeAssets : nullptr;
 }
 
-UClass* UCastleGuideSubsystem::LoadRequiredWidgetClass(const TCHAR* AssetPath, FText& OutReason) const
+UClass* UCastleGuideSubsystem::ValidateRequiredWidgetClass(const UCastleRuntimeAssetsDataAsset& RuntimeAssets,
+	UClass* WidgetClass, const TCHAR* FieldName, FText& OutReason) const
 {
-	UClass* WidgetClass = LoadClass<UUserWidget>(nullptr, AssetPath);
-	if (!WidgetClass)
+	if (!IsValid(WidgetClass) || WidgetClass->HasAnyClassFlags(CLASS_Abstract))
 	{
-		OutReason = FText::FromString(FString::Printf(TEXT("图文百科无法加载必需界面类 %s。"), AssetPath));
+		OutReason = FText::FromString(FString::Printf(TEXT("全局资产配置 %s 未配置有效的图文百科界面类 %s。"),
+			*RuntimeAssets.GetPathName(), FieldName));
 		UE_LOG(LogMoving_Castle, Error, TEXT("%s"), *OutReason.ToString());
+		return nullptr;
 	}
 	return WidgetClass;
 }

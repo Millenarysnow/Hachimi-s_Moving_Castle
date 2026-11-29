@@ -54,6 +54,13 @@ void CastleQueueSkyIslandAcceptance(UWorld* World, const ECastleSkyIslandType Ty
 		return;
 	}
 
+	const TSubclassOf<ACastleSkyIslandBase> EffectiveClass = IslandClass ? IslandClass : Config->SkyIslandClasses.FindRef(Type);
+	if (!EffectiveClass || EffectiveClass->HasAnyClassFlags(CLASS_Abstract))
+	{
+		ShowIslandAcceptanceMessage(INVTEXT("导演配置未登记对应空岛的有效蓝图类。"));
+		return;
+	}
+
 	// 仅在节点等待导演 Tick 的短窗口登记验收类，随后恢复内存映射。全程不标记或保存资产。
 	static bool bSelectionQueued = false;
 	if (bSelectionQueued)
@@ -64,7 +71,7 @@ void CastleQueueSkyIslandAcceptance(UWorld* World, const ECastleSkyIslandType Ty
 	bSelectionQueued = true;
 	const TSubclassOf<ACastleSkyIslandBase> Previous = Config->SkyIslandClasses.FindRef(Type);
 	const bool bHadEntry = Config->SkyIslandClasses.Contains(Type);
-	Config->SkyIslandClasses.Add(Type, IslandClass);
+	Config->SkyIslandClasses.Add(Type, EffectiveClass);
 	Director->HandleNodeTouched(Node);
 	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
 		[WeakConfig = TWeakObjectPtr<UCastleDirectorConfigDataAsset>(Config), Type, Previous, bHadEntry, Frame = GFrameCounter](float)
@@ -85,7 +92,8 @@ static FAutoConsoleCommandWithWorld CastleTestRestSkyIslandCommand(
 	TEXT("CastleTestRestSkyIsland"), TEXT("Enter the current rest sky island node for acceptance."),
 	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
 	{
-		CastleQueueSkyIslandAcceptance(World, ECastleSkyIslandType::Rest, ACastleRestSkyIsland::StaticClass());
+		// 传空类以复用 DA_DirectorConfig 已登记的正式休息空岛蓝图子类。
+		CastleQueueSkyIslandAcceptance(World, ECastleSkyIslandType::Rest, nullptr);
 	}));
 
 #endif

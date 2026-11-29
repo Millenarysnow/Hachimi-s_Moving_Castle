@@ -69,7 +69,14 @@ protected:
 	/** 将正式资产交给徽章发放入口，替换面板订阅发放结果。 */
 	virtual bool PresentBadgePrize(const UCastleBadgeDataAsset& Badge, FText& OutReason);
 
+	/** 由 BP_GambleSkyIsland 显式绑定的配置与轮盘面板类，随导演引用链自动入 Cook。 */
+	UPROPERTY(EditDefaultsOnly, Category = "赌博空岛")
+	TObjectPtr<UCastleGambleSkyIslandDataAsset> ConfigAsset;
+	UPROPERTY(EditDefaultsOnly, Category = "赌博空岛")
+	TSubclassOf<UCastleGambleRouletteWidget> RoulettePanelClass;
+
 private:
+	friend class ACastleGambleAcceptanceIsland;
 	friend class UCastleGambleMachineComponent;
 	friend class FCastleGambleIslandAutomationTest;
 	friend class FCastleGambleAcceptanceScenario;
@@ -94,11 +101,6 @@ private:
 	void BuildWheel();
 	void SetTint(UStaticMeshComponent& Surface, const FLinearColor& Color);
 
-	UPROPERTY(EditDefaultsOnly, Category = "赌博空岛")
-	TSoftObjectPtr<UCastleGambleSkyIslandDataAsset> ConfigAsset;
-	/** 持久化软引用让打包收集器能发现面板，进入轮盘交互时才实例化。 */
-	UPROPERTY(EditDefaultsOnly, Category = "赌博空岛")
-	TSoftClassPtr<UCastleGambleRouletteWidget> RoulettePanelClass;
 	UPROPERTY(Transient) TObjectPtr<UCastleGambleSkyIslandDataAsset> Config;
 	UPROPERTY(Transient) TObjectPtr<UCastleBackpackComponent> Backpack;
 	/** 房间组按当前局棋盘准备，功能塔买断等前置条件与背包同属一个运行世界。 */

@@ -50,13 +50,21 @@ void ACastlePinballNPCSkyIsland::StartAcceptanceVisit(UWorld* World)
 		return;
 	}
 
+	// 复用 DA_DirectorConfig 登记的正式弹珠机空岛蓝图子类，避免直接生成未配置资产的裸 C++ 基类。
+	UClass* PinballClass = DirectorConfig->SkyIslandClasses.FindRef(ECastleSkyIslandType::NPC).Get();
+	if (!IsValid(PinballClass) || !PinballClass->IsChildOf(ACastlePinballNPCSkyIsland::StaticClass())
+		|| PinballClass->HasAnyClassFlags(CLASS_Abstract))
+	{
+		ShowPinballAcceptanceMessage(INVTEXT("导演配置未登记有效的弹珠机空岛蓝图类。"), true);
+		return;
+	}
 	// 瞄准方向只取水平分量，生成位置与主塔留有正式空岛同量级的距离。
 	const FRotator IslandRotation(0.0, Controller->GetControlRotation().Yaw, 0.0);
 	const FVector Origin = Pawn->GetActorLocation() + IslandRotation.Vector() * DirectorConfig->SkyIslandSpawnDistance
 		+ FVector::UpVector * DirectorConfig->SkyIslandHeightOffset;
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	auto* Island = World->SpawnActor<ACastlePinballNPCSkyIsland>(StaticClass(), Origin, IslandRotation, Params);
+	auto* Island = World->SpawnActor<ACastlePinballNPCSkyIsland>(PinballClass, Origin, IslandRotation, Params);
 	if (!Island)
 	{
 		ShowPinballAcceptanceMessage(INVTEXT("无法生成弹珠机验收空岛。"), true);

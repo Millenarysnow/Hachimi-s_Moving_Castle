@@ -242,11 +242,9 @@ void UCastleShopSkyIslandOffer::MarkSold()
 
 ACastleShopSkyIsland::ACastleShopSkyIsland()
 {
-	// 绑定该玩法的岛体，位置沿用作者对齐的岛面中心。
+	// 绑定该玩法的岛体，位置沿用作者对齐的岛面中心；ConfigAsset 由 BP_ShopSkyIsland 蓝图默认属性配置。
 	SetIslandArtMesh(TEXT("SM_SkyIsland_Shop"));
 	SetDepartureArtMesh(TEXT("SM_SkyIsland_Departure_Shop"));
-	ConfigAsset = TSoftObjectPtr<UCastleShopSkyIslandDataAsset>(FSoftObjectPath(
-		TEXT("/Game/MovingCastle/Data/SkyIslands/DA_ShopSkyIsland.DA_ShopSkyIsland")));
 }
 
 bool ACastleShopSkyIsland::IsIslandController(const ACastlePlayerController* Controller) const
@@ -256,7 +254,7 @@ bool ACastleShopSkyIsland::IsIslandController(const ACastlePlayerController* Con
 
 bool ACastleShopSkyIsland::OnInitializeIsland(const FCastleSkyIslandContext& Context, FText& OutReason)
 {
-	Config = ConfigAsset.LoadSynchronous();
+	Config = ConfigAsset.Get();
 	if (Context.Type != ECastleSkyIslandType::Shop || !IsValid(Config))
 	{
 		return RejectOffer(INVTEXT("商店空岛需要正确类型和有效配置资产。"), OutReason);
@@ -361,7 +359,7 @@ bool ACastleShopSkyIsland::RejectOffer(const FText& Reason, FText& OutReason) co
 {
 	OutReason = Reason;
 	UE_LOG(LogMoving_Castle, Error, TEXT("商店空岛 %s，配置 %s：%s"),
-		*GetPathName(), *ConfigAsset.ToString(), *Reason.ToString());
+		*GetPathName(), *GetPathNameSafe(ConfigAsset.Get()), *Reason.ToString());
 	return false;
 }
 
@@ -569,6 +567,7 @@ static FAutoConsoleCommandWithWorld CastleTestShopSkyIslandCommand(
 	TEXT("CastleTestShopSkyIsland"), TEXT("Enter the current shop sky island reward node for acceptance."),
 	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
 	{
-		CastleQueueSkyIslandAcceptance(World, ECastleSkyIslandType::Shop, ACastleShopSkyIsland::StaticClass());
+		// 传空类以复用 DA_DirectorConfig 已登记的正式商店空岛蓝图子类。
+		CastleQueueSkyIslandAcceptance(World, ECastleSkyIslandType::Shop, nullptr);
 	}));
 #endif

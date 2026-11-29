@@ -63,8 +63,9 @@ private:
 	bool ClaimStation(const UCastleRestSkyIslandStation& Station, FText& OutMessage, FText& OutReason);
 	bool IsIslandController(const ACastlePlayerController* Controller) const;
 
+	/** 由 BP_RestSkyIsland 显式绑定的休息空岛配置，随导演引用链自动入 Cook。 */
 	UPROPERTY(EditDefaultsOnly, Category = "休息空岛")
-	TSoftObjectPtr<UCastleRestSkyIslandDataAsset> ConfigAsset;
+	TObjectPtr<UCastleRestSkyIslandDataAsset> ConfigAsset;
 	UPROPERTY(Transient) TObjectPtr<UCastleRestSkyIslandDataAsset> Config;
 	UPROPERTY() TObjectPtr<UMaterialInterface> StationMaterial;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UCastleRestSkyIslandStation> HealStation;

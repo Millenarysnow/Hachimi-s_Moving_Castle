@@ -89,8 +89,9 @@ private:
 	void RefundFailedOffer(const UCastleShopSkyIslandOffer& Offer, const FText& Failure);
 	void CompleteSale(UCastleShopSkyIslandOffer& Offer);
 
+	/** 由 BP_ShopSkyIsland 显式绑定的商店空岛配置，经 DA_DirectorConfig 蓝图引用链自动入 Cook。 */
 	UPROPERTY(EditDefaultsOnly, Category = "商店空岛")
-	TSoftObjectPtr<UCastleShopSkyIslandDataAsset> ConfigAsset;
+	TObjectPtr<UCastleShopSkyIslandDataAsset> ConfigAsset;
 	UPROPERTY(Transient) TObjectPtr<UCastleShopSkyIslandDataAsset> Config;
 	UPROPERTY(Transient) TArray<TObjectPtr<UCastleShopSkyIslandOffer>> Offers;
 	UPROPERTY(Transient) TObjectPtr<UCastleShopSkyIslandOffer> OpenOffer;

@@ -1,15 +1,31 @@
 #include "CastleHoverHighlightSubsystem.h"
 
+#include "Castle/GameModes/CastleGameMode.h"
+#include "Castle/GameModes/CastleRuntimeAssetsDataAsset.h"
 #include "Castle/Rendering/CastleRenderingConstants.h"
 #include "Components/PrimitiveComponent.h"
 #include "Engine/PostProcessVolume.h"
+#include "Engine/World.h"
+#include "GameFramework/WorldSettings.h"
 #include "Materials/MaterialInterface.h"
 #include "Moving_Castle.h"
-#include "UObject/UObjectGlobals.h"
 
 bool UCastleHoverHighlightSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
 {
 	return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;
+}
+
+bool UCastleHoverHighlightSubsystem::ShouldCreateSubsystem(UObject* Outer) const
+{
+	if (!Super::ShouldCreateSubsystem(Outer))
+	{
+		return false;
+	}
+	const UWorld* World = Cast<UWorld>(Outer);
+	const AWorldSettings* Settings = World ? World->GetWorldSettings() : nullptr;
+	const TSubclassOf<AGameModeBase> DefaultMode = Settings ? Settings->DefaultGameMode : nullptr;
+	// 显式指定为非 ACastleGameMode（如 StartMenu 的菜单 GameMode）的展示世界不创建玩法悬停描边。
+	return !DefaultMode || DefaultMode->IsChildOf(ACastleGameMode::StaticClass());
 }
 
 void UCastleHoverHighlightSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -23,27 +39,61 @@ void UCastleHoverHighlightSubsystem::Initialize(FSubsystemCollectionBase& Collec
 		return;
 	}
 
-	UMaterialInterface* HoverMaterial = LoadObject<UMaterialInterface>(
-		nullptr, CastleRenderingConstants::HoverOutlineMaterialPath);
+	// 真实关卡在 Initialize 时已反序列化 WorldSettings.DefaultGameMode；未指定 GameMode 的空测试世界延迟到 OnWorldBeginPlay。
+	const AWorldSettings* Settings = World->GetWorldSettings();
+	if (World->GetAuthGameMode() != nullptr || (Settings && Settings->DefaultGameMode != nullptr))
+	{
+		TryInitializeOverlay(*World);
+	}
+}
+
+void UCastleHoverHighlightSubsystem::OnWorldBeginPlay(UWorld& InWorld)
+{
+	Super::OnWorldBeginPlay(InWorld);
+	if (bReady)
+	{
+		return;
+	}
+	const AWorldSettings* Settings = InWorld.GetWorldSettings();
+	const bool bIsCastleWorld = InWorld.GetAuthGameMode<ACastleGameMode>() != nullptr
+		|| (Settings && Settings->DefaultGameMode && Settings->DefaultGameMode->IsChildOf(ACastleGameMode::StaticClass()));
+	if (bIsCastleWorld)
+	{
+		TryInitializeOverlay(InWorld);
+	}
+}
+
+void UCastleHoverHighlightSubsystem::TryInitializeOverlay(UWorld& World)
+{
+	if (bReady)
+	{
+		return;
+	}
+	const UCastleRuntimeAssetsDataAsset* RuntimeAssets = ACastleGameMode::ResolveRuntimeAssets(&World);
+	if (!RuntimeAssets)
+	{
+		return;
+	}
+	UMaterialInterface* HoverMaterial = RuntimeAssets->HoverOutlineMaterial.Get();
 	if (!IsValid(HoverMaterial))
 	{
 		UE_LOG(LogMoving_Castle, Error,
-			TEXT("世界 %s 无法加载悬停描边后处理材质 %s。"),
-			*World->GetPathName(), CastleRenderingConstants::HoverOutlineMaterialPath);
+			TEXT("世界 %s 的全局资产配置 %s 未配置有效的悬停描边材质 HoverOutlineMaterial。"),
+			*World.GetPathName(), *RuntimeAssets->GetPathName());
 		return;
 	}
 
 	FActorSpawnParameters SpawnParameters;
 	SpawnParameters.ObjectFlags |= RF_Transient;
 	SpawnParameters.Name = MakeUniqueObjectName(
-		World, APostProcessVolume::StaticClass(), TEXT("CastleHoverOutlinePostProcess"));
-	HoverPostProcessVolume = World->SpawnActor<APostProcessVolume>(
+		&World, APostProcessVolume::StaticClass(), TEXT("CastleHoverOutlinePostProcess"));
+	HoverPostProcessVolume = World.SpawnActor<APostProcessVolume>(
 		APostProcessVolume::StaticClass(), FTransform::Identity, SpawnParameters);
 	if (!IsValid(HoverPostProcessVolume))
 	{
 		UE_LOG(LogMoving_Castle, Error,
-			TEXT("世界 %s 无法创建悬停描边无界后处理体积，材质路径为 %s。"),
-			*World->GetPathName(), CastleRenderingConstants::HoverOutlineMaterialPath);
+			TEXT("世界 %s 无法创建悬停描边无界后处理体积，材质为 %s。"),
+			*World.GetPathName(), *HoverMaterial->GetPathName());
 		return;
 	}
 

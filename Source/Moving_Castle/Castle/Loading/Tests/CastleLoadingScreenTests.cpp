@@ -22,8 +22,18 @@ bool FCastleLoadingAssetsTest::RunTest(const FString& Parameters)
 	FString Error;
 	const bool bValid = Asset->Validate(Error);
 	TestTrue(FString::Printf(TEXT("加载资源与规格完整 %s"), *Error), bValid);
+	TestFalse(TEXT("正式加载配置包含强类型预加载蓝图类"), Asset->GameplayPreloadClasses.IsEmpty());
+	for (const TSoftClassPtr<UObject>& ClassRef : Asset->GameplayPreloadClasses)
+	{
+		TestNotNull(FString::Printf(TEXT("预加载类 %s 可解析为有效生成类"), *ClassRef.ToString()), ClassRef.LoadSynchronous());
+	}
 
 	// 按正式旅行所用的同一校验入口构造坏资产，不改动磁盘配置。
+	auto* EditorBlueprintPath = DuplicateObject(Asset, GetTransientPackage());
+	EditorBlueprintPath->GameplayPreloadAssets.Add(FSoftObjectPath(TEXT("/Game/MovingCastle/UI/Director/WBP_DirectorHUD.WBP_DirectorHUD")));
+	TestFalse(TEXT("拒绝在 GameplayPreloadAssets 中填入非 _C 蓝图资产"), EditorBlueprintPath->Validate(Error));
+	TestTrue(TEXT("错误明确指出须改用 GameplayPreloadClasses"), Error.Contains(TEXT("GameplayPreloadClasses")));
+
 	auto* MissingFrame = DuplicateObject(Asset, GetTransientPackage());
 	MissingFrame->Frames[17] = nullptr;
 	TestFalse(TEXT("缺帧配置明确拒绝"), MissingFrame->Validate(Error));

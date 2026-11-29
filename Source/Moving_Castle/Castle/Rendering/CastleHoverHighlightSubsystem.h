@@ -23,8 +23,14 @@ public:
 	/** 仅在 Game 与 PIE 世界建立后处理体积，避免改动编辑器预览世界。 */
 	virtual bool DoesSupportWorldType(EWorldType::Type WorldType) const override;
 
-	/** 加载指定的后处理材质，并为当前世界创建无界临时体积。 */
+	/** StartMenu 等非玩法 GameMode 地图不创建悬停描边子系统。 */
+	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
+
+	/** 若世界 GameMode 已配置则立即绑定后处理材质并创建无界临时体积。 */
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+
+	/** 对于创建后才配置 GameMode 的隔离世界，在开始播放时补建后处理体积。 */
+	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 
 	/** 世界结束时精确还原组件，临时体积由世界回收。 */
 	virtual void Deinitialize() override;
@@ -49,6 +55,9 @@ private:
 		bool bRenderCustomDepth = false;
 		int32 CustomDepthStencilValue = 0;
 	};
+
+	/** 从 GameMode 全局资产表读取悬停描边材质并挂入无界后处理体积。 */
+	void TryInitializeOverlay(UWorld& World);
 
 	/** 精确恢复单个仍然有效的组件。 */
 	void RestoreComponent(UPrimitiveComponent& Component, const FOriginalCustomDepthState& State) const;

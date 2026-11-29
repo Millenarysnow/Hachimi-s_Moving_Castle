@@ -6,6 +6,8 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "GameFramework/GameModeBase.h"
+#include "GameFramework/WorldSettings.h"
 #include "Misc/ScopeExit.h"
 
 /** 覆盖按位写入、精确恢复、目标切换及弱引用销毁后的状态清理。 */
@@ -32,9 +34,20 @@ bool FCastleHoverHighlightStateTest::RunTest(const FString& Parameters)
 	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
 	ON_SCOPE_EXIT
 	{
+		World->EndPlay(EEndPlayReason::Quit);
 		World->DestroyWorld(false);
 		GEngine->DestroyWorldContext(World);
 	};
+
+	// 使用正式 BP_CastleGameMode 接入 DA_CastleRuntimeAssets 原生引用链，不依赖裸路径兜底。
+	UClass* CastleGameModeClass = LoadClass<AGameModeBase>(nullptr, TEXT("/Game/MovingCastle/BP/BP_CastleGameMode.BP_CastleGameMode_C"));
+	if (!TestNotNull(TEXT("可加载正式 BP_CastleGameMode"), CastleGameModeClass))
+	{
+		return false;
+	}
+	World->GetWorldSettings()->DefaultGameMode = CastleGameModeClass;
+	World->InitializeActorsForPlay(FURL());
+	World->BeginPlay();
 
 	UCastleHoverHighlightSubsystem* Highlight = World->GetSubsystem<UCastleHoverHighlightSubsystem>();
 	if (!TestNotNull(TEXT("游戏世界创建悬停高亮子系统"), Highlight))

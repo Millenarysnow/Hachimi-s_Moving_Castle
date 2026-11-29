@@ -128,13 +128,7 @@ void ACastleBoard::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// 运行时再解析默认战斗 Data Asset，避免 CDO 构造早于资产注册时产生无意义的加载警告；
-	// 关卡实例仍可直接覆盖 CombatData，缺失资产会在 SpawnMainTower 中明确报错。
-	if (CombatData == nullptr)
-	{
-		CombatData = LoadObject<UCastleCombatDataAsset>(nullptr,
-			TEXT("/Game/MovingCastle/Data/DA_CastleCombat.DA_CastleCombat"));
-	}
+	// CombatData 由 BP_CastleBoard 蓝图或关卡实例通过原生引用链显式配置，缺失时在 SpawnMainTower 中明确报错。
 
 	// 建造面由地图显式指定；塔侧模式从不创建地面作为备用来源。
 	if (PlacementSurfaceMode == ECastlePlacementSurfaceMode::MainTowerSides)

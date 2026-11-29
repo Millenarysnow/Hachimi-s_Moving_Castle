@@ -46,30 +46,26 @@ ACastlePinballNPCSkyIsland::ACastlePinballNPCSkyIsland()
 	{
 		RecruitMeshes.Add(LoadIslandArt(*FString::Printf(TEXT("SM_Pinball_Recruit%d"), Style)));
 	}
-	IslandConfig = TSoftObjectPtr<UCastlePinballNPCSkyIslandDataAsset>(
-		FSoftObjectPath(TEXT("/Game/MovingCastle/Data/SkyIslands/DA_PinballNPCSkyIsland.DA_PinballNPCSkyIsland")));
-	StatusWidgetClass = TSoftClassPtr<UCastlePinballNPCStatusWidget>(
-		FSoftObjectPath(TEXT("/Game/MovingCastle/UI/SkyIslands/Pinball/WBP_PinballNPCStatus.WBP_PinballNPCStatus_C")));
 }
 
 bool ACastlePinballNPCSkyIsland::OnInitializeIsland(const FCastleSkyIslandContext& Context, FText& OutFailureReason)
 {
 	using namespace CastlePinball;
-	Config = IslandConfig.LoadSynchronous();
+	Config = IslandConfig.Get();
 	if (!Config || !Console->GetStaticMesh())
 	{
 		OutFailureReason = INVTEXT("弹珠机缺少配置资产或独立投币台网格。");
 		UE_LOG(LogMoving_Castle, Error, TEXT("空岛 %s，配置 %s：%s"), *GetPathName(),
-			*IslandConfig.ToSoftObjectPath().ToString(), *OutFailureReason.ToString());
+			*GetPathNameSafe(IslandConfig.Get()), *OutFailureReason.ToString());
 		return false;
 	}
 	if (!Simulation->Initialize(*Config, Context.Seed, OutFailureReason)) { return false; }
-	LoadedStatusWidgetClass = StatusWidgetClass.LoadSynchronous();
+	LoadedStatusWidgetClass = StatusWidgetClass.Get();
 	if (!LoadedStatusWidgetClass || LoadedStatusWidgetClass->HasAnyClassFlags(CLASS_Abstract))
 	{
 		OutFailureReason = INVTEXT("弹珠机缺少可实例化的状态面板。");
 		UE_LOG(LogMoving_Castle, Error, TEXT("空岛 %s，面板 %s：%s"), *GetPathName(),
-			*StatusWidgetClass.ToSoftObjectPath().ToString(), *OutFailureReason.ToString());
+			*GetPathNameSafe(StatusWidgetClass.Get()), *OutFailureReason.ToString());
 		return false;
 	}
 	Simulation->OnCommitRecruit.BindUObject(this, &ACastlePinballNPCSkyIsland::CommitRecruit);
@@ -161,7 +157,7 @@ bool ACastlePinballNPCSkyIsland::EnterAimMode(ACastlePlayerController& Controlle
 		if (StatusWidget) { StatusWidget->RemoveFromParent(); }
 		StatusWidget = nullptr;
 		OutReason = INVTEXT("弹珠机状态面板无法加入 Viewport 层。");
-		UE_LOG(LogMoving_Castle, Error, TEXT("面板 %s：%s"), *StatusWidgetClass.ToSoftObjectPath().ToString(), *OutReason.ToString());
+		UE_LOG(LogMoving_Castle, Error, TEXT("面板 %s：%s"), *GetPathNameSafe(StatusWidgetClass.Get()), *OutReason.ToString());
 		return false;
 	}
 

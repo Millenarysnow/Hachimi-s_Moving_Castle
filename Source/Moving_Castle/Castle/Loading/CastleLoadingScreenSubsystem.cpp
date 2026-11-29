@@ -99,7 +99,8 @@ bool UCastleLoadingScreenSubsystem::TravelToMap(FName MapPackagePath, FString& O
 	if (MapPackagePath == FName(TEXT("/Game/MovingCastle/Maps/MainMap"))
 		|| MapPackagePath == FName(TEXT("/Game/MovingCastle/Maps/TutorialMap")))
 	{
-		PreloadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Config->GameplayPreloadAssets);
+		Config->CollectGameplayPreloadPaths(PendingPreloadPaths);
+		PreloadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(PendingPreloadPaths);
 		if (!PreloadHandle.IsValid())
 		{
 			FailTravel(TEXT("无法启动地图的显式资源预加载。"));
@@ -168,7 +169,7 @@ bool UCastleLoadingScreenSubsystem::TickTravel(float DeltaTime)
 	}
 	if (PreloadHandle)
 	{
-		for (const FSoftObjectPath& Asset : Config->GameplayPreloadAssets)
+		for (const FSoftObjectPath& Asset : PendingPreloadPaths)
 		{
 			if (!IsValid(Asset.ResolveObject()))
 			{
@@ -247,6 +248,7 @@ void UCastleLoadingScreenSubsystem::ClearTravel(bool bRestorePreviousFocus)
 		PreloadHandle->CancelHandle();
 		PreloadHandle.Reset();
 	}
+	PendingPreloadPaths.Reset();
 	if (Screen)
 	{
 		const bool bHadFocus = FSlateApplication::IsInitialized() && Screen->HasKeyboardFocus();

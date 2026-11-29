@@ -13,6 +13,8 @@ class ACastleGambleAcceptanceIsland : public ACastleGambleSkyIsland
 	GENERATED_BODY()
 
 public:
+	/** 从正式赌博空岛蓝图 CDO 复制配置与轮盘面板引用。 */
+	void ApplyBlueprintDefaults(const ACastleGambleSkyIsland& Template);
 	bool Enter(const FCastleSkyIslandContext& Context, const FKey& InteractKey, FText& OutReason);
 	virtual void EndPlay(EEndPlayReason::Type EndPlayReason) override;
 

@@ -18,9 +18,11 @@ class ACastleMassSpawner;
 class ACastleMassEnemySpawner;
 class UUserWidget;
 class UCastleBackpackComponent;
+class UCastleBadgeBarWidget;
 class UCastleBadgeReplaceModalWidget;
 class UCastleControlSettingsWidget;
 class UCastleBuildingDemolishMenuWidget;
+class UCastleTempBuildBarWidget;
 
 /** 提供给准星、设置界面及教程的即时模式变更事件。 */
 DECLARE_MULTICAST_DELEGATE_OneParam(FCastleControlModeChanged, ECastleControlMode);
@@ -210,7 +212,6 @@ protected:
 	ACastleBuildingBase* FindDemolishTargetAt(FVector2D ScreenPosition, FIntVector& OutCell) const;
 	bool OpenBuildingDemolishMenu(ACastleBuildingBase& Building, const FIntVector& TargetCell, FVector2D ScreenPosition);
 	void HandleDemolishOutsideClick(FKey Key, FVector2D ScreenPosition);
-	void InitializePopupClasses();
 	void RemoveBuildingDemolishWidget();
 	void RemoveControlSettingsWidget();
 	/** 地图切换清理 GameInstance 子系统持有的旧世界面板。 */
@@ -293,9 +294,17 @@ protected:
 	/** 左 Alt 仅在经典模式临时释放 HUD 指针，模态结束后按真实按住状态恢复。 */
 	bool bHoldingTemporaryHUDPointer = false;
 	ECastleControlMode ControlMode = ECastleControlMode::Classic;
-	/** 硬类引用使两个正式 WBP 与控制器一起进入烹煮产物。 */
-	UPROPERTY() TSubclassOf<UCastleControlSettingsWidget> ControlSettingsClass;
-	UPROPERTY() TSubclassOf<UCastleBuildingDemolishMenuWidget> BuildingDemolishMenuClass;
+	/** 所有控制器自管 WBP 类均由 BP_CastlePlayerController 通过强类型反射属性配置，随地图引用链自动入 Cook。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "移动城堡|界面")
+	TSubclassOf<UCastleControlSettingsWidget> ControlSettingsClass;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "移动城堡|界面")
+	TSubclassOf<UCastleBuildingDemolishMenuWidget> BuildingDemolishMenuClass;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "移动城堡|界面")
+	TSubclassOf<UCastleTempBuildBarWidget> TempBuildBarWidgetClass;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "移动城堡|界面")
+	TSubclassOf<UCastleBadgeBarWidget> BadgeBarWidgetClass;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "移动城堡|界面")
+	TSubclassOf<UCastleBadgeReplaceModalWidget> BadgeReplaceModalWidgetClass;
 	UPROPERTY(Transient) TObjectPtr<UCastleControlSettingsWidget> ControlSettings;
 	UPROPERTY(Transient) TObjectPtr<UCastleBuildingDemolishMenuWidget> BuildingDemolishMenu;
 	UPROPERTY(Transient)

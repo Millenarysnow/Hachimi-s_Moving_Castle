@@ -145,10 +145,6 @@ ACastleGambleSkyIsland::ACastleGambleSkyIsland()
 	SetDepartureArtMesh(TEXT("SM_SkyIsland_Departure_Gamble"));
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
-	ConfigAsset = TSoftObjectPtr<UCastleGambleSkyIslandDataAsset>(FSoftObjectPath(
-		TEXT("/Game/MovingCastle/Data/SkyIslands/DA_GambleSkyIsland.DA_GambleSkyIsland")));
-	RoulettePanelClass = TSoftClassPtr<UCastleGambleRouletteWidget>(FSoftObjectPath(
-		TEXT("/Game/MovingCastle/UI/SkyIslands/Gamble/WBP_GambleRoulettePanel.WBP_GambleRoulettePanel_C")));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> RouletteMesh(
 		TEXT("/Game/MovingCastle/Model/SkyIslands/SM_Gamble_Roulette.SM_Gamble_Roulette"));
@@ -222,10 +218,10 @@ ACastleGambleSkyIsland::ACastleGambleSkyIsland()
 
 bool ACastleGambleSkyIsland::OnInitializeIsland(const FCastleSkyIslandContext& Context, FText& OutReason)
 {
-	Config = ConfigAsset.LoadSynchronous();
+	Config = ConfigAsset.Get();
 	if (!IsValid(Config))
 	{
-		return Reject(FText::Format(INVTEXT("缺少赌博空岛配置 {0}。"), FText::FromString(ConfigAsset.ToString())), OutReason);
+		return Reject(FText::Format(INVTEXT("缺少赌博空岛配置 {0}。"), FText::FromString(GetPathNameSafe(ConfigAsset.Get()))), OutReason);
 	}
 	if (!Config->Validate(OutReason)) { return false; }
 	if (Context.Type != ECastleSkyIslandType::Gamble || !CubeMesh || !TintMaterial
@@ -292,12 +288,12 @@ void ACastleGambleSkyIsland::ShowResult(const FText& Result) const
 bool ACastleGambleSkyIsland::OpenRoulettePanel(FText& OutReason)
 {
 	if (RoulettePanel) { return Reject(INVTEXT("轮盘面板已经打开。"), OutReason); }
-	UClass* Class = RoulettePanelClass.LoadSynchronous();
+	UClass* Class = RoulettePanelClass.Get();
 	ACastlePlayerController* Controller = GetIslandContext().Controller.Get();
 	auto* Viewport = UGameViewportSubsystem::Get();
-	if (!Class || !Controller || !Viewport)
+	if (!IsValid(Class) || Class->HasAnyClassFlags(CLASS_Abstract) || !Controller || !Viewport)
 	{
-		return Reject(FText::Format(INVTEXT("缺少轮盘面板 {0}、有效玩家控制器或视口子系统。"), FText::FromString(RoulettePanelClass.ToString())), OutReason);
+		return Reject(FText::Format(INVTEXT("缺少轮盘面板 {0}、有效玩家控制器或视口子系统。"), FText::FromString(GetPathNameSafe(Class))), OutReason);
 	}
 	auto* Panel = CreateWidget<UCastleGambleRouletteWidget>(Controller, Class);
 	if (!Panel) { return Reject(INVTEXT("无法实例化轮盘 WBP。"), OutReason); }

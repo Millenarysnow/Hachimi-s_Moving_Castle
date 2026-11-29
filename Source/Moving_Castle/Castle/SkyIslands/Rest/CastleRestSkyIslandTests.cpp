@@ -66,7 +66,7 @@ public:
 			{
 				return true;
 			}
-			CastleQueueSkyIslandAcceptance(World, ECastleSkyIslandType::Rest, ACastleRestSkyIsland::StaticClass());
+			CastleQueueSkyIslandAcceptance(World, ECastleSkyIslandType::Rest, nullptr);
 			WaitUntil = FPlatformTime::Seconds() + 5.0;
 			++Stage;
 			return false;
@@ -188,7 +188,12 @@ bool FCastleRestSkyIslandSupplyTest::RunTest(const FString& Parameters)
 	auto* SourceConfig = Settings->DirectorConfig.LoadSynchronous();
 	if (!TestNotNull(TEXT("MainMap 正式导演配置"), SourceConfig)) { return false; }
 	TStrongObjectPtr<UCastleDirectorConfigDataAsset> Config(DuplicateObject(SourceConfig, GetTransientPackage()));
-	Config->SkyIslandClasses.Add(ECastleSkyIslandType::Rest, ACastleRestSkyIsland::StaticClass());
+	const UClass* RegisteredRestClass = Config->SkyIslandClasses.FindRef(ECastleSkyIslandType::Rest).Get();
+	if (!TestTrue(TEXT("正式导演配置已登记休息空岛蓝图类"),
+		RegisteredRestClass != nullptr && RegisteredRestClass->IsChildOf(ACastleRestSkyIsland::StaticClass())))
+	{
+		return false;
+	}
 	Settings->DirectorConfig = Config.Get();
 	// 全量队列可能保留其他测试的游戏世界。由本用例等待明确的 PIE 导演就绪。
 	ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(TEXT("/Game/MovingCastle/Maps/MainMap")));

@@ -84,11 +84,9 @@ bool UCastleRestSkyIslandStation::ExecuteInteract(const FCastleSkyIslandInteract
 
 ACastleRestSkyIsland::ACastleRestSkyIsland()
 {
-	// 绑定该玩法的岛体，位置沿用作者对齐的岛面中心。
+	// 绑定该玩法的岛体，位置沿用作者对齐的岛面中心；ConfigAsset 由 BP_RestSkyIsland 蓝图默认属性配置。
 	SetIslandArtMesh(TEXT("SM_SkyIsland_Rest"));
 	SetDepartureArtMesh(TEXT("SM_SkyIsland_Departure_Rest"));
-	ConfigAsset = TSoftObjectPtr<UCastleRestSkyIslandDataAsset>(FSoftObjectPath(
-		TEXT("/Game/MovingCastle/Data/SkyIslands/DA_RestSkyIsland.DA_RestSkyIsland")));
 	// 领取后的台座仍是实体，动态实例用 Color 表达已领取状态。
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Material(CastleRenderingConstants::ToonBasicColorMaterialPath);
 	StationMaterial = Material.Object;
@@ -112,7 +110,7 @@ ACastleRestSkyIsland::ACastleRestSkyIsland()
 
 bool ACastleRestSkyIsland::OnInitializeIsland(const FCastleSkyIslandContext& Context, FText& OutReason)
 {
-	Config = ConfigAsset.LoadSynchronous();
+	Config = ConfigAsset.Get();
 	FLinearColor MaterialTint;
 	if (Context.Type != ECastleSkyIslandType::Rest || !Config || !StationMaterial
 		|| !StationMaterial->GetVectorParameterValue(FName(TEXT("Color")), MaterialTint)
@@ -120,7 +118,7 @@ bool ACastleRestSkyIsland::OnInitializeIsland(const FCastleSkyIslandContext& Con
 	{
 		OutReason = INVTEXT("休息空岛需要正确类型、配置资产及带颜色参数的台座网格与材质。");
 		UE_LOG(LogMoving_Castle, Error, TEXT("休息空岛 %s，配置 %s：%s"),
-			*GetPathName(), *ConfigAsset.ToString(), *OutReason.ToString());
+			*GetPathName(), *GetPathNameSafe(ConfigAsset.Get()), *OutReason.ToString());
 		return false;
 	}
 	if (!Config->Validate(OutReason)) { return false; }
