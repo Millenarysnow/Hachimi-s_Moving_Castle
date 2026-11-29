@@ -79,10 +79,29 @@ bool FCastleAudioAssetValidationTest::RunTest(const FString&)
 		if (!TestNotNull(Suffix, Cue)) { return; }
 		TestEqual(Suffix, Cue->GetPathName(), FString::Printf(TEXT("%s/SC_%s.SC_%s"), *Root, *Suffix, *Suffix));
 		Cues.Add(Cue);
-		const auto* Player = Cast<USoundNodeWavePlayer>(Cue->FirstNode);
-		if (!TestNotNull(Suffix + TEXT(" 的根节点是 Wave Player"), Player)) { return; }
-		TestTrue(Suffix + TEXT(" 只包含根 Wave Player"),
-			Cue->AllNodes.Num() == 1 && Cue->AllNodes[0] == Player && Player->ChildNodes.IsEmpty());
+		if (!TestNotNull(Suffix + TEXT(" 存在有效根节点"), Cue->FirstNode.Get())) { return; }
+		// 策划可在 Cue 内串联 Modulator 等调音节点，从根节点遍历收集全部可达 Wave Player。
+		TArray<const USoundNodeWavePlayer*> Players;
+		TSet<const USoundNode*> Visited;
+		TArray<const USoundNode*> Stack;
+		Stack.Add(Cue->FirstNode);
+		while (!Stack.IsEmpty())
+		{
+			const USoundNode* Node = Stack.Pop();
+			if (!IsValid(Node) || Visited.Contains(Node)) { continue; }
+			Visited.Add(Node);
+			if (const auto* WavePlayer = Cast<USoundNodeWavePlayer>(Node))
+			{
+				Players.Add(WavePlayer);
+			}
+			for (const USoundNode* Child : Node->ChildNodes)
+			{
+				if (IsValid(Child)) { Stack.Add(Child); }
+			}
+		}
+		if (!TestEqual(Suffix + TEXT(" 包含唯一可达 Wave Player"), Players.Num(), 1)) { return; }
+		const USoundNodeWavePlayer* Player = Players[0];
+		TestTrue(Suffix + TEXT(" 的 Wave Player 为叶子节点"), Player->ChildNodes.IsEmpty());
 		TestEqual(Suffix + TEXT(" 的 Wave Player 循环属性"), !!Player->bLooping, bLoops);
 		const USoundWave* Source = Player->GetSoundWave();
 		if (TestNotNull(Suffix + TEXT(" 的源录音"), Source))
