@@ -33,7 +33,8 @@ bool UCastleSkyIslandFixtureInteractComponent::ExecuteInteract(const FCastleSkyI
 	++InteractionCount;
 	const FString Message = FString::Printf(TEXT("空岛测试物件已交互 %d 次。"), InteractionCount);
 	UE_LOG(LogMoving_Castle, Display, TEXT("%s"), *Message);
-	if (GEngine) { GEngine->AddOnScreenDebugMessage(2026112301, 4.0f, FColor::Green, Message); }
+	// 录屏无屏显日志分支：屏蔽屏幕调试消息输出，仅保留日志记录。
+	// if (GEngine) { GEngine->AddOnScreenDebugMessage(2026112301, 4.0f, FColor::Green, Message); }
 	return true;
 }
 

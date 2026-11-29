@@ -21,7 +21,8 @@ namespace CastleSupportDemo
 	{
 		if (bSucceeded) { UE_LOG(LogMoving_Castle, Display, TEXT("支援塔验收：%s"), *Message); }
 		else { UE_LOG(LogMoving_Castle, Error, TEXT("支援塔验收：%s"), *Message); }
-		if (GEngine) { GEngine->AddOnScreenDebugMessage(INDEX_NONE, 10.0f, bSucceeded ? FColor::Cyan : FColor::Red, Message); }
+		// 录屏无屏显日志分支：屏蔽屏幕调试消息输出，仅保留日志记录。
+		// if (GEngine) { GEngine->AddOnScreenDebugMessage(INDEX_NONE, 10.0f, bSucceeded ? FColor::Cyan : FColor::Red, Message); }
 	}
 
 	/** 只在全新的 MainMap PIE 使用固定牌和实际资产；不会把调试布局存为关卡内容。 */

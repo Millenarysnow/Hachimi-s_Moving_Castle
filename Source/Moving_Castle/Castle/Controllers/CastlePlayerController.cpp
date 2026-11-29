@@ -1193,10 +1193,11 @@ void ACastlePlayerController::UnregisterShopFocusWidget(const UUserWidget& Widge
 void ACastlePlayerController::ShowGameplayMessage(const FString& Message, bool bSuccess) const
 {
 	UE_LOG(LogMoving_Castle, Log, TEXT("城堡操作：%s"), *Message);
-	if (GEngine != nullptr)
-	{
-		GEngine->AddOnScreenDebugMessage(20261108, 5.0f, bSuccess ? FColor::Cyan : FColor::Yellow, Message);
-	}
+	// 录屏无屏显日志分支：屏蔽屏幕调试消息输出，仅保留日志记录。
+	// if (GEngine != nullptr)
+	// {
+	// 	GEngine->AddOnScreenDebugMessage(20261108, 5.0f, bSuccess ? FColor::Cyan : FColor::Yellow, Message);
+	// }
 }
 
 void ACastlePlayerController::CastleAddGold(int32 Amount)

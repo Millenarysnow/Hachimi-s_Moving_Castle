@@ -622,10 +622,11 @@ bool UBuildingMergeComponent::FailMerge(const FString& Error)
 
 void UBuildingMergeComponent::ShowStatus(const FString& Message, const FColor& Color) const
 {
-	if (bShowStatusOnScreen && GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(reinterpret_cast<uint64>(this), 4.0f, Color, Message);
-	}
+	// 录屏无屏显日志分支：屏蔽屏幕调试消息输出。
+	// if (bShowStatusOnScreen && GEngine)
+	// {
+	// 	GEngine->AddOnScreenDebugMessage(reinterpret_cast<uint64>(this), 4.0f, Color, Message);
+	// }
 }
 
 void UBuildingMergeComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)

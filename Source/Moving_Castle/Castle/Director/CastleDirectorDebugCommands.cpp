@@ -33,7 +33,8 @@ namespace
 				: TEXT("CastleDamageMainTower 失败：参数必须是有限正数，且当前世界必须有存活主塔。");
 			if (bApplied) { UE_LOG(LogMoving_Castle, Display, TEXT("%s"), *Message); }
 			else { UE_LOG(LogMoving_Castle, Error, TEXT("%s"), *Message); }
-			if (GEngine) { GEngine->AddOnScreenDebugMessage(2026111705, 6.0f, bApplied ? FColor::Cyan : FColor::Red, Message); }
+			// 录屏无屏显日志分支：屏蔽屏幕调试消息输出，仅保留日志记录。
+			// if (GEngine) { GEngine->AddOnScreenDebugMessage(2026111705, 6.0f, bApplied ? FColor::Cyan : FColor::Red, Message); }
 		}));
 
 #if !UE_BUILD_SHIPPING
@@ -65,7 +66,8 @@ namespace
 			// 成功提示由导演统一发布。命令自身的参数和世界错误也要让 PIE 用户看见。
 			if (!bEntered && GEngine)
 			{
-				GEngine->AddOnScreenDebugMessage(INDEX_NONE, 6.0f, FColor::Red, Reason.ToString());
+				// 录屏无屏显日志分支：屏蔽屏幕调试消息输出，保留条件判断避免 bEntered 未使用告警。
+				// GEngine->AddOnScreenDebugMessage(INDEX_NONE, 6.0f, FColor::Red, Reason.ToString());
 			}
 		}));
 #endif

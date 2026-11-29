@@ -20,7 +20,8 @@ namespace CastleCombatDebug
 	{
 		if (bSuccess) { UE_LOG(LogMoving_Castle, Display, TEXT("%s"), *Message); }
 		else { UE_LOG(LogMoving_Castle, Error, TEXT("%s"), *Message); }
-		if (GEngine) { GEngine->AddOnScreenDebugMessage(INDEX_NONE, 8.0f, bSuccess ? FColor::Green : FColor::Red, Message); }
+		// 录屏无屏显日志分支：屏蔽屏幕调试消息输出，仅保留日志记录。
+		// if (GEngine) { GEngine->AddOnScreenDebugMessage(INDEX_NONE, 8.0f, bSuccess ? FColor::Green : FColor::Red, Message); }
 	}
 
 	FAutoConsoleCommandWithWorldAndArgs StartBattleCommand(TEXT("CastleStartBattle"),

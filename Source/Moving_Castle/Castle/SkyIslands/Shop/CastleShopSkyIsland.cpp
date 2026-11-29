@@ -559,7 +559,8 @@ void ACastleShopSkyIsland::CompleteSale(UCastleShopSkyIslandOffer& Offer)
 	Offer.MarkSold();
 	const FText Message = FText::Format(INVTEXT("已购买 {0}，支付 {1} 金币。"), Offer.ProductName, FText::AsNumber(Offer.Price));
 	UE_LOG(LogMoving_Castle, Display, TEXT("商店空岛 %s：%s"), *GetPathName(), *Message.ToString());
-	if (GEngine) { GEngine->AddOnScreenDebugMessage(INDEX_NONE, 4.0f, FColor::Green, Message.ToString()); }
+	// 录屏无屏显日志分支：屏蔽屏幕调试消息输出，仅保留日志记录。
+	// if (GEngine) { GEngine->AddOnScreenDebugMessage(INDEX_NONE, 4.0f, FColor::Green, Message.ToString()); }
 }
 
 #if !UE_BUILD_SHIPPING

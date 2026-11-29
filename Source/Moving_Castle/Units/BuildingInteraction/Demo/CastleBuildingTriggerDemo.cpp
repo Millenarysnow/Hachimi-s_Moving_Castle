@@ -235,20 +235,22 @@ void ACastleBuildingTriggerDemo::Tick(float DeltaSeconds)
 			EnemyStatus->SetText(FText::FromString(TEXT("Enemy defeated")));
 		}
 	}
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(static_cast<uint64>(GetUniqueID()), 0.0f, FColor::Yellow, FString::Printf(
-			TEXT("建筑进入演示 | NPC=%d | A 双格箭塔=%lld 次 | B 单格农田=%lld 次 | Enemy HP=%.0f\n停留、A 内跨格不增加；离开后再进入，箭塔逐发射击。"),
-			NPCCount, Buildings[0]->BuildingEffect->TriggerCount, Buildings[1]->BuildingEffect->TriggerCount,
-			DisplayedEnemyHealth));
-	}
+	// 录屏无屏显日志分支：屏蔽屏幕调试消息输出。
+	// if (GEngine)
+	// {
+	// 	GEngine->AddOnScreenDebugMessage(static_cast<uint64>(GetUniqueID()), 0.0f, FColor::Yellow, FString::Printf(
+	// 		TEXT("建筑进入演示 | NPC=%d | A 双格箭塔=%lld 次 | B 单格农田=%lld 次 | Enemy HP=%.0f\n停留、A 内跨格不增加；离开后再进入，箭塔逐发射击。"),
+	// 		NPCCount, Buildings[0]->BuildingEffect->TriggerCount, Buildings[1]->BuildingEffect->TriggerCount,
+	// 		DisplayedEnemyHealth));
+	// }
 }
 
 void ACastleBuildingTriggerDemo::Fail(const FText& Reason)
 {
 	Phase = -1;
 	UE_LOG(LogMoving_Castle, Error, TEXT("建筑进入演示失败：%s"), *Reason.ToString());
-	if (GEngine) { GEngine->AddOnScreenDebugMessage(static_cast<uint64>(GetUniqueID()), 60.0f, FColor::Red, Reason.ToString()); }
+	// 录屏无屏显日志分支：屏蔽屏幕调试消息输出，仅保留日志记录。
+	// if (GEngine) { GEngine->AddOnScreenDebugMessage(static_cast<uint64>(GetUniqueID()), 60.0f, FColor::Red, Reason.ToString()); }
 }
 
 void ACastleBuildingTriggerDemo::EndPlay(const EEndPlayReason::Type EndPlayReason)

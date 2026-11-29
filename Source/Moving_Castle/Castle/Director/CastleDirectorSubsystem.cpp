@@ -1701,7 +1701,8 @@ void UCastleDirectorSubsystem::ResetBattleControls(const bool bClearWorldPause)
 void UCastleDirectorSubsystem::ShowMessage(const FText& Message, const bool bError)
 {
 	StatusMessage = Message;
-	if (!bAutomation && GEngine) { GEngine->AddOnScreenDebugMessage(2026111704, 8.0f, bError ? FColor::Red : FColor::Yellow, Message.ToString()); }
+	// 录屏无屏显日志分支：屏蔽屏幕调试消息输出，保留 StatusMessage 供正式界面读取。
+	// if (!bAutomation && GEngine) { GEngine->AddOnScreenDebugMessage(2026111704, 8.0f, bError ? FColor::Red : FColor::Yellow, Message.ToString()); }
 }
 
 bool UCastleDirectorSubsystem::EnsurePresentation(FText& OutReason)

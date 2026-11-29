@@ -124,7 +124,8 @@ void ACastlePinballNPCSkyIsland::Tick(float DeltaSeconds)
 	{
 		ExitAimMode();
 		SetActorTickEnabled(false);
-		if (GEngine) { GEngine->AddOnScreenDebugMessage(INDEX_NONE, 6.0f, FColor::Red, Reason.ToString()); }
+		// 录屏无屏显日志分支：屏蔽屏幕调试消息输出。
+		// if (GEngine) { GEngine->AddOnScreenDebugMessage(INDEX_NONE, 6.0f, FColor::Red, Reason.ToString()); }
 	}
 	SyncScene();
 	RefreshStatus();
@@ -309,7 +310,8 @@ bool ACastlePinballNPCSkyIsland::CommitRecruit(int32 NPCIndex, FText& OutReason)
 	const FText Message = FText::Format(INVTEXT("NPC {0} 已招募，本局待命人数 {1}。"), NPCIndex + 1, Director->GetRunNPCCount());
 	if (StatusWidget) { StatusWidget->SetFeedback(Message); }
 	UE_LOG(LogMoving_Castle, Display, TEXT("弹珠机 %s：%s"), *GetPathName(), *Message.ToString());
-	if (GEngine) { GEngine->AddOnScreenDebugMessage(INDEX_NONE, 5.0f, FColor::Green, Message.ToString()); }
+	// 录屏无屏显日志分支：屏蔽屏幕调试消息输出，保留正式状态面板与日志记录。
+	// if (GEngine) { GEngine->AddOnScreenDebugMessage(INDEX_NONE, 5.0f, FColor::Green, Message.ToString()); }
 	return true;
 }
 

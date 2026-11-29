@@ -338,5 +338,6 @@ TStatId UCastleTowerDispatchSubsystem::GetStatId() const
 void UCastleTowerDispatchSubsystem::ShowMessage(const FText& Message, const bool bSuccess) const
 {
 	UE_LOG(LogMoving_Castle, Display, TEXT("%s"), *Message.ToString());
-	if (GEngine) { GEngine->AddOnScreenDebugMessage(2026112203, 4.0f, bSuccess ? FColor::Cyan : FColor::Yellow, Message.ToString()); }
+	// 录屏无屏显日志分支：屏蔽屏幕调试消息输出，仅保留日志记录。
+	// if (GEngine) { GEngine->AddOnScreenDebugMessage(2026112203, 4.0f, bSuccess ? FColor::Cyan : FColor::Yellow, Message.ToString()); }
 }

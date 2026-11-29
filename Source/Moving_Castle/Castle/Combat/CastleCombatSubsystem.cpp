@@ -85,7 +85,8 @@ namespace CastleCombat
 	}
 	void Screen(const FString& Message, const bool bSuccess)
 	{
-		if (GEngine) { GEngine->AddOnScreenDebugMessage(INDEX_NONE, 8.0f, bSuccess ? FColor::Green : FColor::Red, Message); }
+		// 录屏无屏显日志分支：屏蔽屏幕调试消息输出。
+		// if (GEngine) { GEngine->AddOnScreenDebugMessage(INDEX_NONE, 8.0f, bSuccess ? FColor::Green : FColor::Red, Message); }
 	}
 }
 

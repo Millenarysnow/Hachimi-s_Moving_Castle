@@ -78,7 +78,8 @@ bool UCastleRestSkyIslandStation::ExecuteInteract(const FCastleSkyIslandInteract
 	// 灰色台座、准星提示和领取消息共同表达已领取状态。
 	for (int32 Slot = 0; Slot < GetNumMaterials(); ++Slot) { SetMaterial(Slot, Tint); }
 	UE_LOG(LogMoving_Castle, Display, TEXT("休息空岛 %s：%s"), *Island->GetPathName(), *Message.ToString());
-	if (GEngine) { GEngine->AddOnScreenDebugMessage(INDEX_NONE, 4.0f, FColor::Green, Message.ToString()); }
+	// 录屏无屏显日志分支：屏蔽屏幕调试消息输出，仅保留日志记录。
+	// if (GEngine) { GEngine->AddOnScreenDebugMessage(INDEX_NONE, 4.0f, FColor::Green, Message.ToString()); }
 	return true;
 }
 

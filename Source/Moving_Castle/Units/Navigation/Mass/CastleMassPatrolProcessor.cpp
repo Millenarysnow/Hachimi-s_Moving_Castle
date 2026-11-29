@@ -251,7 +251,8 @@ void UCastleMassPatrolProcessor::Execute(FMassEntityManager& EntityManager, FMas
 		// 只在新版本绑定失败时汇总一次；不每帧刷屏，也不偷偷传送或退回直线穿障碍。
 		const FString Message = FString::Printf(TEXT("NPC 巡逻：%d 个单位距当前共享路段超过 50 cm，已停止。请将生成器设为沿共享路线生成，或调整路径点覆盖这些单位。"), NewlyBlocked.Load());
 		UE_LOG(LogMoving_Castle, Warning, TEXT("%s"), *Message);
-		if (GEngine) { GEngine->AddOnScreenDebugMessage(2026111101, 8.0f, FColor::Yellow, Message); }
+		// 录屏无屏显日志分支：屏蔽屏幕调试消息输出，仅保留日志记录。
+		// if (GEngine) { GEngine->AddOnScreenDebugMessage(2026111101, 8.0f, FColor::Yellow, Message); }
 	}
 	if (InvalidLadderSettings.Load() > 0)
 	{

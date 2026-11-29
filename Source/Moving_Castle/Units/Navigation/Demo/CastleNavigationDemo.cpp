@@ -179,17 +179,19 @@ void ACastleNavigationDemo::Tick(float DeltaSeconds)
 		}
 	}
 	if (Phase == 1 && !bAutomation && GetWorld()->GetTimeSeconds() - ReadyTime >= 4.0) { StartMerge(); }
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(reinterpret_cast<uint64>(this), 0.1f, Phase < 0 ? FColor::Red : FColor::Cyan,
-			FString::Printf(TEXT("Shared NavMesh | Phase %d | Animations %d | Refresh %d | Path queries %d | Version %d\nGreen: ONE shared path, yellow: path corners. Assembly -> route -> merge -> new route."), Phase,
-				Navigation->ActiveChangeCount, Navigation->RefreshCount, Navigation->PathQueryCount, Navigation->NavigationRevision));
-	}
+	// 录屏无屏显日志分支：屏蔽屏幕调试消息输出。
+	// if (GEngine)
+	// {
+	// 	GEngine->AddOnScreenDebugMessage(reinterpret_cast<uint64>(this), 0.1f, Phase < 0 ? FColor::Red : FColor::Cyan,
+	// 		FString::Printf(TEXT("Shared NavMesh | Phase %d | Animations %d | Refresh %d | Path queries %d | Version %d\nGreen: ONE shared path, yellow: path corners. Assembly -> route -> merge -> new route."), Phase,
+	// 			Navigation->ActiveChangeCount, Navigation->RefreshCount, Navigation->PathQueryCount, Navigation->NavigationRevision));
+	// }
 }
 
 void ACastleNavigationDemo::StopWithError(const FString& Error)
 {
 	Phase = -1;
 	UE_LOG(LogMoving_Castle, Error, TEXT("导航演示失败：%s"), *Error);
-	if (GEngine) { GEngine->AddOnScreenDebugMessage(-1, 30.0f, FColor::Red, Error); }
+	// 录屏无屏显日志分支：屏蔽屏幕调试消息输出，仅保留日志记录。
+	// if (GEngine) { GEngine->AddOnScreenDebugMessage(-1, 30.0f, FColor::Red, Error); }
 }

@@ -299,11 +299,12 @@ void ABuildingMergeDemo::StopWithError(const FString& Message)
 		// 自动验收失败也应退出并提供非零状态，避免留下阻挡下一次编译的游戏/编辑器进程。
 		FPlatformMisc::RequestExitWithStatus(false, 1);
 	}
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(reinterpret_cast<uint64>(this), 12.0f, FColor::Red,
-			FString::Printf(TEXT("合并演示停止：%s"), *Message));
-	}
+	// 录屏无屏显日志分支：屏蔽屏幕调试消息输出，仅保留日志记录。
+	// if (GEngine)
+	// {
+	// 	GEngine->AddOnScreenDebugMessage(reinterpret_cast<uint64>(this), 12.0f, FColor::Red,
+	// 		FString::Printf(TEXT("合并演示停止：%s"), *Message));
+	// }
 }
 
 void ABuildingMergeDemo::EndPlay(const EEndPlayReason::Type EndPlayReason)

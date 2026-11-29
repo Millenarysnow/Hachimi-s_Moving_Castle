@@ -2715,9 +2715,10 @@ void ACastleBoard::DestroyGroundTileActors()
 void ACastleBoard::ShowPrototypeMessage(const FString& Message, const FColor& Color) const
 {
 	UE_LOG(LogMoving_Castle, Log, TEXT("原型操作：%s"), *Message);
-	if (GEngine != nullptr)
-	{
-		GEngine->AddOnScreenDebugMessage(20261107, 5.0f, Color, Message);
-	}
+	// 录屏无屏显日志分支：屏蔽屏幕调试消息输出，仅保留日志记录。
+	// if (GEngine != nullptr)
+	// {
+	// 	GEngine->AddOnScreenDebugMessage(20261107, 5.0f, Color, Message);
+	// }
 }
 

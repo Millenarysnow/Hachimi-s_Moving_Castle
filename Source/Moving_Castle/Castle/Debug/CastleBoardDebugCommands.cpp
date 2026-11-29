@@ -10,7 +10,8 @@ namespace CastleBoardDebug
  /** 屏幕反馈与日志分开，失败日志由具体操作保留规则要求的严重级别。 */
  void Screen(const FString& Text, bool bSuccess)
  {
-  if (GEngine) { GEngine->AddOnScreenDebugMessage(-1, 6.f, bSuccess ? FColor::Green : FColor::Red, Text); }
+  // 录屏无屏显日志分支：屏蔽屏幕调试消息输出。
+  // if (GEngine) { GEngine->AddOnScreenDebugMessage(-1, 6.f, bSuccess ? FColor::Green : FColor::Red, Text); }
  }
  /** 零个或多个都明确报错，绝不任取一个棋盘。 */
  ACastleBoard* FindUnique(UWorld* World)

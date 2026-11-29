@@ -356,10 +356,11 @@ bool UAssemblyFlightComponent::FailAssembly(const FString& Error)
 
 void UAssemblyFlightComponent::ShowStatus(const FString& Message, const FColor& Color) const
 {
-	if (bShowStatusOnScreen && GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(static_cast<uint64>(GetUniqueID()), 5.0f, Color, Message);
-	}
+	// 录屏无屏显日志分支：屏蔽屏幕调试消息输出。
+	// if (bShowStatusOnScreen && GEngine)
+	// {
+	// 	GEngine->AddOnScreenDebugMessage(static_cast<uint64>(GetUniqueID()), 5.0f, Color, Message);
+	// }
 }
 
 void UAssemblyFlightComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)

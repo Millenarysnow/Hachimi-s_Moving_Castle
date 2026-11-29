@@ -20,7 +20,8 @@ namespace
 	{
 		if (bError) { UE_LOG(LogMoving_Castle, Error, TEXT("弹珠机验收：%s"), *Reason.ToString()); }
 		else { UE_LOG(LogMoving_Castle, Display, TEXT("弹珠机验收：%s"), *Reason.ToString()); }
-		if (GEngine) { GEngine->AddOnScreenDebugMessage(INDEX_NONE, 6.f, bError ? FColor::Red : FColor::Cyan, Reason.ToString()); }
+		// 录屏无屏显日志分支：屏蔽屏幕调试消息输出，仅保留日志记录。
+		// if (GEngine) { GEngine->AddOnScreenDebugMessage(INDEX_NONE, 6.f, bError ? FColor::Red : FColor::Cyan, Reason.ToString()); }
 	}
 
 	// 验收命令仅针对单机 PIE 编辑阶段，使用本局金币和 NPC 待命池。

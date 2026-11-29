@@ -609,5 +609,6 @@ void ACastlePatrolRoute::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void ACastlePatrolRoute::ShowMessage(const FString& Message, bool bSuccess) const
 {
 	UE_LOG(LogMoving_Castle, Log, TEXT("NPC 路径编辑：%s"), *Message);
-	if (GEngine) { GEngine->AddOnScreenDebugMessage(2026111102, 8.0f, bSuccess ? FColor::Cyan : FColor::Yellow, Message); }
+	// 录屏无屏显日志分支：屏蔽屏幕调试消息输出，仅保留日志记录。
+	// if (GEngine) { GEngine->AddOnScreenDebugMessage(2026111102, 8.0f, bSuccess ? FColor::Cyan : FColor::Yellow, Message); }
 }
