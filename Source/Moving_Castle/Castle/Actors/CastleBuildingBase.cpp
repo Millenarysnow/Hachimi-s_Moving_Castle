@@ -55,7 +55,7 @@ ACastleBuildingBase::ACastleBuildingBase(const FObjectInitializer& ObjectInitial
 	// 所有建筑共享原有连续飞入实现；只有棋盘放置流程有权起播，避免预览/升级模型误播。
 	AssemblyFlight->bAutoPlay = false;
 	// 普通房间与功能房间使用同一放置起飞延迟，通用飞入组件的默认值不变。
-	AssemblyFlight->StartDelay = 0.7;
+	AssemblyFlight->StartDelay = 0.76;
 	AssemblyFlight->ExcludedComponentTag = TEXT("MergeExclude");
 
 	// 硬引用作者贴花，确保楼板材质和功能、数字图集随建筑进入 Cook。
