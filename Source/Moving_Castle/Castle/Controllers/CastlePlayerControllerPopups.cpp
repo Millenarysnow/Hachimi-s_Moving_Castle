@@ -6,11 +6,18 @@
 #include "Blueprint/GameViewportSubsystem.h"
 #include "CastleBoard.h"
 #include "CastleBuildingBase.h"
+#include "Castle/Director/CastleDirectorSubsystem.h"
+#include "Castle/GameModes/CastleGameMode.h"
+#include "Castle/GameModes/CastleRuntimeAssetsDataAsset.h"
 #include "Castle/Guide/CastleGuideSubsystem.h"
+#include "Castle/Loading/CastleLoadingScreenSubsystem.h"
+#include "Castle/Tutorial/CastleTutorialDirector.h"
 #include "Castle/UI/Common/CastleBuildingDemolishMenuWidget.h"
 #include "Castle/UI/Common/CastleControlSettingsWidget.h"
 #include "Castle/Visuals/CastleFloatingSwaySubsystem.h"
+#include "CastleShopComponent.h"
 #include "Engine/GameInstance.h"
+#include "Engine/World.h"
 #include "Interaction/CastlePatrolRoute.h"
 #include "Kismet/GameplayStatics.h"
 #include "Moving_Castle.h"
@@ -239,4 +246,90 @@ void ACastlePlayerController::EndTemporaryHUDPointer()
 	bHoldingTemporaryHUDPointer = false;
 	// 已从 HUD 打开的模态仍持有输入，松 Alt 时不抢它的焦点。
 	if (!bModalInputActive && !BuildingDemolishMenu) { RefreshModalInput(true); }
+}
+
+bool ACastlePlayerController::RequestReturnToMainMenu(FText& OutReason)
+{
+	OutReason = FText::GetEmpty();
+	UWorld* World = GetWorld();
+	UCastleLoadingScreenSubsystem* Loading = UCastleLoadingScreenSubsystem::Get(World);
+	if (!World || !Loading)
+	{
+		OutReason = FText::FromString(FString::Printf(
+			TEXT("控制器 %s 返回主菜单失败：当前世界或加载子系统无效。"), *GetPathName()));
+		UE_LOG(LogMoving_Castle, Error, TEXT("%s"), *OutReason.ToString());
+		ShowDirectorMessage(OutReason);
+		return false;
+	}
+	// 正在执行跨图旅行时忽略重复点击，保持已有加载遮罩继续屏蔽输入。
+	if (Loading->IsTravelInProgress())
+	{
+		return false;
+	}
+
+	const UCastleRuntimeAssetsDataAsset* RuntimeAssets = ACastleGameMode::ResolveRuntimeAssets(World, &OutReason);
+	if (!RuntimeAssets)
+	{
+		ShowDirectorMessage(OutReason);
+		return false;
+	}
+	const FString MainMenuMapPath = RuntimeAssets->MainMenuMap.ToSoftObjectPath().GetLongPackageName();
+	if (MainMenuMapPath.IsEmpty())
+	{
+		OutReason = FText::FromString(FString::Printf(
+			TEXT("全局运行时资产配置 %s 未配置有效的主菜单地图 MainMenuMap，无法返回主菜单。"),
+			*RuntimeAssets->GetPathName()));
+		UE_LOG(LogMoving_Castle, Error, TEXT("%s"), *OutReason.ToString());
+		ShowDirectorMessage(OutReason);
+		return false;
+	}
+
+	FString TravelError;
+	const bool bAccepted = Loading->TravelToMap(
+		FName(*MainMenuMapPath),
+		TravelError,
+		FSimpleDelegate::CreateWeakLambda(this, [this, MainMenuMapPath]()
+		{
+			bHoldingTemporaryHUDPointer = false;
+			ClearHoverHighlight();
+			CloseDialogueAndGuideForWorldEnd();
+			RemoveBuildingDemolishWidget();
+			RemoveControlSettingsWidget();
+			if (IsValid(Shop) && Shop->IsShopOpen())
+			{
+				Shop->CloseShop();
+			}
+			if (UWorld* ActiveWorld = GetWorld())
+			{
+				if (UCastleDirectorSubsystem* Director = ActiveWorld->GetSubsystem<UCastleDirectorSubsystem>())
+				{
+					Director->PrepareForReturnToMainMenu();
+				}
+				if (ACastleTutorialDirector* Tutorial = Cast<ACastleTutorialDirector>(
+					UGameplayStatics::GetActorOfClass(ActiveWorld, ACastleTutorialDirector::StaticClass())))
+				{
+					Tutorial->PrepareForReturnToMainMenu();
+				}
+				// 兜底解除世界暂停与倍速状态，确保加载过渡和目标主菜单不受旧对局时间状态影响。
+				if (ActiveWorld->IsPaused())
+				{
+					SetPause(false);
+				}
+				UGameplayStatics::SetGlobalTimeDilation(ActiveWorld, 1.0f);
+			}
+			UE_LOG(LogMoving_Castle, Display, TEXT("控制器 %s 通过左下角主菜单按钮返回 %s。"),
+				*GetPathName(), *MainMenuMapPath);
+		}),
+		FCastleLoadingFailure::CreateWeakLambda(this, [this](const FString& Detail)
+		{
+			ShowDirectorMessage(FText::FromString(Detail));
+		}));
+
+	if (!TravelError.IsEmpty())
+	{
+		OutReason = FText::FromString(TravelError);
+		ShowDirectorMessage(OutReason);
+		return false;
+	}
+	return bAccepted;
 }

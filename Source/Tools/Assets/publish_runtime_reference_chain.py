@@ -75,6 +75,7 @@ def configure_runtime_assets_data_asset():
     da.set_editor_property("hover_outline_material", load_asset_strict("/Game/MovingCastle/Rendering/PostProcess/M_PP_HoverOutline"))
     da.set_editor_property("patrol_line_mesh", load_asset_strict("/Game/PathTracer/Meshes/SM_Cylinder_Line"))
     da.set_editor_property("patrol_line_material", load_asset_strict("/Game/MovingCastle/FX/Navigation/MI_CastlePatrolLine"))
+    da.set_editor_property("main_menu_map", load_asset_strict("/Game/MovingCastle/Maps/StartMenu"))
     require(unreal.EditorAssetLibrary.save_loaded_asset(da, False), "保存 DA_CastleRuntimeAssets 失败")
     unreal.log("已保存 /Game/MovingCastle/Data/DA_CastleRuntimeAssets")
     return da

@@ -587,6 +587,25 @@ bool ACastleTutorialDirector::CompleteTutorial(FText& OutReason)
 	return bAccepted;
 }
 
+void ACastleTutorialDirector::PrepareForReturnToMainMenu()
+{
+	if (auto* Audio = UCastleAudioSubsystem::GetForWorld(GetWorld()))
+	{
+		Audio->StopDialogueVoice();
+	}
+	if (Controller && HUD)
+	{
+		SetShopAvailability(false);
+	}
+	else if (Controller)
+	{
+		Controller->SetTutorialShopAccess(false);
+	}
+	EndTutorialDispatch();
+	RemoveTutorialPresentation();
+	SetActorTickEnabled(false);
+}
+
 void ACastleTutorialDirector::Fail(const FText& Reason)
 {
 	EndTutorialDispatch();

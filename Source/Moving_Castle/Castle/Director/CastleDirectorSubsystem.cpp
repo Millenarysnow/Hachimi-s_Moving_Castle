@@ -1609,6 +1609,28 @@ void UCastleDirectorSubsystem::RestartCurrentMap()
 	}
 }
 
+void UCastleDirectorSubsystem::PrepareForReturnToMainMenu()
+{
+	if (!bRunning)
+	{
+		return;
+	}
+	if (MenuRecorder)
+	{
+		MenuRecorder->Stop();
+	}
+	if (Phase == ECastleDirectorPhase::Battle)
+	{
+		FText RecallReason;
+		if (!RecallBattleNPCs(RecallReason))
+		{
+			UE_LOG(LogMoving_Castle, Error, TEXT("返回主菜单前回收战斗 NPC 失败：%s"), *RecallReason.ToString());
+		}
+	}
+	// 立即解除战斗暂停并恢复 1x 全局时间缩放，避免加载过渡或目标主菜单继承旧时间状态。
+	ResetBattleControls(true);
+}
+
 bool UCastleDirectorSubsystem::ToggleBattlePause()
 {
 	return SetBattlePaused(!bBattlePaused);

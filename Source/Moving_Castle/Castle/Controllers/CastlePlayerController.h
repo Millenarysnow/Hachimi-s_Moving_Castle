@@ -98,6 +98,8 @@ public:
 	/** B 键切换商店；首次打开初始化商品，关闭后恢复中心指针建造。 */
 	UFUNCTION(BlueprintCallable, Category = "移动城堡|商店")
 	void ToggleShop();
+	/** 响应 HUD 左下角主菜单按钮，通过正式加载界面返回 DA_CastleRuntimeAssets 配置的主菜单地图。 */
+	bool RequestReturnToMainMenu(FText& OutReason);
 	/** 只由教学导演设置，普通关卡继续采用原访问权限。 */
 	/** 教学对话期间暂停现有商店控件的输入，保留货架和本次商店会话。 */
 	void SetTutorialShopAccess(bool bAllowed);

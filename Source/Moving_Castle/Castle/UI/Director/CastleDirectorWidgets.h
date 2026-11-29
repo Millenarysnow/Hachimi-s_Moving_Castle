@@ -76,6 +76,10 @@ public:
 	ECastleHUDScreenMode GetCurrentScreenMode() const { return CurrentScreenMode; }
 	const UCastleClippedProgressBarWidget* GetHealthBar() const;
 	const UCastleClippedProgressBarWidget* GetBattleBar() const;
+#if WITH_DEV_AUTOMATION_TESTS
+	/** 自动化测试直接读取左下角主菜单按钮，沿正式委托路径验证返回主菜单流程。 */
+	UCastleHUDIconButtonWidget* GetMainMenuButtonForAutomation() const { return MainMenuButton; }
+#endif
 
 protected:
 	virtual void NativeOnInitialized() override;

@@ -34,5 +34,9 @@ bool UCastleRuntimeAssetsDataAsset::Validate(FText& OutReason) const
 	if (!IsValid(HoverOutlineMaterial)) { return Reject(TEXT("HoverOutlineMaterial")); }
 	if (!IsValid(PatrolLineMesh)) { return Reject(TEXT("PatrolLineMesh")); }
 	if (!IsValid(PatrolLineMaterial)) { return Reject(TEXT("PatrolLineMaterial")); }
+	if (MainMenuMap.IsNull() || MainMenuMap.ToSoftObjectPath().GetLongPackageName().IsEmpty())
+	{
+		return Reject(TEXT("MainMenuMap"));
+	}
 	return true;
 }

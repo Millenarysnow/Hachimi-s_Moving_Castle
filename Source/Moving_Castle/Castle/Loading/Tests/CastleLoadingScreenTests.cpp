@@ -1,12 +1,21 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
+#include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Castle/Automation/CastlePIEAutomation.h"
+#include "Castle/Controllers/CastlePlayerController.h"
+#include "Castle/Dialogue/CastleDialogueSubsystem.h"
+#include "Castle/Director/CastleDirectorSubsystem.h"
+#include "Castle/Guide/CastleGuideSubsystem.h"
 #include "Castle/Loading/CastleLoadingScreenDataAsset.h"
 #include "Castle/Loading/CastleLoadingScreenSubsystem.h"
 #include "Castle/Loading/SCastleLoadingScreenWidget.h"
 #include "Castle/MainMenu/CastleMenuController.h"
+#include "Castle/Tutorial/CastleTutorialDirector.h"
+#include "Castle/UI/Common/CastleHUDControls.h"
+#include "Castle/UI/Director/CastleDirectorWidgets.h"
 #include "Engine/GameInstance.h"
 #include "HAL/FileManager.h"
+#include "Kismet/GameplayStatics.h"
 #include "UnrealClient.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCastleLoadingAssetsTest, "MovingCastle.UI.LoadingScreen.Assets",
@@ -148,6 +157,109 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCastleLoadingTutorialTravelTest, "MovingCastle
 bool FCastleLoadingTutorialTravelTest::RunTest(const FString& Parameters)
 {
 	return CheckTravel(*this, true);
+}
+
+namespace
+{
+	bool CheckReturnToMainMenuFromHUD(FAutomationTestBase& Test, bool bTutorial)
+	{
+		using namespace CastlePIEAutomation;
+		const TCHAR* SourceMapPath = bTutorial ? TEXT("/Game/MovingCastle/Maps/TutorialMap") : TEXT("/Game/MovingCastle/Maps/MainMap");
+		if (!StartPIE(Test, SourceMapPath, FIntPoint(1280, 830)))
+		{
+			return false;
+		}
+		FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FFunctionLatentCommand>(
+			[&Test, bTutorial, Deadline = FPlatformTime::Seconds() + 90.0, bClicked = false]() mutable
+		{
+			if (FPlatformTime::Seconds() > Deadline)
+			{
+				Test.AddError(bTutorial ? TEXT("新手教程点击左下角主菜单按钮返回超时。") : TEXT("正式局点击左下角主菜单按钮返回超时。"));
+				return true;
+			}
+			UWorld* World = GEditor->PlayWorld;
+			if (!World) { return false; }
+			auto* Loading = UCastleLoadingScreenSubsystem::Get(World);
+			if (!Test.TestNotNull(TEXT("PIE 注册共享加载子系统"), Loading)) { return true; }
+
+			if (!bClicked)
+			{
+				if (bTutorial)
+				{
+					auto* Tutorial = Cast<ACastleTutorialDirector>(
+						UGameplayStatics::GetActorOfClass(World, ACastleTutorialDirector::StaticClass()));
+					if (!Tutorial || Tutorial->GetCurrentStep() < 1) { return false; }
+					// 推进 S1 初始对话与百科弹窗，使玩家回到可点击左下角 HUD 按钮的常态。
+					if (auto* Dialogue = World->GetGameInstance()->GetSubsystem<UCastleDialogueSubsystem>();
+						Dialogue && Dialogue->IsDialoguePlaying())
+					{
+						Dialogue->AdvanceDialogueForAutomation();
+						return false;
+					}
+					if (auto* Guide = World->GetGameInstance()->GetSubsystem<UCastleGuideSubsystem>();
+						Guide && Guide->HasOpenModal())
+					{
+						Guide->CloseCurrentModal();
+						return false;
+					}
+				}
+				else
+				{
+					auto* Director = World->GetSubsystem<UCastleDirectorSubsystem>();
+					if (!Director || !Director->IsRunning()) { return false; }
+				}
+
+				TArray<UUserWidget*> HUDWidgets;
+				UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, HUDWidgets, UCastleDirectorHUDWidget::StaticClass(), false);
+				UCastleDirectorHUDWidget* HUD = HUDWidgets.IsEmpty() ? nullptr : Cast<UCastleDirectorHUDWidget>(HUDWidgets[0]);
+				if (!HUD) { return false; }
+				UCastleHUDIconButtonWidget* MainMenuButton = HUD->GetMainMenuButtonForAutomation();
+				if (!Test.TestNotNull(TEXT("主界面 HUD 已绑定左下角主菜单按钮"), MainMenuButton)) { return true; }
+				if (!Test.TestTrue(TEXT("左下角主菜单按钮已绑定点击委托"), MainMenuButton->OnButtonClicked.IsBound())) { return true; }
+
+				MainMenuButton->OnButtonClicked.Broadcast();
+				Test.TestTrue(TEXT("点击主菜单按钮当帧即启动加载界面"), Loading->IsTravelInProgress());
+				bClicked = true;
+				return false;
+			}
+
+			if (!World->GetMapName().EndsWith(TEXT("StartMenu")) || Loading->IsTravelInProgress())
+			{
+				return false;
+			}
+			auto* Menu = Cast<ACastleMenuController>(World->GetFirstPlayerController());
+			if (!Menu || !Menu->IsMenuReady())
+			{
+				return false;
+			}
+			Test.TestFalse(TEXT("返回主菜单后世界未处于暂停态"), World->IsPaused());
+			Test.TestTrue(TEXT("返回主菜单后全局时间缩放恢复为 1x"),
+				FMath::IsNearlyEqual(UGameplayStatics::GetGlobalTimeDilation(World), 1.0f));
+			auto* Dialogue = World->GetGameInstance()->GetSubsystem<UCastleDialogueSubsystem>();
+			auto* Guide = World->GetGameInstance()->GetSubsystem<UCastleGuideSubsystem>();
+			Test.TestFalse(TEXT("返回主菜单后不残留对话状态"), Dialogue && Dialogue->IsDialoguePlaying());
+			Test.TestFalse(TEXT("返回主菜单后不残留百科模态"), Guide && Guide->HasOpenModal());
+			return true;
+		}));
+		FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FFunctionLatentCommand>(StopPIE()));
+		return true;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCastleReturnToMainMenuFromMainMapTest, "MovingCastle.UI.LoadingScreen.ReturnToMainMenu.MainMap",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCastleReturnToMainMenuFromMainMapTest::RunTest(const FString& Parameters)
+{
+	return CheckReturnToMainMenuFromHUD(*this, false);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCastleReturnToMainMenuFromTutorialMapTest, "MovingCastle.UI.LoadingScreen.ReturnToMainMenu.TutorialMap",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCastleReturnToMainMenuFromTutorialMapTest::RunTest(const FString& Parameters)
+{
+	return CheckReturnToMainMenuFromHUD(*this, true);
 }
 
 #endif

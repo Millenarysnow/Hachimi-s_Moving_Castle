@@ -13,6 +13,7 @@ class UCastleGuideDataAsset;
 class UCastleGuidePopupWidget;
 class UMaterialInterface;
 class UStaticMesh;
+class UWorld;
 
 /**
  * 玩法世界全局共享资产配置表。
@@ -57,6 +58,10 @@ public:
 	/** 巡逻路径可视化使用的虚线流动材质。 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "渲染与导航")
 	TObjectPtr<UMaterialInterface> PatrolLineMaterial;
+
+	/** 玩法与教程界面左下角“回到主菜单”按钮跳转的目标主菜单地图。 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "流程")
+	TSoftObjectPtr<UWorld> MainMenuMap;
 
 	/** 核对所有必需强引用是否完整有效；缺失时写明资产名与具体字段，不提供替代资源。 */
 	bool Validate(FText& OutReason) const;

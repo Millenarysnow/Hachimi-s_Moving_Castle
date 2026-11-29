@@ -440,7 +440,15 @@ void UCastleDirectorHUDWidget::HandleSettingsClicked()
 
 void UCastleDirectorHUDWidget::HandleMainMenuClicked()
 {
-	UE_LOG(LogMoving_Castle, Display, TEXT("主界面 HUD：点击主菜单按钮（后端界面暂未实现）。"));
+	ACastlePlayerController* Controller = GetOwningPlayer<ACastlePlayerController>();
+	if (!IsValid(Controller))
+	{
+		UE_LOG(LogMoving_Castle, Error, TEXT("主界面 HUD %s 返回主菜单失败：缺少有效的 ACastlePlayerController。"),
+			*GetClass()->GetPathName());
+		return;
+	}
+	FText Failure;
+	Controller->RequestReturnToMainMenu(Failure);
 }
 
 void UCastleDirectorHUDWidget::HandleBuildUndoClicked()

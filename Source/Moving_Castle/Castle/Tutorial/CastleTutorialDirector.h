@@ -33,6 +33,8 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	void ChooseCopyReward();
 	void ClaimCopyReward();
+	/** 玩家主动点击返回主菜单时立即中止教程推进、回收出兵并撤下教程界面。 */
+	void PrepareForReturnToMainMenu();
 	int32 GetCurrentStep() const { return Step; }
 	bool HasCompletedTutorial() const { return bCompleted; }
 	bool HasShownDispatchBubble() const { return bDispatched; }

@@ -96,6 +96,8 @@ public:
 	void HandleNodeTouched(ACastleDirectorNodeActor* Node);
 	bool TryChooseReward(ECastleDirectorReward Reward, FText& OutReason);
 	void RestartCurrentMap();
+	/** 返回主菜单切图前释放录制、回收战斗 NPC 并恢复暂停与倍速状态。 */
+	void PrepareForReturnToMainMenu();
 
 	/** 战斗期暂停/继续与 1x/2x 倍速的唯一业务入口；退出战斗时自动恢复运行与 1x 速度。 */
 	bool ToggleBattlePause();
