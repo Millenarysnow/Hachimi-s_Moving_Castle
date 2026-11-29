@@ -944,6 +944,8 @@ ACastleBuildingBase* ACastleBoard::PlaceBuildingInternal(const FIntVector& Coord
 			NewBuilding->Destroy();
 			return nullptr;
 		}
+		// 放置校验、占格提交且飞入动画成功起播后立即触发建造音效，避免等待飞入结束造成体感滞后。
+		UCastleAudioSubsystem::PlaySFX(GetWorld(), ECastleSFXEvent::Build);
 		return NewBuilding;
 	}
 
@@ -981,8 +983,6 @@ void ACastleBoard::HandlePlacementFinished(UAssemblyFlightComponent* Flight, con
 		return;
 	}
 	Building->SetPlacementComplete(true);
-	// 飞入并提交有效占格后才反馈建造成功。
-	UCastleAudioSubsystem::PlaySFX(GetWorld(), ECastleSFXEvent::Build);
 	UE_LOG(LogMoving_Castle, Display, TEXT("放置飞入完成，开始检查合并 [%s]。"), *Building->GetName());
 	if (Request.bTryMerge) { ReadyMergeRequests.Add(Building, Request.Origin); }
 	ResolveReadyMerges();

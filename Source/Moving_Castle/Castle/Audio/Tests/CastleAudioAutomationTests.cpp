@@ -6,14 +6,19 @@
 #include "Audio/CastleBGMAudioConfigDataAsset.h"
 #include "Audio/CastleSFXAudioConfigDataAsset.h"
 #include "Audio/CastleVoiceAudioConfigDataAsset.h"
+#include "Castle/Actors/CastleBoard.h"
+#include "Castle/Actors/CastleBuildingBase.h"
+#include "Castle/Automation/CastleBuildingTestUtilities.h"
 #include "Castle/Automation/CastlePIEAutomation.h"
 #include "Castle/Components/CastleMainTowerComponent.h"
 #include "Castle/Controllers/CastlePlayerController.h"
 #include "Castle/Dialogue/CastleDialogueScriptDataAsset.h"
 #include "Castle/Dialogue/CastleDialogueSubsystem.h"
 #include "Castle/Director/CastleDirectorSubsystem.h"
+#include "Castle/Placement/CastleTowerSideGridComponent.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "Kismet/GameplayStatics.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/PackageName.h"
 #include "Sound/SoundCue.h"
@@ -208,7 +213,44 @@ bool FCastleAudioRuntimeHooksTest::RunTest(const FString&)
 		Audio->PlaySFX(ECastleSFXEvent::Button);
 		TestEqual(TEXT("无音频设备仍提交音效请求"), Audio->GetLastPlayedSFX(), ECastleSFXEvent::Button);
 
+		// 验证建造音效在玩家放置提交且飞入起播当帧立即触发，拒绝放置或飞入落定时不重复触发。
+		ACastleBoard* Board = Cast<ACastleBoard>(UGameplayStatics::GetActorOfClass(World, ACastleBoard::StaticClass()));
+		if (!TestNotNull(TEXT("MainMap 存在正式棋盘"), Board)) { return true; }
+		const FIntVector Base = Board->GetBoardCenterCoordinate();
+		const FVector Center = Board->GetGridWorldLocation(Base);
+		FCastleGridCursorTarget Target;
+		const FVector RayStart = Center + FVector(1.0, 0.0, 0.0) * Board->CellSize * 2.0;
+		if (!TestTrue(TEXT("解析正式主塔侧格用于建造音效时机验证"),
+			Board->TryResolveGridCursorTarget(RayStart, Center, Target)
+			&& Target.Surface == ECastleGridCursorSurface::MainTowerSide))
+		{
+			return true;
+		}
+		const FCastleTowerSideCell* SideCell = Board->FindTowerSideCell(Target.Cell, Target.Face);
+		if (!TestNotNull(TEXT("查询主塔侧格色号"), SideCell)) { return true; }
+		FCastleBuildingDescriptor BuildCard;
+		BuildCard.Definition = Board->FindBuildingDefinition(ECastleBuildingType::NormalRoom);
+		BuildCard.Level = 1;
+		BuildCard.Color = SideCell->Color;
+		BuildCard.Number = SideCell->Number;
 		FText Reason;
+		ACastleBuildingBase* PlacedBuilding = Board->PlaceBuildingAtCursor(Target, BuildCard, false, Reason);
+		if (!TestNotNull(TEXT("在塔侧放置普通房验证建造音效"), PlacedBuilding))
+		{
+			AddError(Reason.ToString());
+			return true;
+		}
+		TestFalse(TEXT("放置返回当帧建筑仍处于飞入装配中"), PlacedBuilding->bHasCompletedPlacement);
+		TestEqual(TEXT("建造音效在放置成功起播飞入的当帧立即播放"), Audio->GetLastPlayedSFX(), ECastleSFXEvent::Build);
+
+		Audio->PlaySFX(ECastleSFXEvent::Button);
+		TestNull(TEXT("重复放置到已占格被拒绝"), Board->PlaceBuildingAtCursor(Target, BuildCard, false, Reason));
+		TestEqual(TEXT("放置被拒绝不触发建造音效"), Audio->GetLastPlayedSFX(), ECastleSFXEvent::Button);
+
+		Audio->PlaySFX(ECastleSFXEvent::Button);
+		TestTrue(TEXT("推进新放置建筑完成飞入装配"), CastleBuildingTests::CompletePlacement(PlacedBuilding));
+		TestEqual(TEXT("飞入完成落定时不再延迟或重复播放建造音效"), Audio->GetLastPlayedSFX(), ECastleSFXEvent::Button);
+
 		if (!TestTrue(TEXT("正式语音剧本启动"), Dialogue->PlayScript(Opening, Player, Reason))) { AddError(Reason.ToString()); return true; }
 		TestNotNull(TEXT("对话播放使用 SoundCue"), Cast<USoundCue>(Audio->GetCurrentVoiceSound()));
 		TestEqual(TEXT("首行 VoiceKey 选中第一条 Cue"), GetNameSafe(Audio->GetCurrentVoiceSound()), FString(TEXT("SC_Voice_Tutorial_01")));
