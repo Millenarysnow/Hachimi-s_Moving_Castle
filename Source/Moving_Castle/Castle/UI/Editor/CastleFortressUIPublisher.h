@@ -23,6 +23,10 @@ public:
 	/** 重新构建、编译与保存普通和教程的两个奖励面板。 */
 	UFUNCTION(BlueprintCallable, Category = "MovingCastle|EditorUI")
 	static bool PublishGoldRewardWidgets();
+
+	/** 重新构建、编译与保存左下角五页操作手册蓝图 WBP_CastleGuideBook。 */
+	UFUNCTION(BlueprintCallable, Category = "MovingCastle|EditorUI")
+	static bool PublishControlsHandbookWidget();
 };
 
 /** 离线生成正式弹窗资产的编辑器入口，玩法蓝图不调用此工具。 */

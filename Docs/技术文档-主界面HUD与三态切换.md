@@ -26,8 +26,8 @@
 
 **以 1920×1080 为设计坐标，使用视口 DPI 与组件锚点定位。** 生命条为 533×66.5，击退条为 516×72，左右底部托盘分别贴边，建造栏底部居中。金币框在左上，独立徽章栏位于其下方。中文使用项目微软雅黑字体资产。
 
-**按钮的底板和动作内容独立。** `UCastleHUDIconButtonWidget` 提供普通、悬停、按压、激活和禁用底板。暂停和倍速同时切换动作图标或文字。按钮不接管键盘焦点，快捷键继续走玩家控制器。左下角三个通用按钮分别接入图文百科（`?`）、操作模式设置（齿轮）与返回主菜单（房子）；其中主菜单按钮通过 `ACastlePlayerController::RequestReturnToMainMenu` 读取 `DA_CastleRuntimeAssets::MainMenuMap` 并经由 `UCastleLoadingScreenSubsystem` 返回 `StartMenu`，在切图前统一关闭局内弹窗/对话/百科、中止教程或导演战斗状态并恢复暂停与 1× 时间缩放，跨图进行中忽略重复点击。建造与路径的撤回/重做未接后端的入口沿用原行为。
+**按钮的底板和动作内容独立。** `UCastleHUDIconButtonWidget` 提供普通、悬停、按压、激活和禁用底板；其中通用按钮可通过 `SetActiveHighlight` 单独点亮激活底板而不切换图标，暂停和倍速则同时切换动作图标或文字。按钮不接管键盘焦点，快捷键继续走玩家控制器。左下角三个通用按钮分别接入操作手册（`?`，提示文案「操作手册」，订阅 `UCastleGuideSubsystem::OnGuideBookOpenStateChanged` 在手册打开期间点亮激活底板）、操作模式设置（齿轮）与返回主菜单（房子）；其中主菜单按钮通过 `ACastlePlayerController::RequestReturnToMainMenu` 读取 `DA_CastleRuntimeAssets::MainMenuMap` 并经由 `UCastleLoadingScreenSubsystem` 返回 `StartMenu`，在切图前统一关闭局内弹窗/对话/百科、中止教程或导演战斗状态并恢复暂停与 1× 时间缩放，跨图进行中忽略重复点击。建造与路径的撤回/重做未接后端的入口沿用原行为。
 
 **商店开关控制底层 HUD 显隐。** 商店期收起导演 HUD、建造栏和金币框，独立徽章栏仍可见。教学对话继续位于商店之上。HUD 容器保留空白区域的输入穿透，动作按钮和有牌卡槽保持各自的命中区域。
 
-**局内套件和弹窗素材分别由各自的发布入口维护。** 局内切图位于 `UI/HUDKit`，由 `Source/Tools/UI/publish_gameplay_hud.py` 离线构建设计器树。设置、奖励和结算仍由原弹窗主题维护。
+**局内套件、操作手册和弹窗素材分别由各自的发布入口维护。** 局内切图位于 `UI/HUDKit`，由 `Source/Tools/UI/publish_gameplay_hud.py` 离线构建设计器树；操作手册切图位于 `UI/ControlsHandbook`（21 张 `@2x` 切图，左下角问号沿用现有 `HUDKit/Button_*` 底板不重复入库），由 `CastleFortressUIPublisher` 与 `Source/Tools/UI/publish_controls_handbook.py` 离线发布到 `WBP_CastleGuideBook`；其余设置、奖励、结算与教学弹窗继续由堡垒弹窗主题维护。

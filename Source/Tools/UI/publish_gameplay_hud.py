@@ -225,7 +225,7 @@ def director(d, layouts):
     health = progress(d, False)
     enemy = progress(d, True)
     controls = {
-        "Guide": icon_button(d, "Guide", "攻略", ("Icon_guide",)),
+        "Guide": icon_button(d, "Guide", "操作手册", ("Icon_guide",)),
         "Settings": icon_button(d, "Settings", "设置", ("Icon_settings",)),
         "MainMenu": icon_button(d, "MainMenu", "主菜单", ("Icon_menu",)),
         "Undo": icon_button(d, "Undo", "撤回", ("Icon_undo",)),

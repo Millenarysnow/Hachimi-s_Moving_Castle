@@ -265,6 +265,12 @@ void UCastleHUDIconButtonWidget::SetAlternateState(const bool bInAlternate)
 	RefreshIconState();
 }
 
+void UCastleHUDIconButtonWidget::SetActiveHighlight(const bool bInActive)
+{
+	bActiveHighlight = bInActive;
+	RefreshIconState();
+}
+
 int32 UCastleHUDIconButtonWidget::GetActiveIconIndex() const
 {
 	return IsValid(IconStates) ? IconStates->GetActiveWidgetIndex() : INDEX_NONE;
@@ -321,7 +327,8 @@ void UCastleHUDIconButtonWidget::RefreshIconState()
 		return;
 	}
 	// 禁用优先于按压，按压优先于悬停；指针离开后还原激活底板。
-	const int32 Background = !bActionEnabled ? 4 : bPressed ? 2 : bHovered ? 1 : bAlternateState ? 3 : 0;
+	const int32 Background = !bActionEnabled ? 4 : bPressed ? 2 : bHovered ? 1 : (bAlternateState || bActiveHighlight) ? 3 : 0;
 	BackgroundStates->SetActiveWidgetIndex(Background);
-	IconStates->SetActiveWidgetIndex(bAlternateState ? 1 : 0);
+	const int32 IconIndex = PresentationMode == ECastleHUDButtonPresentationMode::TwoStateToggle && bAlternateState ? 1 : 0;
+	IconStates->SetActiveWidgetIndex(IconIndex);
 }

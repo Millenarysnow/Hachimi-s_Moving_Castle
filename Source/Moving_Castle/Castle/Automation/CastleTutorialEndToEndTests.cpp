@@ -856,7 +856,8 @@ bool FCastleFortressPopupViewportTest::RunTest(const FString&)
 {
 	if (!StartPIE(*this, TEXT("/Game/MovingCastle/Maps/MainMap"), FIntPoint(1280, 720))) { return false; }
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Deadline = FPlatformTime::Seconds() + 45.0,
-		Frames = 0, RewardPreview = TWeakObjectPtr<UCastleRewardChoiceWidget>()]() mutable
+		Frames = 0, RewardPreview = TWeakObjectPtr<UCastleRewardChoiceWidget>(),
+		HandbookPreview = TWeakObjectPtr<UCastleGuideBookWidget>()]() mutable
 	{
 		UWorld* World = GEditor->PlayWorld;
 		auto* Player = World ? Cast<ACastlePlayerController>(World->GetFirstPlayerController()) : nullptr;
@@ -920,6 +921,12 @@ bool FCastleFortressPopupViewportTest::RunTest(const FString&)
 			if (!TestNotNull(TEXT("可测量正式奖励界面"), Choice)) { return true; }
 			Choice->AddToViewport(58);
 			RewardPreview = Choice;
+			const auto HandbookClass = LoadClass<UCastleGuideBookWidget>(nullptr,
+				TEXT("/Game/MovingCastle/UI/Dialogue/WBP_CastleGuideBook.WBP_CastleGuideBook_C"));
+			auto* Handbook = HandbookClass ? CreateWidget<UCastleGuideBookWidget>(Player, HandbookClass) : nullptr;
+			if (!TestNotNull(TEXT("可测量正式操作手册界面"), Handbook)) { return true; }
+			Handbook->AddToViewport(60);
+			HandbookPreview = Handbook;
 			return false;
 		}
 		if (Frames <= 6) { return false; }
@@ -944,7 +951,9 @@ bool FCastleFortressPopupViewportTest::RunTest(const FString&)
 		Measure(FindScreenWidget<UCastleWildcardRoomPickerWidget>(*World), TEXT("PickerPanel"), TEXT("WBP_WildcardRoomPicker"));
 		Measure(FindScreenWidget<UCastleControlSettingsWidget>(*World), TEXT("FortressPanel"), TEXT("WBP_ControlSettings"));
 		Measure(RewardPreview.Get(), TEXT("FortressPanel"), TEXT("WBP_RewardChoice"));
+		Measure(HandbookPreview.Get(), TEXT("HandbookPanel"), TEXT("WBP_CastleGuideBook"));
 		if (auto* Reward = RewardPreview.Get()) { Reward->RemoveFromParent(); }
+		if (auto* Handbook = HandbookPreview.Get()) { Handbook->RemoveFromParent(); }
 		return true;
 	}));
 	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FFunctionLatentCommand>(StopPIE()));
@@ -1043,23 +1052,48 @@ bool FCastleDialoguePresentationTest::RunTest(const FString&)
 		if (!Popup || !Click(*Popup, TEXT("CloseButton"))) { AddError(TEXT("图文说明关闭失败")); return true; }
 		TestTrue(TEXT("关闭后入册并恢复经典模式鼠标"), Guide->IsEntryUnlocked(TEXT("Demolish"))
 			&& !Controller->IsModalInputActive() && !Controller->bShowMouseCursor);
-		// 问号是带皮肤的 UUserWidget，走正式图标按钮的点击委托。
+		// 问号是带皮肤的 UUserWidget，走正式图标按钮的点击委托打开五页操作手册。
 		auto* GuideButton = Cast<UCastleHUDIconButtonWidget>(HUD->GetWidgetFromName(TEXT("GuideButton")));
 		if (!TestNotNull(TEXT("正式问号图标按钮"), GuideButton)) { return true; }
+		TestEqual(TEXT("打开手册前问号底板为常态"), GuideButton->GetActiveBackgroundIndex(), 0);
 		GuideButton->OnButtonClicked.Broadcast();
-		if (!TestTrue(TEXT("通过正式 HUD 的问号打开百科"), Guide->HasOpenModal())) { return true; }
+		if (!TestTrue(TEXT("通过正式 HUD 的问号打开操作手册"), Guide->HasOpenModal() && Guide->IsGuideBookOpen())) { return true; }
+		TestEqual(TEXT("打开手册期间问号底板切到激活态"), GuideButton->GetActiveBackgroundIndex(), 3);
 		auto* Book = FindScreenWidget<UCastleGuideBookWidget>(*World);
-		const auto* BookDescription = Book ? Cast<UTextBlock>(Book->GetWidgetFromName(TEXT("EntryDescription"))) : nullptr;
-		if (!TestNotNull(TEXT("百科正文绑定"), BookDescription)) { return true; }
-		TestTrue(TEXT("MainMap 基础建造词条解析放置键"), BookDescription->GetText().ToString().Contains(TEXT("鼠标右键")));
-		if (!Book || !Click(*Book, TEXT("NextButton"))) { AddError(TEXT("百科翻页控件未挂载")); return true; }
-		const auto* Title = Cast<UTextBlock>(Book->GetWidgetFromName(TEXT("EntryTitle")));
-		TestTrue(TEXT("百科展示已收录词条"), Title && Title->GetText().ToString() == TEXT("拆除与回收"));
+		if (!TestTrue(TEXT("操作手册已绑定并包含五页"), Book && Book->HasRequiredBindings()
+			&& Book->GetPageCount() == UCastleGuideBookWidget::FixedPageCount && Book->GetActivePageIndex() == 0))
+		{
+			return true;
+		}
+		const auto* ClassicSubtitle = Cast<UTextBlock>(Book->GetWidgetFromName(TEXT("ClassicModeSubtitle")));
+		const auto* DesignSubtitle = Cast<UTextBlock>(Book->GetWidgetFromName(TEXT("DesignModeSubtitle")));
+		if (!TestTrue(TEXT("经典模式副标题标示当前态"), ClassicSubtitle && DesignSubtitle
+			&& ClassicSubtitle->GetText().ToString().Contains(TEXT("当前"))
+			&& !DesignSubtitle->GetText().ToString().Contains(TEXT("当前"))))
+		{
+			return true;
+		}
+		const TCHAR* TabNames[] = {
+			TEXT("TabBuildButton"), TEXT("TabBattleButton"), TEXT("TabShopButton"),
+			TEXT("TabIslandsButton"), TEXT("TabBasicsButton")
+		};
+		const int32 ExpectedPages[] = {1, 2, 3, 4, 0};
+		for (int32 Step = 0; Step < UE_ARRAY_COUNT(TabNames); ++Step)
+		{
+			if (!TestTrue(FString::Printf(TEXT("点击页签 %s"), TabNames[Step]), Click(*Book, TabNames[Step]))) { return true; }
+			TestEqual(FString::Printf(TEXT("切页后索引为 %d"), ExpectedPages[Step]), Book->GetActivePageIndex(), ExpectedPages[Step]);
+		}
 		Controller->SetControlMode(ECastleControlMode::Design, false);
-		TestTrue(TEXT("书册打开期间刷新拆除键"), BookDescription->GetText().ToString().Contains(TEXT("鼠标右键"))
-			&& !BookDescription->GetText().ToString().Contains(TEXT("{DemolishKey}")));
+		TestTrue(TEXT("手册打开期间切换设计模式实时刷新列头标注"),
+			!ClassicSubtitle->GetText().ToString().Contains(TEXT("当前"))
+			&& DesignSubtitle->GetText().ToString().Contains(TEXT("当前")));
 		GuideButton->OnButtonClicked.Broadcast();
-		TestFalse(TEXT("再次点击问号关闭百科并释放模态"), Guide->HasOpenModal() || Controller->IsModalInputActive());
+		TestFalse(TEXT("再次点击问号关闭操作手册并释放模态"), Guide->HasOpenModal() || Guide->IsGuideBookOpen() || Controller->IsModalInputActive());
+		TestEqual(TEXT("关闭手册后问号底板恢复常态"), GuideButton->GetActiveBackgroundIndex(), 0);
+		GuideButton->OnButtonClicked.Broadcast();
+		Book = FindScreenWidget<UCastleGuideBookWidget>(*World);
+		if (!TestTrue(TEXT("再次打开操作手册并通过关闭按钮收起"), Book && Click(*Book, TEXT("CloseButton")))) { return true; }
+		TestFalse(TEXT("点击关闭按钮释放操作手册模态"), Guide->HasOpenModal() || Controller->IsModalInputActive());
 		return true;
 	}));
 	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FFunctionLatentCommand>(StopPIE()));

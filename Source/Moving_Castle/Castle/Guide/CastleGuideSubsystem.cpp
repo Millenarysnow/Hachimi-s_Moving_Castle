@@ -8,11 +8,15 @@
 #include "Castle/GameModes/CastleRuntimeAssetsDataAsset.h"
 #include "Castle/Guide/CastleGuideDataAsset.h"
 #include "Castle/Guide/CastleGuideWidgets.h"
+#include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/Image.h"
 #include "Components/TextBlock.h"
+#include "Components/WidgetSwitcher.h"
 #include "Engine/World.h"
 #include "Engine/Texture2D.h"
+#include "Input/Events.h"
+#include "Input/Reply.h"
 #include "Moving_Castle.h"
 
 namespace
@@ -82,35 +86,24 @@ bool UCastleGuideSubsystem::ShowGuideBook(ACastlePlayerController* Controller, F
 	const UCastleRuntimeAssetsDataAsset* RuntimeAssets = nullptr;
 	if (ActivePopup || ActiveBook || !IsValid(Controller) || Controller->GetWorld() != GetWorld())
 	{
-		OutReason = INVTEXT("图文百科无法打开：已有百科模态，或当前玩家控制器无效。");
+		OutReason = INVTEXT("操作手册无法打开：已有百科模态，或当前玩家控制器无效。");
 	}
 	else
 	{
-		RuntimeAssets = EnsureGuideData(Controller->GetWorld(), OutReason);
+		RuntimeAssets = ACastleGameMode::ResolveRuntimeAssets(Controller->GetWorld(), &OutReason);
 	}
 	UClass* WidgetClass = OutReason.IsEmpty() && RuntimeAssets
 		? ValidateRequiredWidgetClass(*RuntimeAssets, RuntimeAssets->GuideBookWidgetClass.Get(), TEXT("GuideBookWidgetClass"), OutReason)
 		: nullptr;
-	TArray<FCastleGuideEntry> UnlockedEntries;
-	if (OutReason.IsEmpty())
-	{
-		for (const FCastleGuideEntry& Entry : GuideData->Entries)
-		{
-			if ((TutorialController.Get() != Controller && Entry.bAvailableFromStart) || UnlockedEntryIds.Contains(Entry.EntryId))
-			{
-				UnlockedEntries.Add(Entry);
-			}
-		}
-	}
 	UCastleGuideBookWidget* Widget = WidgetClass ? CreateWidget<UCastleGuideBookWidget>(Controller, WidgetClass) : nullptr;
-	// 书册与一次性弹窗使用同一 Viewport 层优先级。
+	// 操作手册与一次性教学弹窗使用同一 Viewport 层优先级，确保位于主界面 HUD 与商店之上。
 	auto* Viewport = UGameViewportSubsystem::Get();
 	FGameViewportWidgetSlot Slot;
 	Slot.ZOrder = 71;
-	if (OutReason.IsEmpty() && (!IsValid(Widget) || !Widget->Configure(this, UnlockedEntries)
+	if (OutReason.IsEmpty() && (!IsValid(Widget) || !Widget->Configure(this, Controller)
 		|| !Viewport || !Viewport->AddWidget(Widget, Slot)))
 	{
-		OutReason = FText::Format(INVTEXT("图文百科界面 {0} 创建、必需控件绑定或挂载 Viewport 层失败。"),
+		OutReason = FText::Format(INVTEXT("操作手册界面 {0} 创建、必需控件绑定或挂载 Viewport 层失败。"),
 			FText::FromString(GetPathNameSafe(WidgetClass)));
 	}
 	if (!OutReason.IsEmpty())
@@ -120,11 +113,11 @@ bool UCastleGuideSubsystem::ShowGuideBook(ACastlePlayerController* Controller, F
 		return false;
 	}
 	ActiveBook = Widget;
-	// 只让书册的面板区域拦截点击，左下角问号仍可关闭书册。
 	Widget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 	BindModalController(*Controller);
 	Controller->SetPresentationModalState(true, Widget);
 	Widget->SetKeyboardFocus();
+	OnGuideBookOpenStateChanged.Broadcast(true);
 	return true;
 }
 
@@ -171,10 +164,10 @@ void UCastleGuideSubsystem::ReleaseModalController()
 	ActiveController.Reset();
 }
 
-void UCastleGuideSubsystem::RefreshModalText(ECastleControlMode)
+void UCastleGuideSubsystem::RefreshModalText(const ECastleControlMode Mode)
 {
 	if (ActivePopup) { ActivePopup->RefreshDescription(); }
-	if (ActiveBook) { ActiveBook->RefreshEntries(); }
+	if (ActiveBook) { ActiveBook->RefreshControlModeDisplay(Mode); }
 }
 
 void UCastleGuideSubsystem::CloseCurrentModal()
@@ -258,6 +251,7 @@ void UCastleGuideSubsystem::CloseGuideBook()
 	ActiveBook->RemoveFromParent();
 	ActiveBook = nullptr;
 	ReleaseModalController();
+	OnGuideBookOpenStateChanged.Broadcast(false);
 }
 
 bool UCastleGuidePopupWidget::HasRequiredBindings() const
@@ -310,26 +304,82 @@ void UCastleGuidePopupWidget::HandleCloseClicked()
 	GuideSubsystem->CloseCurrentModal();
 }
 
+namespace
+{
+	/** 操作手册页签文字颜色（sRGB 转为 Slate 线性色）。 */
+	FLinearColor MakeHandbookSRGBColor(const uint8 R, const uint8 G, const uint8 B, const float A = 1.0f)
+	{
+		const FLinearColor Linear = FLinearColor::FromSRGBColor(FColor(R, G, B, 255));
+		return FLinearColor(Linear.R, Linear.G, Linear.B, A);
+	}
+
+	/** 校验贴图笔刷是否具备有效资源与正尺寸，防止缺图静默渲染空白。 */
+	bool HasValidHandbookBrush(const FSlateBrush& Brush)
+	{
+		const FVector2D Size = Brush.GetImageSize();
+		return IsValid(Brush.GetResourceObject()) && Brush.GetDrawType() != ESlateBrushDrawType::NoDrawType
+			&& Size.X > 0.0 && Size.Y > 0.0;
+	}
+}
+
+TStaticArray<UButton*, UCastleGuideBookWidget::FixedPageCount> UCastleGuideBookWidget::GetTabButtons() const
+{
+	return {TabBasicsButton, TabBuildButton, TabBattleButton, TabShopButton, TabIslandsButton};
+}
+
+TStaticArray<UTextBlock*, UCastleGuideBookWidget::FixedPageCount> UCastleGuideBookWidget::GetTabLabels() const
+{
+	return {TabBasicsLabel, TabBuildLabel, TabBattleLabel, TabShopLabel, TabIslandsLabel};
+}
+
 bool UCastleGuideBookWidget::HasRequiredBindings() const
 {
-	const bool bValid = IsValid(Illustration) && IsValid(EntryTitle) && IsValid(EntryDescription)
-		&& IsValid(PageStatus) && IsValid(EmptyMessage) && IsValid(PreviousButton) && IsValid(NextButton) && IsValid(CloseButton);
-	if (!bValid) { UE_LOG(LogMoving_Castle, Error, TEXT("百科面板 WBP %s 缺少图文、页码、空状态或导航控件。"), *GetClass()->GetPathName()); }
+	bool bValid = IsValid(ScrimBackdrop) && HasValidHandbookBrush(ScrimBackdrop->GetBrush())
+		&& IsValid(BackdropCloseButton) && IsValid(HandbookPanel)
+		&& IsValid(TabNormalStyleTemplate) && IsValid(TabSelectedStyleTemplate)
+		&& HasValidHandbookBrush(TabNormalStyleTemplate->GetStyle().Normal)
+		&& HasValidHandbookBrush(TabNormalStyleTemplate->GetStyle().Hovered)
+		&& HasValidHandbookBrush(TabNormalStyleTemplate->GetStyle().Pressed)
+		&& HasValidHandbookBrush(TabSelectedStyleTemplate->GetStyle().Normal)
+		&& IsValid(PageSwitcher) && PageSwitcher->GetNumWidgets() == FixedPageCount
+		&& IsValid(ClassicModeSubtitle) && IsValid(DesignModeSubtitle)
+		&& IsValid(CloseButton) && HasValidHandbookBrush(CloseButton->GetStyle().Normal);
+	if (bValid)
+	{
+		const auto Buttons = GetTabButtons();
+		const auto Labels = GetTabLabels();
+		for (int32 Index = 0; Index < FixedPageCount; ++Index)
+		{
+			if (!IsValid(Buttons[Index]) || !IsValid(Labels[Index]))
+			{
+				bValid = false;
+				break;
+			}
+		}
+	}
+	if (!bValid)
+	{
+		UE_LOG(LogMoving_Castle, Error, TEXT("操作手册 WBP %s 缺少遮罩、页签、样式模板、五页切换器、模式副标题或关闭控件。"),
+			*GetClass()->GetPathName());
+	}
 	return bValid;
 }
 
-bool UCastleGuideBookWidget::Configure(UCastleGuideSubsystem* InSubsystem, const TArray<FCastleGuideEntry>& InEntries)
+bool UCastleGuideBookWidget::Configure(UCastleGuideSubsystem* InSubsystem, ACastlePlayerController* InController)
 {
-	if (!HasRequiredBindings() || !IsValid(InSubsystem))
+	if (!HasRequiredBindings() || !IsValid(InSubsystem) || !IsValid(InController))
 	{
-		UE_LOG(LogMoving_Castle, Error, TEXT("百科面板 WBP %s 无法绑定百科子系统。"), *GetClass()->GetPathName());
+		UE_LOG(LogMoving_Castle, Error, TEXT("操作手册 WBP %s 无法绑定百科子系统或玩家控制器。"), *GetClass()->GetPathName());
 		return false;
 	}
 	GuideSubsystem = InSubsystem;
-	Entries = InEntries;
-	CurrentEntryIndex = Entries.IsEmpty() ? INDEX_NONE : 0;
-	RefreshEntries();
-	return true;
+	RefreshControlModeDisplay(InController->GetControlMode());
+	return SelectPage(0, false);
+}
+
+int32 UCastleGuideBookWidget::GetPageCount() const
+{
+	return IsValid(PageSwitcher) ? PageSwitcher->GetNumWidgets() : 0;
 }
 
 void UCastleGuideBookWidget::NativeOnInitialized()
@@ -337,76 +387,97 @@ void UCastleGuideBookWidget::NativeOnInitialized()
 	Super::NativeOnInitialized();
 	SetIsFocusable(true);
 	if (!HasRequiredBindings()) { return; }
-	PreviousButton->OnClicked.AddDynamic(this, &UCastleGuideBookWidget::HandlePreviousClicked);
-	NextButton->OnClicked.AddDynamic(this, &UCastleGuideBookWidget::HandleNextClicked);
-	CloseButton->OnClicked.AddDynamic(this, &UCastleGuideBookWidget::HandleCloseClicked);
-	DisplayCurrentEntry();
+	TabBasicsButton->OnClicked.AddUniqueDynamic(this, &UCastleGuideBookWidget::HandleBasicsTabClicked);
+	TabBuildButton->OnClicked.AddUniqueDynamic(this, &UCastleGuideBookWidget::HandleBuildTabClicked);
+	TabBattleButton->OnClicked.AddUniqueDynamic(this, &UCastleGuideBookWidget::HandleBattleTabClicked);
+	TabShopButton->OnClicked.AddUniqueDynamic(this, &UCastleGuideBookWidget::HandleShopTabClicked);
+	TabIslandsButton->OnClicked.AddUniqueDynamic(this, &UCastleGuideBookWidget::HandleIslandsTabClicked);
+	CloseButton->OnClicked.AddUniqueDynamic(this, &UCastleGuideBookWidget::HandleCloseClicked);
+	BackdropCloseButton->OnClicked.AddUniqueDynamic(this, &UCastleGuideBookWidget::HandleCloseClicked);
+	SelectPage(0, false);
 }
 
-void UCastleGuideBookWidget::HandlePreviousClicked()
+FReply UCastleGuideBookWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
-	UCastleAudioSubsystem::PlaySFX(GetWorld(), ECastleSFXEvent::Button);
-	if (CurrentEntryIndex <= 0) { return; }
-	--CurrentEntryIndex;
-	UCastleAudioSubsystem::PlaySFX(GetWorld(), ECastleSFXEvent::PageTurn);
-	DisplayCurrentEntry();
+	if (InKeyEvent.GetKey() == EKeys::Escape && !InKeyEvent.IsRepeat())
+	{
+		HandleCloseClicked();
+		return FReply::Handled();
+	}
+	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
 }
 
-void UCastleGuideBookWidget::HandleNextClicked()
+FReply UCastleGuideBookWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	UCastleAudioSubsystem::PlaySFX(GetWorld(), ECastleSFXEvent::Button);
-	if (!Entries.IsValidIndex(CurrentEntryIndex + 1)) { return; }
-	++CurrentEntryIndex;
-	UCastleAudioSubsystem::PlaySFX(GetWorld(), ECastleSFXEvent::PageTurn);
-	DisplayCurrentEntry();
+	// 面板区域消费点击，避免空白羊皮纸点击穿透到世界射线或误触发关闭层。
+	return FReply::Handled();
 }
+
+bool UCastleGuideBookWidget::SelectPage(const int32 PageIndex, const bool bPlaySound)
+{
+	if (!HasRequiredBindings()) { return false; }
+	if (PageIndex < 0 || PageIndex >= FixedPageCount)
+	{
+		UE_LOG(LogMoving_Castle, Error, TEXT("操作手册 WBP %s 拒绝非法章节索引 %d（合法范围 0～%d）。"),
+			*GetClass()->GetPathName(), PageIndex, FixedPageCount - 1);
+		return false;
+	}
+	const bool bChanged = ActivePageIndex != PageIndex;
+	ActivePageIndex = PageIndex;
+	PageSwitcher->SetActiveWidgetIndex(ActivePageIndex);
+	ApplyTabVisualStates();
+	if (bPlaySound)
+	{
+		UCastleAudioSubsystem::PlaySFX(GetWorld(), ECastleSFXEvent::Button);
+		if (bChanged)
+		{
+			UCastleAudioSubsystem::PlaySFX(GetWorld(), ECastleSFXEvent::PageTurn);
+		}
+	}
+	return true;
+}
+
+void UCastleGuideBookWidget::RefreshControlModeDisplay(const ECastleControlMode Mode)
+{
+	if (!IsValid(ClassicModeSubtitle) || !IsValid(DesignModeSubtitle)) { return; }
+	const bool bClassic = Mode == ECastleControlMode::Classic;
+	ClassicModeSubtitle->SetText(bClassic ? INVTEXT("中心准星瞄准 · 当前") : INVTEXT("中心准星瞄准"));
+	DesignModeSubtitle->SetText(!bClassic ? INVTEXT("自由光标瞄准 · 当前") : INVTEXT("自由光标瞄准"));
+	const FLinearColor ActiveColor = MakeHandbookSRGBColor(148, 86, 22);
+	const FLinearColor MutedColor = MakeHandbookSRGBColor(122, 92, 60);
+	ClassicModeSubtitle->SetColorAndOpacity(FSlateColor(bClassic ? ActiveColor : MutedColor));
+	DesignModeSubtitle->SetColorAndOpacity(FSlateColor(!bClassic ? ActiveColor : MutedColor));
+}
+
+void UCastleGuideBookWidget::HandleBasicsTabClicked() { SelectPage(0, true); }
+void UCastleGuideBookWidget::HandleBuildTabClicked() { SelectPage(1, true); }
+void UCastleGuideBookWidget::HandleBattleTabClicked() { SelectPage(2, true); }
+void UCastleGuideBookWidget::HandleShopTabClicked() { SelectPage(3, true); }
+void UCastleGuideBookWidget::HandleIslandsTabClicked() { SelectPage(4, true); }
 
 void UCastleGuideBookWidget::HandleCloseClicked()
 {
 	UCastleAudioSubsystem::PlaySFX(GetWorld(), ECastleSFXEvent::Button);
 	if (!IsValid(GuideSubsystem))
 	{
-		UE_LOG(LogMoving_Castle, Error, TEXT("图文百科面板 %s 关闭失败：百科子系统已失效。"), *GetPathName());
+		UE_LOG(LogMoving_Castle, Error, TEXT("操作手册面板 %s 关闭失败：百科子系统已失效。"), *GetPathName());
 		return;
 	}
 	GuideSubsystem->CloseCurrentModal();
 }
 
-void UCastleGuideBookWidget::DisplayCurrentEntry()
+void UCastleGuideBookWidget::ApplyTabVisualStates()
 {
-	if (Entries.IsEmpty())
+	const auto Buttons = GetTabButtons();
+	const auto Labels = GetTabLabels();
+	const FButtonStyle& NormalStyle = TabNormalStyleTemplate->GetStyle();
+	const FButtonStyle& SelectedStyle = TabSelectedStyleTemplate->GetStyle();
+	const FSlateColor NormalTextColor(MakeHandbookSRGBColor(226, 214, 188));
+	const FSlateColor SelectedTextColor(MakeHandbookSRGBColor(255, 246, 222));
+	for (int32 Index = 0; Index < FixedPageCount; ++Index)
 	{
-		Illustration->SetVisibility(ESlateVisibility::Collapsed);
-		EntryTitle->SetVisibility(ESlateVisibility::Collapsed);
-		EntryDescription->SetVisibility(ESlateVisibility::Collapsed);
-		PageStatus->SetText(FText::FromString(TEXT("0 / 0")));
-		EmptyMessage->SetVisibility(ESlateVisibility::Visible);
-		PreviousButton->SetIsEnabled(false);
-		NextButton->SetIsEnabled(false);
-		return;
+		const bool bSelected = (Index == ActivePageIndex);
+		Buttons[Index]->SetStyle(bSelected ? SelectedStyle : NormalStyle);
+		Labels[Index]->SetColorAndOpacity(bSelected ? SelectedTextColor : NormalTextColor);
 	}
-	if (!Entries.IsValidIndex(CurrentEntryIndex))
-	{
-		UE_LOG(LogMoving_Castle, Error, TEXT("百科面板 %s 的当前页索引 %d 超出已解锁条目数 %d。"),
-			*GetPathName(), CurrentEntryIndex, Entries.Num());
-		return;
-	}
-	const FCastleGuideEntry& Entry = Entries[CurrentEntryIndex];
-	EntryTitle->SetVisibility(ESlateVisibility::Visible);
-	EntryDescription->SetVisibility(ESlateVisibility::Visible);
-	EmptyMessage->SetVisibility(ESlateVisibility::Collapsed);
-	SetGuideIllustration(*Illustration, Entry.Illustration);
-	EntryTitle->SetText(Entry.Title);
-	const auto* Controller = GetOwningPlayer<ACastlePlayerController>();
-	check(Controller);
-	EntryDescription->SetText(UCastleDialogueSubsystem::ResolveInputText(Entry.Description, *Controller));
-	PageStatus->SetText(FText::FromString(FString::Printf(TEXT("%d / %d"), CurrentEntryIndex + 1, Entries.Num())));
-	PreviousButton->SetIsEnabled(CurrentEntryIndex > 0);
-	NextButton->SetIsEnabled(CurrentEntryIndex + 1 < Entries.Num());
-}
-
-void UCastleGuideBookWidget::RefreshEntries()
-{
-	if (!HasRequiredBindings()) { return; }
-	DisplayCurrentEntry();
 }

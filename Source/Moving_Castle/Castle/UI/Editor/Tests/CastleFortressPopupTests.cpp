@@ -40,6 +40,7 @@ bool FCastleFortressPopupBindingsTest::RunTest(const FString&)
 	};
 
 	TSet<const UTexture2D*> KitTextures;
+	TSet<const UTexture2D*> HandbookTextures;
 	for (const TCHAR* Target : Targets)
 	{
 		const FString Package = FString(TEXT("/Game/MovingCastle/UI/")) + Target;
@@ -59,6 +60,7 @@ bool FCastleFortressPopupBindingsTest::RunTest(const FString&)
 				Control && Control->IsA(Property->PropertyClass) && Property->GetObjectPropertyValue_InContainer(Widget) == Control);
 		}
 
+		const bool bIsHandbook = FString(Target) == TEXT("Dialogue/WBP_CastleGuideBook");
 		int32 BrushCount = 0;
 		const UWidget* GoldButton = Widget->GetWidgetFromName(TEXT("GoldButton"));
 		bool bGoldRewardTexture = false;
@@ -66,13 +68,18 @@ bool FCastleFortressPopupBindingsTest::RunTest(const FString&)
 		const auto VerifyBrush = [&](const UWidget& Owner, const FSlateBrush& Brush)
 		{
 			const auto* Texture = Cast<UTexture2D>(Brush.GetResourceObject());
-			if (!Texture || !Texture->GetPathName().StartsWith(TEXT("/Game/MovingCastle/UI/FortressKit/"))) { return; }
+			if (!Texture) { return; }
+			const FString PathName = Texture->GetPathName();
+			const bool bFortress = PathName.StartsWith(TEXT("/Game/MovingCastle/UI/FortressKit/"));
+			const bool bHandbook = PathName.StartsWith(TEXT("/Game/MovingCastle/UI/ControlsHandbook/"));
+			if (bIsHandbook ? !bHandbook : !bFortress) { return; }
 			++BrushCount;
-			KitTextures.Add(Texture);
+			(bHandbook ? HandbookTextures : KitTextures).Add(Texture);
 			TestTrue(FString::Printf(TEXT("%s/%s 的切图 %s 有效"), Target, *Owner.GetName(), *Texture->GetName()),
 				Texture->Source.GetSizeX() > 0 && Texture->Source.GetSizeY() > 0 && Brush.GetImageSize().X > 0
 				&& Brush.GetImageSize().Y > 0 && Texture->LODGroup == TEXTUREGROUP_UI
-				&& Texture->SRGB && Texture->NeverStream && Texture->MipGenSettings == TMGS_NoMipmaps);
+				&& Texture->SRGB && Texture->NeverStream && Texture->MipGenSettings == TMGS_NoMipmaps
+				&& (!bHandbook || Texture->CompressionSettings == TC_EditorIcon));
 		};
 		Asset->WidgetTree->ForEachWidget([&](UWidget* Source)
 		{
@@ -104,7 +111,7 @@ bool FCastleFortressPopupBindingsTest::RunTest(const FString&)
 				}
 			}
 		});
-		TestTrue(Object + TEXT(" 实际引用堡垒贴图"), BrushCount > 0);
+		TestTrue(Object + (bIsHandbook ? TEXT(" 实际引用操作手册贴图") : TEXT(" 实际引用堡垒贴图")), BrushCount > 0);
 
 		if (const auto* Reward = Cast<UCastleRewardChoiceWidget>(Widget))
 		{
@@ -125,7 +132,8 @@ bool FCastleFortressPopupBindingsTest::RunTest(const FString&)
 		}
 		if (const auto* Guide = Cast<UCastleGuideBookWidget>(Widget))
 		{
-			TestTrue(TEXT("书册具有内容、翻页和关闭绑定"), Guide->HasRequiredBindings());
+			TestTrue(TEXT("操作手册具有遮罩、五页页签与关闭绑定"), Guide->HasRequiredBindings());
+			TestEqual(TEXT("操作手册包含固定五个章节页"), Guide->GetPageCount(), UCastleGuideBookWidget::FixedPageCount);
 		}
 		if (const auto* Popup = Cast<UCastleGuidePopupWidget>(Widget))
 		{
@@ -146,7 +154,8 @@ bool FCastleFortressPopupBindingsTest::RunTest(const FString&)
 			}
 		}
 	}
-	TestEqual(TEXT("47 张导入纹理均被目标 WBP 引用"), KitTextures.Num(), 47);
+	TestEqual(TEXT("其余十套堡垒弹窗引用 42 张 FortressKit 贴图"), KitTextures.Num(), 42);
+	TestEqual(TEXT("操作手册引用全部 21 张 ControlsHandbook 切图"), HandbookTextures.Num(), 21);
 	return true;
 }
 #endif

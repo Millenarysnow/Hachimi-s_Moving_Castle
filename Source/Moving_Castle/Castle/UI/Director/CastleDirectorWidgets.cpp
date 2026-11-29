@@ -186,6 +186,20 @@ bool UCastleDirectorHUDWidget::BindMainTowerHealth(UCastleMainTowerComponent* Ma
 	}
 
 	EnsurePatrolRouteBinding();
+	if (UWorld* World = GetWorld(); World && World->GetGameInstance())
+	{
+		if (UCastleGuideSubsystem* Guide = World->GetGameInstance()->GetSubsystem<UCastleGuideSubsystem>())
+		{
+			if (BoundGuide.IsValid())
+			{
+				BoundGuide->OnGuideBookOpenStateChanged.Remove(GuideBookStateHandle);
+			}
+			BoundGuide = Guide;
+			GuideBookStateHandle = Guide->OnGuideBookOpenStateChanged.AddUObject(
+				this, &UCastleDirectorHUDWidget::HandleGuideBookOpenStateChanged);
+			GuideButton->SetActiveHighlight(Guide->IsGuideBookOpen());
+		}
+	}
 	if (ACastlePlayerController* CastleController = Cast<ACastlePlayerController>(GetOwningPlayer()))
 	{
 		if (IsValid(CastleController->GetShop()))
@@ -419,6 +433,14 @@ void UCastleDirectorHUDWidget::HandlePatrolEditingChanged(const bool bIsEditing)
 	SyncScreenMode();
 }
 
+void UCastleDirectorHUDWidget::HandleGuideBookOpenStateChanged(const bool bIsOpen)
+{
+	if (IsValid(GuideButton))
+	{
+		GuideButton->SetActiveHighlight(bIsOpen);
+	}
+}
+
 void UCastleDirectorHUDWidget::HandleGuideClicked()
 {
 	UCastleGuideSubsystem* Guide = GetWorld() && GetWorld()->GetGameInstance()
@@ -544,6 +566,12 @@ void UCastleDirectorHUDWidget::NativeDestruct()
 	{
 		Shop->OnShopChanged.RemoveDynamic(this, &UCastleDirectorHUDWidget::HandleShopVisibilityChanged);
 		BoundShop.Reset();
+	}
+	if (UCastleGuideSubsystem* Guide = BoundGuide.Get())
+	{
+		Guide->OnGuideBookOpenStateChanged.Remove(GuideBookStateHandle);
+		GuideBookStateHandle.Reset();
+		BoundGuide.Reset();
 	}
 	Super::NativeDestruct();
 }

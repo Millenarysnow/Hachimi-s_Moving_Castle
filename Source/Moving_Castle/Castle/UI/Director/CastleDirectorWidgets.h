@@ -9,6 +9,7 @@
 class ACastlePatrolRoute;
 class UButton;
 class UCastleDirectorSubsystem;
+class UCastleGuideSubsystem;
 class UCastleHUDIconButtonWidget;
 class UCastleClippedProgressBarWidget;
 class UCastleMainTowerComponent;
@@ -169,6 +170,8 @@ private:
 	void HandleDirectorPhaseChanged(ECastleDirectorPhase NewPhase);
 	void HandleBattleControlStateChanged();
 	void HandlePatrolEditingChanged(bool bIsEditing);
+	/** 同步左下角操作手册入口（?）的激活高亮底板。 */
+	void HandleGuideBookOpenStateChanged(bool bIsOpen);
 
 	UFUNCTION()
 	void HandleGuideClicked();
@@ -200,10 +203,12 @@ private:
 	TWeakObjectPtr<UCastleDirectorSubsystem> BoundDirector;
 	TWeakObjectPtr<ACastlePatrolRoute> BoundPatrolRoute;
 	TWeakObjectPtr<UCastleShopComponent> BoundShop;
+	TWeakObjectPtr<UCastleGuideSubsystem> BoundGuide;
 	FDelegateHandle DirectorPhaseHandle;
 	FDelegateHandle BattleControlHandle;
 	FDelegateHandle PatrolEditingHandle;
 	FDelegateHandle WaypointDraftHandle;
+	FDelegateHandle GuideBookStateHandle;
 	ECastleHUDScreenMode CurrentScreenMode = ECastleHUDScreenMode::Build;
 	bool bButtonsBound = false;
 };

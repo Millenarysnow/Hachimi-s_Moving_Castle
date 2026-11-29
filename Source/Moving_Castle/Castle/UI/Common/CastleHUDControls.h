@@ -169,8 +169,14 @@ public:
 	/** 切换双态按钮的第二状态（例如暂停态/二倍速态）；仅 TwoStateToggle 模式生效。 */
 	void SetAlternateState(bool bInAlternate);
 
+	/** 切换通用按钮的激活底板高亮（例如操作手册打开期间点亮左下角问号），不改变图标索引。 */
+	void SetActiveHighlight(bool bInActive);
+
 	/** 返回当前是否处于第二状态。 */
 	bool IsAlternateState() const { return bAlternateState; }
+
+	/** 返回当前是否处于激活底板高亮状态。 */
+	bool IsActiveHighlight() const { return bActiveHighlight; }
 
 	/** 返回当前按钮是否启用。 */
 	bool IsActionEnabled() const { return bActionEnabled; }
@@ -222,6 +228,7 @@ private:
 	ECastleHUDButtonPresentationMode PresentationMode = ECastleHUDButtonPresentationMode::Standard;
 	bool bActionEnabled = true;
 	bool bAlternateState = false;
+	bool bActiveHighlight = false;
 	bool bPressed = false;
 	bool bHovered = false;
 };
