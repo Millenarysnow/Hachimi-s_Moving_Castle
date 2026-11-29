@@ -118,16 +118,28 @@ namespace HachimisV4Bind
 		UBlueprint& BP = *Binding.Blueprint;
 		USimpleConstructionScript& Script = *BP.SimpleConstructionScript;
 		UCastleHachimisV4Layout& Layout = *Binding.Layout;
-		const ACastleBuildingBase* CDO = BP.GeneratedClass->GetDefaultObject<ACastleBuildingBase>();
 		BP.Modify();
 		Script.Modify();
 		for (USCS_Node* Node : Binding.OldParts) { Script.RemoveNode(Node, false); }
 		for (USCS_Node* Node : Binding.OldFloorRemainders) { Script.RemoveNode(Node, false); }
+		if (!Binding.OldParts.IsEmpty() || !Binding.OldFloorRemainders.IsEmpty())
+		{
+			// 旧节点脱离 SCS 后，先编译释放骨架类中的旧变量名，避免 UE 为固定索引追加后缀。
+			FKismetEditorUtilities::CompileBlueprint(&BP, EBlueprintCompileOptions::SkipGarbageCollection);
+			if (BP.Status == BS_Error) { return Error(BP, TEXT("清除旧装配节点后蓝图编译失败")); }
+		}
+		// 编译会重新实例化 CDO，功能地板的父组件必须从当前类获取。
+		const ACastleBuildingBase* CDO = BP.GeneratedClass ? BP.GeneratedClass->GetDefaultObject<ACastleBuildingBase>() : nullptr;
+		if (!CDO || !CDO->GameplayRoot) { return Error(BP, TEXT("重绑前无法读取当前类的 GameplayRoot")); }
 		for (int32 Index = 0; Index < Layout.Parts.Num(); ++Index)
 		{
 			const FCastleV4Part& Part = Layout.Parts[Index];
 			const FName Name(*FString::Printf(TEXT("V4Part_%04d"), Index));
 			USCS_Node* Node = Script.CreateNode(UStaticMeshComponent::StaticClass(), Name);
+			if (Node->GetVariableName() != Name)
+			{
+				return Error(BP, Name.ToString() + TEXT(" 创建时发生变量名冲突：") + Node->GetVariableName().ToString());
+			}
 			UStaticMeshComponent* Mesh = CastChecked<UStaticMeshComponent>(Node->ComponentTemplate);
 			Mesh->SetStaticMesh(Part.Mesh);
 			Mesh->SetMobility(EComponentMobility::Movable);
@@ -168,6 +180,10 @@ namespace HachimisV4Bind
 			{
 				const FName Name(*FString::Printf(TEXT("V4InternalFloor_%d_%d_%d"), Cell.X, Cell.Y, Index));
 				USCS_Node* Node = Script.CreateNode(UStaticMeshComponent::StaticClass(), Name);
+				if (Node->GetVariableName() != Name)
+				{
+					return Error(BP, Name.ToString() + TEXT(" 创建时发生变量名冲突：") + Node->GetVariableName().ToString());
+				}
 				UStaticMeshComponent* Segment = CastChecked<UStaticMeshComponent>(Node->ComponentTemplate);
 				Segment->SetStaticMesh(Floor->GetStaticMesh());
 				Segment->SetMobility(Floor->Mobility);
@@ -241,7 +257,7 @@ namespace HachimisV4Bind
 		for (const FString& Folder : Folders)
 		{
 			TArray<FAssetData> ScopedAssets;
-			if (!Registry.GetAssetsByPath(*Folder, ScopedAssets, true))
+			if (!Registry.GetAssetsByPath(*Folder, ScopedAssets, true, true))
 			{
 				UE_LOG(LogHachimisV4Bind, Error, TEXT("不能读取装配批次目录 %s"), *Folder);
 				return false;
@@ -252,12 +268,14 @@ namespace HachimisV4Bind
 		TSet<FString> Paths;
 		TMap<FName, TObjectPtr<UCastleHachimisV4Layout>> Examples;
 		TArray<UStaticMesh*> Meshes;
+		TSet<FSoftObjectPath> MeshPaths;
 		int32 LayoutCount = 0;
 		for (const FAssetData& Data : Found)
 		{
 			if (Data.AssetClassPath == UStaticMesh::StaticClass()->GetClassPathName())
 			{
 				Meshes.Add(Cast<UStaticMesh>(Data.GetAsset()));
+				MeshPaths.Add(Data.GetSoftObjectPath());
 			}
 			if (Data.AssetClassPath != UCastleHachimisV4Layout::StaticClass()->GetClassPathName()) { continue; }
 			UCastleHachimisV4Layout* Layout = Cast<UCastleHachimisV4Layout>(Data.GetAsset());
@@ -299,6 +317,18 @@ namespace HachimisV4Bind
 			UE_LOG(LogHachimisV4Bind, Error, TEXT("DA_BuildingPartCatalog 缺失或无效"));
 			return false;
 		}
+		// 以本批次的磁盘扫描结果核对软引用。目录边界包含斜杠，避免命中其他家族或同名前缀。
+		TArray<TSoftObjectPtr<UStaticMesh>> StaleEntries;
+		for (const auto& Entry : Catalog->Entries)
+		{
+			const FSoftObjectPath& Path = Entry.Key.ToSoftObjectPath();
+			const FString PackageName = Path.GetLongPackageName();
+			if (!MeshPaths.Contains(Path) && Folders.ContainsByPredicate([&PackageName](const FString& Folder)
+				{ return PackageName.StartsWith(Folder + TEXT("/")); }))
+			{
+				StaleEntries.Add(Entry.Key);
+			}
+		}
 		UCastlePCGRuleSetDataAsset* Rules = nullptr;
 		UCastleV4WallKit* RoomL1Bay = nullptr;
 		if (!bShield)
@@ -314,6 +344,11 @@ namespace HachimisV4Bind
 		}
 		if (bInspect)
 		{
+			if (!StaleEntries.IsEmpty())
+			{
+				return Error(*Catalog, FString::Printf(TEXT("本批次仍有 %d 条悬空网格索引，首项为 %s"),
+					StaleEntries.Num(), *StaleEntries[0].ToString()));
+			}
 			for (const FBinding& Binding : Bindings)
 			{
 				const ACastleBuildingBase* CDO = Binding.Blueprint->GeneratedClass->GetDefaultObject<ACastleBuildingBase>();
@@ -348,6 +383,12 @@ namespace HachimisV4Bind
 			FString Failure;
 			if (!Catalog->AppendExactGeometry(Meshes, Failure)) { return Error(*Catalog, Failure); }
 			for (const FBinding& Binding : Bindings) { if (!Bind(Binding)) { return false; } }
+			// 已完成整批绑定才移除失效索引，记录每条被删除的路径并保留其他批次目录。
+			for (const auto& Entry : StaleEntries)
+			{
+				Catalog->Entries.Remove(Entry);
+				UE_LOG(LogHachimisV4Bind, Display, TEXT("移除本批次已离盘的几何索引：%s"), *Entry.ToString());
+			}
 		}
 		if (!bShield)
 		{
