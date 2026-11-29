@@ -823,8 +823,18 @@ bool FCastleTutorialDialogueViewportTest::RunTest(const FString&)
 		TestTrue(TEXT("两张立绘均已绘制"), Left.X > 0 && Left.Y > 0 && Right.X > 0 && Right.Y > 0);
 		TestEqual(TEXT("独立 PIE 视口为 1280×720"), FIntPoint(ViewportWidth, ViewportHeight), FIntPoint(1280, 720));
 		TestTrue(TEXT("面板实际覆盖超过视口宽度的 75%"), Panel.X > ViewportWidth * 0.75);
-		TestTrue(TEXT("两张立绘底边均贴合对话面板上沿"), FMath::IsNearlyEqual(LeftMax.Y, PanelMin.Y, 2.0)
-			&& FMath::IsNearlyEqual(RightMax.Y, PanelMin.Y, 2.0));
+		const auto* PanelCanvasSlot = Cast<UCanvasPanelSlot>(Widget->GetWidgetFromName(TEXT("DialoguePanel"))->Slot);
+		const auto* LeftCanvasSlot = Cast<UCanvasPanelSlot>(Widget->GetWidgetFromName(TEXT("LeftPortraitSlot"))->Slot);
+		const auto* RightCanvasSlot = Cast<UCanvasPanelSlot>(Widget->GetWidgetFromName(TEXT("RightPortraitSlot"))->Slot);
+		// 策划允许将双立绘槽底边负偏移以贴合/嵌入金边上沿（消除 PNG 底部透明留白），仍须保持左右对齐、贴槽底且以底板上沿为下锚点。
+		TestTrue(TEXT("双立绘槽以对话面板上沿为下锚点且底边左右对齐"),
+			PanelCanvasSlot && LeftCanvasSlot && RightCanvasSlot
+			&& FMath::IsNearlyEqual(LeftCanvasSlot->GetAnchors().Maximum.Y, PanelCanvasSlot->GetAnchors().Minimum.Y, 0.001f)
+			&& FMath::IsNearlyEqual(RightCanvasSlot->GetAnchors().Maximum.Y, PanelCanvasSlot->GetAnchors().Minimum.Y, 0.001f)
+			&& FMath::IsNearlyEqual(LeftMax.Y, LeftSlotMax.Y, 2.0)
+			&& FMath::IsNearlyEqual(RightMax.Y, RightSlotMax.Y, 2.0)
+			&& FMath::IsNearlyEqual(LeftMax.Y, RightMax.Y, 2.0)
+			&& LeftMax.Y >= PanelMin.Y - 2.0 && LeftMax.Y < (PanelMin.Y + PanelMax.Y) * 0.5);
 		// 离屏窗口合成到固定渲染目标时会应用各轴像素缩放，正方形基准从实际生成的 UMG 盒校验。
 		const auto* LeftBox = Cast<USizeBox>(Widget->GetWidgetFromName(TEXT("LeftPortrait"))->GetParent());
 		const auto* RightBox = Cast<USizeBox>(RightImage->GetParent());
