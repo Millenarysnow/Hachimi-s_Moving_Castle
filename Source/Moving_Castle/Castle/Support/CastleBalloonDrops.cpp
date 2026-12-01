@@ -232,7 +232,8 @@ bool UCastleSupportTowerSubsystem::ApplyLanding(const FBalloon& Flight, FMassEnt
 	int32 EnemiesHit = 0;
 	for (FCastleSupportUnit& Enemy : Enemies)
 	{
-		if (Enemy.Health <= 0.0f || FVector::DistSquared(Flight.Landing, Enemy.Location) > ImpactRadiusSquared) { continue; }
+		// 对敌伤害和减速共用世界 XY 半径，包含圆周，沿世界 Z 轴上下不限高度。
+		if (Enemy.Health <= 0.0f || FVector::DistSquared2D(Flight.Landing, Enemy.Location) > ImpactRadiusSquared) { continue; }
 		if (!Units->ApplyImmediateDamageToEnemy(Enemy.Handle, Damage)) { return false; }
 		Enemy.Health = FMath::Max(0.0f, Enemy.Health - Damage);
 		++EnemiesHit;
@@ -240,8 +241,13 @@ bool UCastleSupportTowerSubsystem::ApplyLanding(const FBalloon& Flight, FMassEnt
 	}
 	UE_LOG(LogMoving_Castle, Display, TEXT("空投塔 Lv%d %s 落地：命中 %d 个敌人，单体伤害 %.2f、减速 %d%%，数字和 %d。"),
 		Flight.Level, *Source.GetName(), EnemiesHit, Damage, Flight.Number, Flight.Sum);
+	// 地面圆与柱体共用颜色和显示时长。柱体上下各画一个半径，仅示意范围。
+	const FColor DebugColor = FlightTint(Flight.Color).ToFColor(true);
+	const FVector DebugVerticalExtent = FVector::UpVector * ImpactRadius;
 	DrawDebugCircle(GetWorld(), Flight.Landing + FVector(0.0, 0.0, 35.0), ImpactRadius, 40,
-		FlightTint(Flight.Color).ToFColor(true), false, 2.0f, 0, 12.0f, FVector::ForwardVector, FVector::RightVector, false);
+		DebugColor, false, 2.0f, 0, 12.0f, FVector::ForwardVector, FVector::RightVector, false);
+	DrawDebugCylinder(GetWorld(), Flight.Landing - DebugVerticalExtent, Flight.Landing + DebugVerticalExtent,
+		ImpactRadius, 40, DebugColor, false, 2.0f, 0, 12.0f);
 	if (Flight.Level == 1) { return true; }
 	const float PercentMultiplier = 1.0f + Flight.Sum * 0.01f;
 	if (Flight.Color == ECastleTileColor::Red || Flight.Color == ECastleTileColor::Yellow)

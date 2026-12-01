@@ -874,9 +874,12 @@ bool FCastleBadgesFullGloveTest::RunTest(const FString&)
 	const FVector Site = Game.Board->GetGridWorldLocation(Game.Board->GridOrigin);
 	const double Radius = SupportData->LandingRadius;
 	const double Cell = Game.Board->CellSize;
+	// 即使装备两枚手套，高空目标的高度差也远超扩大后的半径，旧球体必定无法命中。
+	const double HighAltitude = (Radius + Cell * 2) * 3;
 	TArray<FCastleMassUnitHandle> Enemies;
 	if (!Game.Spawn<UCastleMassEnemyTrait>({FTransform(Site + FVector(0, 0, 150)),
-		FTransform(Site + FVector(Radius + Cell * 0.5, 0, 150)), FTransform(Site + FVector(Radius + Cell * 1.5, 0, 150))}, Enemies))
+		FTransform(Site + FVector(Radius + Cell * 0.5, 0, HighAltitude)),
+		FTransform(Site + FVector(Radius + Cell * 1.5, 0, HighAltitude))}, Enemies))
 	{ return false; }
 	const auto Pop = [&](const bool bManual)
 	{
@@ -896,15 +899,23 @@ bool FCastleBadgesFullGloveTest::RunTest(const FString&)
 	};
 	if (!Game.Equip(EBadge::StringGlove) || !TestTrue(TEXT("第一枚手套手动点破"), Pop(true))) { return false; }
 	TestTrue(TEXT("自身落地伤害也受火力牌影响"), FMath::IsNearlyEqual(Game.Vital(Enemies[0]).Health, 95.6f));
-	TestTrue(TEXT("一格内额外敌人同时受到伤害与减速"), FMath::IsNearlyEqual(Game.Vital(Enemies[1]).Health, 95.6f)
+	TestTrue(TEXT("水平多一格以内的高空敌人同时受到伤害与减速"), FMath::IsNearlyEqual(Game.Vital(Enemies[1]).Health, 95.6f)
 		&& FMath::IsNearlyEqual(Game.Vital(Enemies[1]).SupportMovementMultiplier, 0.96f));
-	TestEqual(TEXT("一枚手套不会越过一格"), Game.Vital(Enemies[2]).Health, 100.0f);
+	TestEqual(TEXT("一枚手套未命中第二格内的高空敌人"), Game.Vital(Enemies[2]).Health, 100.0f);
+	TestEqual(TEXT("一枚手套未减速第二格内的高空敌人"), Game.Vital(Enemies[2]).SupportMovementMultiplier, 1.0f);
 	if (!Game.Equip(EBadge::StringGlove) || !TestTrue(TEXT("第二枚手套再次手动点破"), Pop(true))) { return false; }
-	TestTrue(TEXT("两枚手套扩大两格"), FMath::IsNearlyEqual(Game.Vital(Enemies[2]).Health, 95.6f)
+	TestTrue(TEXT("两枚手套水平扩大两格并命中高空敌人"), FMath::IsNearlyEqual(Game.Vital(Enemies[2]).Health, 95.6f)
 		&& FMath::IsNearlyEqual(Game.Vital(Enemies[2]).SupportMovementMultiplier, 0.96f));
+	// 先让手动空投的减速到期，以便观察敌方击破是否给同一高空敌人重新施加减速。
+	Game.World->TimeSeconds = Game.World->GetTimeSeconds() + 5.0;
+	Support->Tick(0.0f);
+	TestEqual(TEXT("前次手动空投减速已到期"), Game.Vital(Enemies[1]).SupportMovementMultiplier, 1.0f);
+	const float InsideHealth = Game.Vital(Enemies[0]).Health;
 	const float OutsideHealth = Game.Vital(Enemies[1]).Health;
 	if (!TestTrue(TEXT("敌人打破下一枚气球"), Pop(false))) { return false; }
-	TestEqual(TEXT("敌方击破不继承手套额外半径"), Game.Vital(Enemies[1]).Health, OutsideHealth);
+	TestTrue(TEXT("敌方击破照常结算基础半径内的伤害"), FMath::IsNearlyEqual(Game.Vital(Enemies[0]).Health, InsideHealth - 4.4f));
+	TestEqual(TEXT("敌方击破对基础半径外的高空敌人无伤害"), Game.Vital(Enemies[1]).Health, OutsideHealth);
+	TestEqual(TEXT("敌方击破对基础半径外的高空敌人无减速"), Game.Vital(Enemies[1]).SupportMovementMultiplier, 1.0f);
 	return true;
 }
 

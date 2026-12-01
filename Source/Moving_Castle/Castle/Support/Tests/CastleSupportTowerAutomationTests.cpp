@@ -59,9 +59,10 @@ namespace CastleSupportTests
 			GEngine->DestroyWorldContext(World);
 		}
 		FMassEntityManager& Manager() const { return World->GetSubsystem<UMassEntitySubsystem>()->GetMutableEntityManager(); }
-		bool Ground(const int32 Width, const int32 Height, const ECastleTileColor Color, FText& Reason)
+		/** 使用正式格距和层高，只按测试布局指定棋盘尺寸。 */
+		bool Ground(const int32 Width, const int32 Height, const ECastleTileColor Color, FText& Reason, const int32 Layers = 3)
 		{
-			Board->GridSize = FIntVector(Width, Height, 3);
+			Board->GridSize = FIntVector(Width, Height, Layers);
 			FCastleGroundGenerationResult Result;
 			for (int32 X = 0; X < Width; ++X) for (int32 Y = 0; Y < Height; ++Y)
 			{
@@ -87,6 +88,12 @@ namespace CastleSupportTests
 			Trait->MaxHealth = 1000.0f;
 			Config->GetMutableConfig().AddTrait(*Trait);
 			return Units->SpawnUnits(Config, Transforms, Out, Reason);
+		}
+		/** 用实际楼板交点布置测试对象，让同高和水平边界用例对准本次落点。 */
+		bool TraceLanding(const FVector& Balloon, const UCastleSupportTowerData& Data, FHitResult& Hit) const
+		{
+			return World->LineTraceSingleByChannel(Hit, Balloon, Balloon - FVector::UpVector * Data.MaxDropDepth, ECC_Pawn)
+				&& !Hit.bStartPenetrating && Hit.ImpactNormal.Z > 0.0;
 		}
 		FCastleMassUnitFragment& Vital(const FCastleMassUnitHandle& Unit) const
 		{
@@ -214,32 +221,123 @@ bool FCastleBalloonCombatTest::RunTest(const FString& Parameters)
 	FFixture Game;
 	FText Reason;
 	const auto Color = ECastleTileColor::Yellow;
-	if (!TestTrue(TEXT("准备真实地板"), Game.Ground(6, 4, Color, Reason))) { return false; }
+	if (!TestTrue(TEXT("准备四层标准尺寸棋盘"), Game.Ground(6, 4, Color, Reason, 4))) { return false; }
 	auto* Definition = LoadDefinition(TEXT("BalloonTower"));
+	if (!TestNotNull(TEXT("正式气球塔定义"), Definition)) { return false; }
+	const auto& Data = *Definition->SupportData;
+	const double Radius = Data.LandingRadius;
 	auto* Tower = Game.Place(Definition, FIntVector(0, 0, 0), 2, Color, 4, Reason);
-	auto* Archer = Game.Place(LoadDefinition(TEXT("ArcherTower")), FIntVector(0, 1, 0), 1, Color, 3, Reason);
-	if (!TestNotNull(TEXT("二级黄色空投"), Tower) || !TestNotNull(TEXT("落地范围内的箭塔"), Archer)) { AddError(Reason.ToString()); return false; }
+	auto* ArcherDefinition = LoadDefinition(TEXT("ArcherTower"));
+	const FIntVector ArcherCell(0, 1, 0);
+	const FIntVector UpperArcherCell(0, 1, 3);
+	auto* Archer = Game.Place(ArcherDefinition, ArcherCell, 1, Color, 3, Reason);
+	if (!TestNotNull(TEXT("二级黄色空投"), Tower) || !TestNotNull(TEXT("下层箭塔"), Archer)) { AddError(Reason.ToString()); return false; }
+	// 叠放正式房间抬高上层箭塔。两座箭塔与落点的水平距离相同，且棋盘仍匹配正式楼板和屋顶。
+	auto* Room = LoadDefinition(TEXT("NormalRoom"));
+	if (!TestNotNull(TEXT("第二层支撑房间"), Game.Place(Room, FIntVector(0, 1, 1), 1, Color, 3, Reason))
+		|| !TestNotNull(TEXT("第三层支撑房间"), Game.Place(Room, FIntVector(0, 1, 2), 1, Color, 3, Reason)))
+	{ AddError(Reason.ToString()); return false; }
+	auto* UpperArcher = Game.Place(ArcherDefinition, UpperArcherCell, 1, Color, 3, Reason);
+	if (!TestNotNull(TEXT("同列上层箭塔"), UpperArcher)) { AddError(Reason.ToString()); return false; }
 	if (!Game.Support->QueueLaunch(*Tower)) { return false; }
-	Game.Support->Tick(0.01f);
+	// 在首航点释放，避免气球帧内位移干扰水平圆周的精确坐标。
+	Game.Support->Tick(0.0f);
 	uint64 Id = 0;
 	FVector Balloon;
 	if (!TestTrue(TEXT("气球起飞并成为仇恨目标"), Game.Support->FindBalloonTarget(Tower->GetActorLocation() + FVector(0, 0, 800), Id, Balloon))) { return false; }
-	const FVector Below = Game.Board->GetGridWorldLocation(FIntVector(0, 0, 0));
+	FHitResult GroundHit;
+	if (!TestTrue(TEXT("首航点下方有货箱落地面"), Game.TraceLanding(Balloon, Data, GroundHit))) { return false; }
+	const FVector Landing = GroundHit.ImpactPoint;
+	const FVector LowerArcherPosition = Game.Board->GetGridWorldLocation(ArcherCell);
+	const FVector UpperArcherPosition = Game.Board->GetGridWorldLocation(UpperArcherCell);
+	TestTrue(TEXT("下层箭塔在落地球体内"), FVector::DistSquared(Landing, LowerArcherPosition) <= FMath::Square(Radius));
+	TestTrue(TEXT("上层箭塔的水平距离在半径内，高度使它超出球体"),
+		FVector::DistSquared2D(Landing, UpperArcherPosition) <= FMath::Square(Radius)
+		&& FVector::DistSquared(Landing, UpperArcherPosition) > FMath::Square(Radius));
+	// 高空、低空、带高度差的圆周和同高度的圆外各放一个静止敌人。
 	TArray<FCastleMassUnitHandle> Enemies;
-	if (!TestTrue(TEXT("内外各一敌人"), Game.Enemies({FTransform(Below + FVector(0, 0, 150)), FTransform(Below + FVector(5000, 0, 0))}, Enemies, Reason))) { return false; }
+	if (!TestTrue(TEXT("生成四个边界测试敌人"), Game.Enemies({
+		FTransform(Landing + FVector(0, 0, Radius * 3)),
+		FTransform(Landing + FVector(0, 0, -Radius * 3)),
+		FTransform(Landing + FVector(Radius, 0, Radius * 3)),
+		FTransform(Landing + FVector(Radius + 1, 0, 0))}, Enemies, Reason))) { AddError(Reason.ToString()); return false; }
 	TestTrue(TEXT("非致命攻击不会破裂"), Game.Support->DamageBalloon(Id, 1.0f) && Game.Support->GetBalloonTarget(Id, Balloon));
-	if (!TestTrue(TEXT("致命攻击使气球破裂"), Game.Support->DamageBalloon(Id, Definition->SupportData->BalloonHealth))) { return false; }
+	if (!TestTrue(TEXT("致命攻击使气球破裂"), Game.Support->DamageBalloon(Id, Data.BalloonHealth))) { return false; }
 	TestFalse(TEXT("落下的货箱不可被锁定"), Game.Support->GetBalloonTarget(Id, Balloon));
 	Game.Support->Tick(0.05f);
 	TestEqual(TEXT("货箱还在空中，不结算"), Game.Vital(Enemies[0]).Health, 1000.0f);
 	Game.Support->Tick(3.0f);
-	TestEqual(TEXT("落地后只伤害范围内敌人"), Game.Vital(Enemies[0]).Health, 996.0f);
-	TestEqual(TEXT("范围外敌人无伤害"), Game.Vital(Enemies[1]).Health, 1000.0f);
-	TestTrue(TEXT("减速按卡面数字 4%"), FMath::IsNearlyEqual(Game.Vital(Enemies[0]).SupportMovementMultiplier, 0.96f));
+	// 分别核对三处命中的伤害和减速，再用世界时钟核对减速的到期边界。
+	const double LandedAt = Game.World->GetTimeSeconds();
+	const TCHAR* HitCases[] = {TEXT("高空"), TEXT("低空"), TEXT("水平圆周上的高空")};
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(HitCases); ++Index)
+	{
+		TestEqual(FString::Printf(TEXT("%s敌人落地时扣 4 点生命"), HitCases[Index]), Game.Vital(Enemies[Index]).Health, 996.0f);
+		TestEqual(FString::Printf(TEXT("%s敌人落地时减速 4%%"), HitCases[Index]), Game.Vital(Enemies[Index]).SupportMovementMultiplier, 0.96f);
+	}
+	TestEqual(TEXT("同高圆外敌人无伤害"), Game.Vital(Enemies[3]).Health, 1000.0f);
+	TestEqual(TEXT("同高圆外敌人无减速"), Game.Vital(Enemies[3]).SupportMovementMultiplier, 1.0f);
 	TestTrue(TEXT("黄气球按 4×2 给箭塔提速 8%"), FMath::IsNearlyEqual(Game.Support->GetArcherRateMultiplier(*Archer), 1.08f));
+	TestEqual(TEXT("同列上层箭塔不获得射速增益"), Game.Support->GetArcherRateMultiplier(*UpperArcher), 1.0f);
 	TestEqual(TEXT("黄色不增加箭塔伤害"), Game.Support->GetTowerDamageMultiplier(*Archer), 1.0f);
+	Game.World->TimeSeconds = LandedAt + 4.99;
+	Game.Support->Tick(0.0f);
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(HitCases); ++Index)
+	{
+		TestEqual(FString::Printf(TEXT("%s敌人的减速未满 5 秒仍有效"), HitCases[Index]), Game.Vital(Enemies[Index]).SupportMovementMultiplier, 0.96f);
+	}
+	Game.World->TimeSeconds = LandedAt + 5.0;
+	Game.Support->Tick(0.0f);
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(HitCases); ++Index)
+	{
+		TestEqual(FString::Printf(TEXT("%s敌人的减速满 5 秒解除"), HitCases[Index]), Game.Vital(Enemies[Index]).SupportMovementMultiplier, 1.0f);
+	}
 	TestTrue(TEXT("结束战斗清理已有增减速"), Game.Support->EndBattleSupport());
-	TestEqual(TEXT("不修改模板速度且不向下场带入减速"), Game.Vital(Enemies[0]).SupportMovementMultiplier, 1.0f);
+	TestEqual(TEXT("不向下场带入箭塔增益"), Game.Support->GetArcherRateMultiplier(*Archer), 1.0f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCastleBalloonGreenBuffTest, "MovingCastle.Support.BalloonGreenBuff",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCastleBalloonGreenBuffTest::RunTest(const FString& Parameters)
+{
+	using namespace CastleSupportTests;
+	FFixture Game;
+	FText Reason;
+	const auto Color = ECastleTileColor::Green;
+	if (!TestTrue(TEXT("准备绿色空投的真实地板"), Game.Ground(6, 4, Color, Reason))) { return false; }
+	auto* Tower = Game.Place(LoadDefinition(TEXT("BalloonTower")), FIntVector(0, 0, 0), 2, Color, 4, Reason);
+	if (!TestNotNull(TEXT("放置二级绿色空投塔"), Tower) || !Game.Support->QueueLaunch(*Tower)) { return false; }
+	Game.Support->Tick(0.0f);
+	uint64 Id = 0;
+	FVector Balloon;
+	if (!TestTrue(TEXT("找到起飞的绿色气球"), Game.Support->FindBalloonTarget(Tower->GetActorLocation() + FVector(0, 0, 800), Id, Balloon))) { return false; }
+	const auto& Data = *Tower->GetBuildingDefinition()->SupportData;
+	FHitResult GroundHit;
+	if (!TestTrue(TEXT("绿色气球下方有货箱落地面"), Game.TraceLanding(Balloon, Data, GroundHit))) { return false; }
+
+	// 低处与高处人员的 XY 相同，只有低处人员在三维球体内。
+	auto* Config = NewObject<UMassEntityConfigAsset>();
+	Config->GetMutableConfig().AddTrait(*NewObject<UCastleMassNPCTrait>(Config));
+	TArray<FCastleMassUnitHandle> People;
+	const FVector Landing = GroundHit.ImpactPoint;
+	const double Radius = Data.LandingRadius;
+	if (!TestTrue(TEXT("生成落点正上方一低一高两名静止人员"), Game.Units->SpawnUnits(Config, {
+		FTransform(Landing + FVector::UpVector * (Radius * 0.25)),
+		FTransform(Landing + FVector::UpVector * (Radius * 3))}, People, Reason))) { AddError(Reason.ToString()); return false; }
+	if (!TestTrue(TEXT("手动点破绿色气球"), Game.Support->PopBalloon(Id))) { return false; }
+	Game.Support->Tick(3.0f);
+	TestEqual(TEXT("低处人员获得 8% 移速增益"), Game.Vital(People[0]).SupportMovementMultiplier, 1.08f);
+	TestEqual(TEXT("球体外的高处人员无移速增益"), Game.Vital(People[1]).SupportMovementMultiplier, 1.0f);
+	// 用世界时钟验证人员增益独立于对敌减速，持续整整 10 秒。
+	const double LandedAt = Game.World->GetTimeSeconds();
+	Game.World->TimeSeconds = LandedAt + 9.99;
+	Game.Support->Tick(0.0f);
+	TestEqual(TEXT("未满 10 秒人员增益仍生效"), Game.Vital(People[0]).SupportMovementMultiplier, 1.08f);
+	Game.World->TimeSeconds = LandedAt + 10.0;
+	Game.Support->Tick(0.0f);
+	TestEqual(TEXT("满 10 秒恢复人员原移速"), Game.Vital(People[0]).SupportMovementMultiplier, 1.0f);
 	return true;
 }
 
