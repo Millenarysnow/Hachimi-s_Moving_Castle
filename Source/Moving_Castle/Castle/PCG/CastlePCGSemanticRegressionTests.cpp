@@ -23,6 +23,14 @@
 #include "NavMesh/RecastNavMesh.h"
 #include "UObject/UnrealType.h"
 
+#if WITH_EDITOR
+#include "Castle/Automation/CastlePIEAutomation.h"
+#include "Castle/Director/CastleDirectorSubsystem.h"
+#include "Castle/Placement/CastleTowerSideGridComponent.h"
+#include "Components/SplineMeshComponent.h"
+#include "Visualization/CastlePatrolPathVisualizationSubsystem.h"
+#endif
+
 namespace CastlePCGTests
 {
 	// 共用既有自动化世界、正式规则集和飞入完成入口。
@@ -839,5 +847,258 @@ bool FCastlePCGScreenshotPatrol::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(CastlePCGTests::FScreenshotPatrolCommand(*this));
 	return true;
 }
+
+#if WITH_EDITOR
+namespace CastlePCGTests
+{
+	/** 使用 MainMap 原有棋盘、Recast 与巡逻入口。各布局依次建造并拆除，PIE 结束后整套夹具随世界销毁。 */
+	class FMainMapStackedLadderPatrol final : public IAutomationLatentCommand
+	{
+		using EType = ECastleBuildingType;
+		struct FScenario
+		{
+			const TCHAR* Name;
+			TArray<EType> Floors;
+			bool bMergeTop = false;
+		};
+
+	public:
+		explicit FMainMapStackedLadderPatrol(FAutomationTestBase& InTest) : Test(InTest) {}
+
+		bool Update() override
+		{
+			if (FPlatformTime::Seconds() >= Deadline)
+			{
+				Test.AddError(FString::Printf(TEXT("MainMap PIE 或动态 Recast 等待超时，布局索引 %d。"), ScenarioIndex));
+				return true;
+			}
+			UWorld* World = GEditor->PlayWorld;
+			if (!World || !World->HasBegunPlay()) { return false; }
+			if (!Board)
+			{
+				const auto* Director = World->GetSubsystem<UCastleDirectorSubsystem>();
+				const TActorIterator<ACastleBoard> BoardIt(World);
+				const TActorIterator<ACastlePatrolRoute> RouteIt(World);
+				if (!Test.TestTrue(TEXT("正式 MainMap 导演、棋盘和巡逻入口已启动"),
+					Director && Director->IsRunning() && BoardIt && RouteIt)) { return true; }
+				Board = *BoardIt;
+				Route = *RouteIt;
+				Nav = World->GetSubsystem<UCastleNavigationSubsystem>();
+				if (!Test.TestNotNull(TEXT("正式动态导航子系统"), Nav)
+					|| !Test.TestEqual(TEXT("正式地图使用空棋盘"), Board->GetPlacedBuildingCount(), 0)) { return true; }
+				FText Reason;
+				if (!Board->ExpandMainTowerLayers(5, Reason)) { Test.AddError(Reason.ToString()); return true; }
+			}
+			if (!Nav->IsNavigationReady()) { return false; }
+			const FScenario& Scenario = Scenarios[ScenarioIndex];
+			const FIntVector Tower = Board->GetBoardCenterCoordinate();
+			const FIntVector Base = Tower + FIntVector(1, 0, 0);
+			if (!bPlaced)
+			{
+				if (!Build(Scenario, Tower, Base)) { return true; }
+				bPlaced = true;
+				return false;
+			}
+			if (!CheckRoute(Scenario, Base)) { return true; }
+			++ScenarioIndex;
+			if (ScenarioIndex == UE_ARRAY_COUNT(Scenarios)) { return true; }
+
+			// 保留同一张真实地图的塔面和导航配置，清除上一组路线与其建筑后才进入下一组。
+			Nav->ClearSharedRoute();
+			RemoveFixtureBuildings(Test, *Board);
+			bPlaced = false;
+			return false;
+		}
+
+	private:
+		bool Build(const FScenario& Scenario, const FIntVector& Tower, const FIntVector& Base)
+		{
+			FText Reason;
+			const auto* Side = Board->FindTowerSideCell(Tower, ECastleGridFace::NegativeY);
+			if (!Test.TestNotNull(TEXT("正式塔南侧有匹配面"), Side)) { return false; }
+			const ECastleTileColor Color = Side->Color;
+			auto PlaceFrom = [&](EType Type, const FCastleGridCursorTarget& Target, int32 Number)
+			{
+				const auto* Definition = Board->FindBuildingDefinition(Type);
+				if (!Test.TestNotNull(TEXT("棋盘配有正式建筑定义"), Definition)) { return false; }
+				FCastleBuildingDescriptor Card;
+				if (!Definition->CreateDescriptor(1, Color, Number, Card, Reason)) { Test.AddError(Reason.ToString()); return false; }
+				auto* Building = Board->PlaceBuildingAtCursor(Target, Card, false, Reason);
+				if (!Test.TestNotNull(Target.AdjacentCell.ToString(), Building)) { Test.AddError(Reason.ToString()); return false; }
+				Complete(Building);
+				for (ACastleBuildingBase* Placed : Board->GetPlacedBuildings()) { Complete(Placed); }
+				return true;
+			};
+			auto PlaceAtTower = [&](EType Type, const FIntVector& Offset, ECastleGridFace Face)
+			{
+				const auto* Panel = Board->FindTowerSideCell(Tower, Face);
+				if (!Test.TestNotNull(TEXT("正式塔面存在"), Panel)) { return false; }
+				FCastleGridCursorTarget Target;
+				Target.bValid = true;
+				Target.Surface = ECastleGridCursorSurface::MainTowerSide;
+				Target.Cell = Tower;
+				Target.AdjacentCell = Tower + Offset;
+				Target.Face = Face;
+				return PlaceFrom(Type, Target, Panel->Number);
+			};
+			const FIntVector South(0, -1, 0);
+			if (!PlaceAtTower(Scenario.Floors[0], FIntVector(1, 0, 0), ECastleGridFace::PositiveX)
+				|| !PlaceAtTower(EType::NormalRoom, FIntVector(-1, 0, 0), ECastleGridFace::NegativeX)
+				|| !PlaceAtTower(EType::NormalRoom, South, ECastleGridFace::NegativeY)) { return false; }
+			// 主塔门内地板彼此隔离。南侧三格从塔外接通两扇门，保证返程经过实际房间。
+			for (const int32 X : {-1, 1})
+			{
+				FCastleGridCursorTarget Corner;
+				Corner.bValid = true;
+				Corner.Surface = ECastleGridCursorSurface::Building;
+				Corner.Cell = Tower + South;
+				Corner.AdjacentCell = Corner.Cell + FIntVector(X, 0, 0);
+				Corner.Face = X < 0 ? ECastleGridFace::NegativeX : ECastleGridFace::PositiveX;
+				if (!PlaceFrom(EType::NormalRoom, Corner, Side->Number)) { return false; }
+			}
+			for (int32 Floor = 1; Floor < Scenario.Floors.Num(); ++Floor)
+			{
+				const auto* Definition = Board->FindBuildingDefinition(Scenario.Floors[Floor]);
+				if (!Test.TestNotNull(TEXT("竖叠楼层的正式建筑定义"), Definition)
+					|| !Place(Test, *Board, *Definition, Base + FIntVector(0, 0, Floor), 1, Color,
+						Scenario.bMergeTop && Floor == Scenario.Floors.Num() - 1)) { return false; }
+			}
+			if (Scenario.bMergeTop)
+			{
+				const FIntVector Second = Base + FCastlePCGBoardQuery::Up;
+				const auto* Double = Board->GetBuildingAt(Second);
+				return Test.TestTrue(TEXT("2F 和 3F 的两张农田确实合成竖向二级农田"), Double
+					&& Double->GetBuildingLevel() == 2 && Double == Board->GetBuildingAt(Second + FCastlePCGBoardQuery::Up));
+			}
+			return true;
+		}
+
+		bool CheckRoute(const FScenario& Scenario, const FIntVector& Base)
+		{
+			UWorld* World = Board->GetWorld();
+			auto* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+			auto* PCG = World->GetSubsystem<UCastleBuildingPCGSubsystem>();
+			const auto* Drawing = World->GetSubsystem<UCastlePatrolPathVisualizationSubsystem>();
+			if (!Test.TestTrue(TEXT("使用 MainMap 原有 Recast、PCG 和巡逻线子系统"), Navigation && PCG && Drawing
+				&& Cast<ARecastNavMesh>(Navigation->GetDefaultNavDataInstance(FNavigationSystem::DontCreate))
+				&& Drawing->IsPathDrawingEnabled())) { return false; }
+
+			TArray<FCastleActiveLadderConnection> Links;
+			PCG->GetActiveLadderConnections(Board, Links);
+			const int32 ExpectedLadders = Scenario.Floors.Num() - 1;
+			if (!Test.TestEqual(Scenario.Name + FString(TEXT(" 梯子总数")), Links.Num(), ExpectedLadders)) { return false; }
+			for (int32 Floor = 0; Floor < ExpectedLadders; ++Floor)
+			{
+				const FIntVector Lower = Base + FIntVector(0, 0, Floor);
+				const auto* Connection = Links.FindByPredicate([&](const FCastleActiveLadderConnection& Link)
+				{
+					return Link.LowerCell == Lower && Link.UpperCell == Lower + FCastlePCGBoardQuery::Up;
+				});
+				if (!Test.TestNotNull(Lower.ToString() + TEXT(" 已注册跨层梯"), Connection)) { return false; }
+				const TInlineComponentArray<UCastleLadderLinkComponent*> Components(Connection->Building.Get());
+				const auto* Match = Components.FindByPredicate([&](const UCastleLadderLinkComponent* Component)
+				{
+					const FTransform& Frame = Component->GetComponentTransform();
+					return Component->IsRegistered() && Component->GetId().IsValid()
+						&& Frame.TransformPosition(Component->LadderBottomOffset).Equals(Connection->BottomWorldLocation, 0.1);
+				});
+				if (!Test.TestNotNull(Lower.ToString() + TEXT(" 注册了对应的实际梯组件"), Match)) { return false; }
+				const auto* Link = *Match;
+				const FTransform& Frame = Link->GetComponentTransform();
+				for (const FVector& Offset : {Link->BottomStandOffset, Link->TopStandOffset})
+				{
+					const FVector Stand = Frame.TransformPosition(Offset);
+					FNavLocation Projected;
+					Test.TestTrue(FString::Printf(TEXT("%s 格 %s 的梯子落脚点 %s 精确投影到 Recast"),
+						Scenario.Name, *Lower.ToString(), *Stand.ToString()), Navigation->ProjectPointToNavigation(Stand, Projected, FVector(10, 10, 20))
+						&& FVector::Dist2D(Stand, Projected.Location) < 1.0);
+				}
+			}
+
+			TArray<FVector> Points;
+			FText Reason;
+			for (int32 Floor = 0; Floor < Scenario.Floors.Num(); ++Floor)
+			{
+				const FIntVector Cell = Base + FIntVector(0, 0, Floor);
+				const auto* Building = Board->GetBuildingAt(Cell);
+				if (!Test.TestTrue(TEXT("选点格有正式楼板资产"), Building && Building->HachimisLayout)) { return false; }
+				const auto Frame = CastleV4PCG::CellFrame(*Board, Cell);
+				const FVector Expected = Frame.TransformPosition(FVector(0, 0, Building->HachimisLayout->StandingHeight));
+				// 用各层格心的短射线命中本层实际铺面，并从独立格高核对解析结果。
+				const FVector Z = Frame.TransformVector(FVector::UpVector);
+				FVector Waypoint;
+				if (!Test.TestTrue(Cell.ToString() + TEXT(" 通过正式放点解析获得本层格心"),
+					ACastlePatrolRoute::TryResolveWaypointFromRay(World, Expected + 55.0 * Z, Expected - 10.0 * Z, Waypoint, Reason)
+					&& Waypoint.Equals(Expected, 0.1)))
+				{
+					Test.AddError(Reason.ToString());
+					return false;
+				}
+				Points.Add(Waypoint);
+			}
+			const bool bSubmitted = Route->SetWorldWaypoints(Points, Reason);
+			const FCastleSharedNavigationPath Path = Nav->GetSharedPath();
+			if (!Test.TestTrue(Scenario.Name + FString(TEXT(" 经过各层并从门 A 通往门 B")),
+				bSubmitted && Path.bValid && Path.bTowerDispatch && Path.Waypoints.Num() == Points.Num() + 2))
+			{
+				Test.AddError(bSubmitted ? Nav->LastFailure.ToString() : Reason.ToString());
+				return false;
+			}
+			Test.TestEqual(TEXT("所有梯子各有一次上行、一次下行攀爬区间"), Path.LadderRanges.Num(), 2 * ExpectedLadders);
+			int32 Ascending = 0;
+			int32 Descending = 0;
+			for (const auto& Range : Path.LadderRanges)
+			{
+				FVector Start, End, Direction;
+				Path.SamplePatrol(Range.StartDist, Start, Direction);
+				Path.SamplePatrol(Range.EndDist, End, Direction);
+				Ascending += End.Z - Start.Z > Board->LayerHeight * 0.5;
+				Descending += Start.Z - End.Z > Board->LayerHeight * 0.5;
+			}
+			Test.TestEqual(TEXT("上行攀爬跨越预期楼层"), Ascending, ExpectedLadders);
+			Test.TestEqual(TEXT("下行攀爬回到 1F 后绕塔回门 B"), Descending, ExpectedLadders);
+
+			int32 VisibleSegments = 0;
+			for (TActorIterator<AActor> It(World); It; ++It)
+			{
+				const USceneComponent* Root = It->GetRootComponent();
+				if (!Root || Root->GetFName() != TEXT("CastlePatrolPathSegments")) { continue; }
+				for (const auto* Segment : TInlineComponentArray<USplineMeshComponent*>(*It))
+				{
+					VisibleSegments += Segment->IsRegistered() && Segment->IsVisible() && Segment->GetStaticMesh();
+				}
+			}
+			Test.TestTrue(Scenario.Name + FString(TEXT(" 真实共享巡逻轨迹已生成完整可见线段")),
+				VisibleSegments > 0 && VisibleSegments == Path.PatrolPoints.Num() - 1);
+			return true;
+		}
+
+		const FScenario Scenarios[5] = {
+			{TEXT("房→农田→蜂巢→箭塔"), {EType::NormalRoom, EType::Farm, EType::BeeHive, EType::ArcherTower}},
+			{TEXT("四层普通房"), {EType::NormalRoom, EType::NormalRoom, EType::NormalRoom, EType::NormalRoom}},
+			{TEXT("蜂巢→房→房"), {EType::BeeHive, EType::NormalRoom, EType::NormalRoom}},
+			{TEXT("房→房→蜂巢"), {EType::NormalRoom, EType::NormalRoom, EType::BeeHive}},
+			{TEXT("房→竖向二级农田"), {EType::NormalRoom, EType::Farm, EType::Farm}, true},
+		};
+		FAutomationTestBase& Test;
+		double Deadline = FPlatformTime::Seconds() + 120.0;
+		ACastleBoard* Board = nullptr;
+		ACastlePatrolRoute* Route = nullptr;
+		UCastleNavigationSubsystem* Nav = nullptr;
+		int32 ScenarioIndex = 0;
+		bool bPlaced = false;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCastlePCGMainMapStackedLadderPatrol, "MovingCastle.Castle.PCG.StackedLadder.MainMapPatrol",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FCastlePCGMainMapStackedLadderPatrol::RunTest(const FString& Parameters)
+{
+	if (!CastlePIEAutomation::StartPIE(*this, TEXT("/Game/MovingCastle/Maps/MainMap"))) { return false; }
+	ADD_LATENT_AUTOMATION_COMMAND(CastlePCGTests::FMainMapStackedLadderPatrol(*this));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(CastlePIEAutomation::StopPIE()));
+	return true;
+}
+#endif
 
 #endif

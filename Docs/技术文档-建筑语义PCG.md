@@ -50,8 +50,8 @@ ACastleBoard（仅发布占用与布局提交事件）
 
 **规则按三个阶段顺序执行，后置规则可以消费前置语义场。** 在 `UCastlePCGRuleSetDataAsset` 中显式配置规则列表，不再在运行时暗中补规则；缺规则或非法配置直接报错拒绝。
 
-1. **Stage 1 · 拓扑与基础连通（`Topology`）**：计算每格四向侧面的连通语义（`UCastlePCGPlanarRule`，统一处理同色/同号通行与塔侧模式首层主塔 `±X` 双门）以及每道层界的封闭/梯位语义（`UCastlePCGVerticalRule`，统一处理功能塔与普通房互达分量，并统一接入噪声择格）。
-2. **Stage 2 · 结构派生与覆写（`Structure`）**：消费 Stage 1 结果，派生建筑形态、屋顶和底盘覆写以及附加结构件。`UCastlePCGRoomFormRule` 处理普通房底盘、双层木构与家具梯井避让，`UCastlePCGOverhangBraceRule` 挂载悬挑斜撑，`UCastlePCGHorizontalLevel2StepRule` 和 `UCastlePCGQuadRoofOverlayRule` 分别处理双格与四格顶面的叠建。`UCastlePCGRoofQuarterRule` 在普通房及两种叠建规则之后处理常规屋面。
+1. **Stage 1 · 拓扑与基础连通（`Topology`）** 由 `UCastlePCGPlanarRule` 求四向侧面连通，包括同色或同号通行与主塔首层 `±X` 双门。`UCastlePCGVerticalRule` 先按上下建筑或普通房连通分量确定每对的梯格，再统一求各垂直列的梯向。
+2. **Stage 2 · 结构派生与覆写（`Structure`）** 消费 Stage 1 的梯格和连通结果。`UCastlePCGRoomFormRule` 分配普通房底盘及双层木构，并对含普通房互通梯的整列加入家具约束后重求梯向。`UCastlePCGOverhangBraceRule` 挂载悬挑斜撑，`UCastlePCGHorizontalLevel2StepRule` 和 `UCastlePCGQuadRoofOverlayRule` 分别处理双格与四格顶面的叠建。`UCastlePCGRoofQuarterRule` 在普通房及两种叠建规则之后处理常规屋面。
 3. **Stage 3 · 表现变体与细节（`Detail`）**：消费前两阶段结果与噪声，决定纯视觉款式变体与装饰挂件，不改变玩法连通。
 
 **规则通过只读的 `FCastlePCGBoardQuery` 访问全盘拓扑。** 除六邻外，支持任意三维偏移 `(dx, dy, dz)` 查询（支撑悬挑斜撑所需的侧下支撑判定、26 邻转角判定）、露天状态（`IsSkyExposed`）、悬挑状态与悬挑深度（`IsOverhanging` / `GetOverhangDepth`）、主塔门位以及按层水平连通分量。
@@ -66,11 +66,14 @@ ACastleBoard（仅发布占用与布局提交事件）
 - `Group == "Ladder"`（竖梯本体与梯口压条）连同双向 `UCastleLadderLinkComponent` 归**下层建筑 Actor**。
 - `Group == "UpperFloor"`（带洞楼板）连同四条围洞功能楼板 `CutDeck` 归**上层建筑 Actor**（上层隐藏自身原实心底盘，由 `UpperFloor` 接替）。
 - 任一 `UCastleV4LadderKit` 若缺少 `Ladder` 或 `UpperFloor` 任一组，或出现未声明分组，均视为资产配置错误并报错拒绝。
-- 二层 V4 塔从 `InternalHatch.Opening` 所在格继续向上接外梯时，规则依次检查四个正交朝向，选择让下端落脚点和登梯点避开内梯开口及其水平净空的朝向。四个朝向均冲突则报错拒绝。
+
+**同一空间格的入梯洞与出梯下端必须保持 35 cm 水平净空。** `CastlePCGVerticalClearance` 把楼板洞、落脚点与登梯点换算到格底棋盘轴系。上下相邻外梯、内梯上端接外梯、外梯接内梯下端共用这项判定。洞口按 Recast 的 AgentRadius 水平外扩 35 cm，出梯两点必须严格在扩展盒外。同朝向竖叠时，外梯下端会落到上一道梯的洞内，Recast 腐蚀后该梯无法接入可行走多边形。旧占位建筑以 `CastleLegacyPCG::LadderHatch` 提供实际装配几何。
+
+**梯向按棋盘 XY 列联合选择。** 四个候选方向以功能塔的棋盘朝向或普通房和旧占位的 0° 为基准，每次旋转 90°。动态规划先最小化整列偏离基准的梯数，再从底向上以旋转步数字典序决胜。同一 `BoardYaw` 同时驱动下层竖梯和上层带洞楼板。拓扑阶段产出层界后，`ValidateDomains` 在后续规则边界核对整盘实际梯向及内外梯净空。无解或几何无效时拒绝本轮，保留上一稳定语义场。
 
 **普通房保留单格独立一级 Actor 身份，外观由规则按格拆分装配。**
 - 水平拼接口径保持清晰区分：**同色**普通房相邻合并底盘并去双包边，接触面为 `MergedOpen`（无墙打通）；**异色同号**普通房相邻保留带门洞的共享墙（`OpenDoor`），由坐标字典序较小侧持有墙体视觉与阻隔碰撞；**异色异号**相邻为 `Closed` 闭墙；裸 L1 底盘仅在与异色房或功能塔接壤时按语义面装配 `Room_L1_Bay`。
-- 垂直梯组按“下层水平可通行普通房连通分量 × 上层水平可通行普通房连通分量”配对，每对只启用唯一梯格；上下皆为普通房时，梯井朝向在四个正交方向中挑选不与两层作者家具包围盒相交的方向，全部受阻则报错拒绝。
+- 垂直梯组按上下层各自的水平可通行普通房连通分量配对，每对启用唯一梯格。两侧都是普通房的梯井须同时避开两层实际 `RoomFrame` 家具包围盒。重求范围覆盖该列的混接梯，因为先固定其中一道梯向会锁死相邻普通房受家具约束的候选。普通房与功能塔之间的梯井沿用同列净空约束。
 
 **斜撑与叠建屋面以纯语义与独立套件接入 Stage 2。**
 - **悬挑斜撑（`UCastlePCGOverhangBraceRule`）** 仅对 6 类功能塔的悬空格判定承托墙。格位高于地面层且正下方无建筑时，主塔柱列或侧下方 `(dx, dy, -1)` 已落定的功能建筑提供承托立面。普通房格的 `bRoom` 为真且只有楼板，用它承托会把斜撑挂在半空。单格按单向、相邻双向、对向双向分别挂载本族 `Cantilever`、`CornerFan`、`ThroughArch`。双格悬挑按单端或双端承托由近墙首格挂载本族 `DeepCorbel` 或 `OpposedSpan`。挂点位于承托墙沿的楼板底面中点，导入后的局部 `+Y` 沿悬挑向外。斜撑只提供视觉效果，选中射线和 Recast 都忽略它。

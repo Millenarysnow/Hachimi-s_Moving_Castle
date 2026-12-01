@@ -4,6 +4,7 @@
 #include "HachimisV4/CastleHachimisV4PCG.h"
 #include "CastleBackpackComponent.h"
 #include "CastleLadderLinkComponent.h"
+#include "CastleLegacyPCGAdapter.h"
 #include "Components/BoxComponent.h"
 #include "CastlePCGSemantics.h"
 #include "CastleDeterministicPCGNoise.h"
@@ -21,6 +22,7 @@
 #include "Algo/Reverse.h"
 #include "Algo/AllOf.h"
 #include "NavigationSystem.h"
+#include <limits>
 
 namespace CastlePCGTests
 {
@@ -230,6 +232,231 @@ bool FCastlePCGRuleTest::RunTest(const FString& Parameters)
 	if (!Config->Solve(FCastlePCGBoardQuery(Rooms, *Config, Noise, Seed, 0), Field, Error)) { AddError(Error); return false; }
 	TestTrue(TEXT("异色异号按闭墙求解"), Field.SideFaces.FindChecked({A, ECastlePCGFace::PositiveX}).State == ECastlePCGSide::Closed);
 	TestTrue(TEXT("异色异号交界不产生梯子"), Field.VerticalInterfaces.FindChecked(B).State == ECastlePCGVertical::Closed);
+	return true;
+}
+
+namespace CastlePCGTests
+{
+	/** 纯数据夹具通过正式定义取作者布局，避免用手造尺寸替代 V4 的内梯和家具。 */
+	const UCastleHachimisV4Layout* FarmLayout(int32 Level, bool bVertical)
+	{
+		const auto* Farm = LoadObject<UCastleBuildingDefinition>(nullptr, TEXT("/Game/MovingCastle/Data/Buildings/DA_Farm.DA_Farm"));
+		const FCastleBuildingLevelDefinition* Entry = Farm ? Farm->FindLevel(Level) : nullptr;
+		const auto* BuildingClass = Entry ? (bVertical ? Entry->VerticalBuildingClass.Get() : Entry->BuildingClass.Get()) : nullptr;
+		return BuildingClass ? BuildingClass->GetDefaultObject<ACastleBuildingBase>()->HachimisLayout.Get() : nullptr;
+	}
+
+	/** 用资产原始数据独立核对结果，禁止调用被测求解器的净空判定。 */
+	bool ClearsLadder(const FBox& Opening, const FTransform& IncomingFrame, const FCastleV4Hatch& Outgoing,
+		const FTransform& OutgoingFrame)
+	{
+		const FBox Clearance = Opening.TransformBy(IncomingFrame.ToMatrixWithScale()).ExpandBy(FVector(35.0, 35.0, 0.0));
+		return !Clearance.IsInsideOrOnXY(OutgoingFrame.TransformPosition(Outgoing.BottomStand))
+			&& !Clearance.IsInsideOrOnXY(OutgoingFrame.TransformPosition(Outgoing.LadderBottom));
+	}
+
+	FTransform LadderFrame(const FCastlePCGVerticalSpec& Stair)
+	{
+		return FTransform(FRotator(0.0, Stair.BoardYaw, 0.0));
+	}
+}
+
+/** 同列不同楼层与布局插入顺序都使用同一套净空和决胜规则。 */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCastlePCGStackedLadderColumns, "MovingCastle.Castle.PCG.StackedLadder.Columns",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FCastlePCGStackedLadderColumns::RunTest(const FString& Parameters)
+{
+	using namespace CastlePCGTests;
+	const auto* Config = Rules(nullptr);
+	if (!TestNotNull(TEXT("正式规则集"), Config)) { return false; }
+	const auto* Farm = FarmLayout(1, false);
+	const UCastleHachimisV4Layout* Room = Config->RoomExamples.FindRef(TEXT("L1"));
+	if (!TestNotNull(TEXT("一级农田布局"), Farm) || !TestNotNull(TEXT("一级普通房布局"), Room)) { return false; }
+	UObject* Noise = NewObject<UCastleDeterministicPCGNoise>();
+	FString Error;
+	const FIntVector Up = FCastlePCGBoardQuery::Up;
+	auto CheckStack = [&](const TCHAR* Name, TConstArrayView<const UCastleHachimisV4Layout*> Layouts)
+	{
+		TMap<FIntVector, FCastlePCGBoardCell> Cells, Reversed;
+		for (int32 Z = 0; Z < Layouts.Num(); ++Z)
+		{
+			const FIntVector Cell = Up * Z;
+			Cells.Add(Cell, {Cell, Layouts[Z], 1, 7, 0.0, Layouts[Z] == Room});
+		}
+		for (int32 Z = Layouts.Num() - 1; Z >= 0; --Z) { Reversed.Add(Up * Z, Cells.FindChecked(Up * Z)); }
+		FCastlePCGSemanticField Field, ReverseField;
+		const FCastlePCGBoardQuery Query(Cells, *Config, Noise, 0, 0);
+		if (!Config->Solve(Query, Field, Error)
+			|| !Config->Solve(FCastlePCGBoardQuery(Reversed, *Config, Noise, 0, 0), ReverseField, Error))
+		{
+			AddError(FString::Printf(TEXT("%s：%s"), Name, *Error));
+			return false;
+		}
+		TestTrue(FString(Name) + TEXT(" 通过全盘语义域校验"), CastlePCGSemantics::ValidateDomains(Query, Field, true, true, Error));
+		TestEqual(FString(Name) + TEXT(" 每道层界均有梯"), Field.VerticalInterfaces.Num(), Layouts.Num() - 1);
+		for (int32 Z = 0; Z < Layouts.Num() - 1; ++Z)
+		{
+			const FIntVector Cell = Up * Z;
+			const auto* Stair = Field.VerticalInterfaces.Find(Cell);
+			const auto* ReverseStair = ReverseField.VerticalInterfaces.Find(Cell);
+			if (!TestTrue(FString(Name) + TEXT(" 已启用层界"),
+				Stair && ReverseStair && Stair->State == ECastlePCGVertical::Ladder)) { return false; }
+			TestEqual(FString(Name) + TEXT(" 反向插入保持梯向"), ReverseStair->BoardYaw, Stair->BoardYaw);
+			if (Z == 0) { continue; }
+			const auto& Below = Field.VerticalInterfaces.FindChecked(Cell - Up);
+			const FCastleV4Hatch Incoming = Below.Kit ? Below.Kit->Hatch : CastleLegacyPCG::LadderHatch(Query.GetLayerHeight());
+			const FCastleV4Hatch Outgoing = Stair->Kit ? Stair->Kit->Hatch : CastleLegacyPCG::LadderHatch(Query.GetLayerHeight());
+			TestTrue(FString(Name) + TEXT(" 相邻外梯两处下端均在 35 cm 净空外"),
+				ClearsLadder(Incoming.Opening, LadderFrame(Below), Outgoing, LadderFrame(*Stair)));
+		}
+		if (Layouts.Num() >= 3 && Algo::AllOf(Layouts, [Room](const auto* Layout) { return Layout == Room; }))
+		{
+			const int32 TopStair = Layouts.Num() - 2;
+			TestEqual(TEXT("普通房顶梯避开上层家具并保持 0°"), Field.VerticalInterfaces.FindChecked(Up * TopStair).BoardYaw, 0.0);
+			TestEqual(TEXT("普通房顶梯下方旋转至第一个可行家具象限"),
+				Field.VerticalInterfaces.FindChecked(Up * (TopStair - 1)).BoardYaw, 180.0);
+			if (Layouts.Num() == 4)
+			{
+				TestEqual(TEXT("四层普通房只旋转中间外梯"), Field.VerticalInterfaces.FindChecked(FIntVector::ZeroValue).BoardYaw, 0.0);
+			}
+		}
+		if (Algo::AllOf(Layouts, [Farm](const auto* Layout) { return Layout == Farm; }))
+		{
+			for (int32 Z = 0; Z < Layouts.Num() - 1; ++Z)
+			{
+				TestEqual(TEXT("功能塔最少旋转且由列底字典序决胜"),
+					Field.VerticalInterfaces.FindChecked(Up * Z).BoardYaw, Z % 2 ? 90.0 : 0.0);
+			}
+		}
+		return true;
+	};
+	for (int32 Layers = 2; Layers <= 9; ++Layers)
+	{
+		TArray<const UCastleHachimisV4Layout*> TowerStack;
+		TowerStack.Init(Farm, Layers);
+		if (!CheckStack(*FString::Printf(TEXT("%d 层单格功能塔"), Layers), TowerStack)) { return false; }
+	}
+	const UCastleHachimisV4Layout* ThreeRooms[] = {Room, Room, Room};
+	const UCastleHachimisV4Layout* FourRooms[] = {Room, Room, Room, Room};
+	const UCastleHachimisV4Layout* TowerBelow[] = {Farm, Room, Room};
+	const UCastleHachimisV4Layout* TowerAbove[] = {Room, Room, Farm};
+	const UCastleHachimisV4Layout* MixedLegacy[] = {nullptr, Room, Farm, nullptr};
+	if (!CheckStack(TEXT("三层普通房"), ThreeRooms) || !CheckStack(TEXT("四层普通房"), FourRooms)
+		|| !CheckStack(TEXT("塔→房→房"), TowerBelow) || !CheckStack(TEXT("房→房→塔"), TowerAbove)
+		|| !CheckStack(TEXT("旧占位与 V4 混接"), MixedLegacy)) { return false; }
+
+	// 记录实际家具归属，并分别用纵向三级、旋转纵向三级、四级木构求解跨格四层房。
+	const FName Forms[] = {TEXT("L2V"), TEXT("L3V"), TEXT("L4")};
+	for (const FName Form : Forms)
+	{
+		const UCastleHachimisV4Layout* Sample = Config->RoomExamples.FindRef(Form);
+		if (!TestNotNull(Form.ToString(), Sample)) { return false; }
+		for (const FCastleV4Part& Part : Sample->Parts)
+		{
+			if (Part.Group != TEXT("Furniture")) { continue; }
+			if (!TestNotNull(Part.Node.ToString(), Part.Mesh.Get())) { return false; }
+			const FIntVector Owner = CastlePCGSemantics::RoomFramePartOwner(*Sample, Part);
+			const FVector Local = Part.Local.TransformPosition(Part.Mesh->GetBoundingBox().GetCenter()) - Sample->CellBottom(Owner);
+			const int32 Quarter = Local.Y >= 0.0 ? (Local.X >= 0.0 ? 0 : 1) : (Local.X < 0.0 ? 2 : 3);
+			AddInfo(FString::Printf(TEXT("%s 家具 %s：作者格 %s，格内 XY=(%.1f, %.1f)，象限 %d°"),
+				*Form.ToString(), *Part.Node.ToString(), *Owner.ToString(), Local.X, Local.Y, Quarter * 90));
+		}
+		for (const bool bTurn : {false, true})
+		{
+			if (bTurn && Form != TEXT("L3V")) { continue; }
+			TMap<FIntVector, FCastlePCGBoardCell> Cells;
+			for (int32 X = 0; X < Sample->Grid.X; ++X)
+			for (int32 Y = 0; Y < Sample->Grid.Y; ++Y)
+			for (int32 Z = 0; Z < 4; ++Z)
+			{
+				const FIntVector Cell = bTurn ? FIntVector(Y, X, Z) : FIntVector(X, Y, Z);
+				Cells.Add(Cell, {Cell, Room, 1, 7, 0.0, true});
+			}
+			FCastlePCGSemanticField Field;
+			if (!Config->Solve(FCastlePCGBoardQuery(Cells, *Config, Noise, 0, 0), Field, Error))
+			{
+				AddError(FString::Printf(TEXT("四层 %s 木构（旋转=%d）：%s"), *Form.ToString(), bTurn, *Error));
+				return false;
+			}
+			const auto& Frame = Field.Cells.FindChecked(FIntVector::ZeroValue).RoomFrame;
+			TestTrue(TEXT("梯井所在框架使用预期实际木构"), Frame.Layout == Sample && Frame.bTurn == bTurn);
+		}
+	}
+	return true;
+}
+
+/** 外梯上下两侧都要避开旋转后的双层造型内梯，非法结果由规则域拒绝。 */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCastlePCGStackedInternalLadder, "MovingCastle.Castle.PCG.StackedLadder.InternalAndValidation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FCastlePCGStackedInternalLadder::RunTest(const FString& Parameters)
+{
+	using namespace CastlePCGTests;
+	const auto* Config = Rules(nullptr);
+	const auto* Farm = FarmLayout(1, false);
+	if (!TestNotNull(TEXT("正式规则集"), Config) || !TestNotNull(TEXT("一级农田布局"), Farm)) { return false; }
+	UObject* Noise = NewObject<UCastleDeterministicPCGNoise>();
+	const FIntVector Up = FCastlePCGBoardQuery::Up;
+	FString Error;
+	for (const int32 Level : {2, 3, 4})
+	for (const bool bRotate : {false, true})
+	for (const bool bDoubleAbove : {false, true})
+	{
+		const UCastleHachimisV4Layout* Double = FarmLayout(Level, Level < 4);
+		if (!TestNotNull(TEXT("正式双层农田布局"), Double)) { return false; }
+		const FIntVector Start = bDoubleAbove ? Up : FIntVector::ZeroValue;
+		const double Yaw = bRotate ? 90.0 : 0.0;
+		const FIntVector LocalOwner(Double->InternalHatch.BottomStand.X > 0.0 ? Double->Grid.X - 1 : 0,
+			Double->InternalHatch.BottomStand.Y > 0.0 ? Double->Grid.Y - 1 : 0, 0);
+		TMap<FIntVector, FCastlePCGBoardCell> Cells;
+		FIntVector Root = Start;
+		FIntVector InternalBottom = Start;
+		for (int32 X = 0; X < Double->Grid.X; ++X)
+		for (int32 Y = 0; Y < Double->Grid.Y; ++Y)
+		for (int32 Z = 0; Z < Double->Grid.Z; ++Z)
+		{
+			const FIntVector Local(X, Y, Z);
+			const FIntVector Cell = Start + (bRotate ? FIntVector(-Y, X, Z) : Local);
+			Root = Root.ComponentMin(Cell);
+			Cells.Add(Cell, {Start, Double, 1, 7, Yaw, false, FTransform(FRotator(0, -Yaw, 0), Double->CellBottom(Local))});
+			if (Local == LocalOwner) { InternalBottom = Cell; }
+		}
+		for (auto& Entry : Cells) { Entry.Value.BuildingRoot = Root; }
+		const FIntVector Single = bDoubleAbove ? InternalBottom - Up : InternalBottom + Up * 2;
+		Cells.Add(Single, {Single, Farm, 1, 7, Yaw});
+		const FIntVector StairCell = bDoubleAbove ? Single : Single - Up;
+		const FCastlePCGBoardQuery Query(Cells, *Config, Noise, 0, 0);
+		FCastlePCGSemanticField Field;
+		if (!Config->Solve(Query, Field, Error)) { AddError(Error); return false; }
+		const FCastlePCGVerticalSpec* Stair = Field.VerticalInterfaces.Find(StairCell);
+		if (!TestTrue(TEXT("双层造型接出有效外梯"), Stair && Stair->State == ECastlePCGVertical::Ladder && Stair->Kit)) { return false; }
+		const FIntVector InternalCell = bDoubleAbove ? InternalBottom : InternalBottom + Up;
+		const FTransform InternalFrame = Cells.FindChecked(InternalCell).CellInBuilding.Inverse();
+		TestTrue(FString::Printf(TEXT("%s 双层建筑在%s、旋转=%d，内外梯留足净空"),
+			*Double->Form.ToString(), bDoubleAbove ? TEXT("上") : TEXT("下"), bRotate),
+			bDoubleAbove
+				? ClearsLadder(Stair->Kit->Hatch.Opening, LadderFrame(*Stair), Double->InternalHatch, InternalFrame)
+				: ClearsLadder(Double->InternalHatch.Opening, InternalFrame, Stair->Kit->Hatch, LadderFrame(*Stair)));
+	}
+
+	TMap<FIntVector, FCastlePCGBoardCell> Stack;
+	for (int32 Z = 0; Z < 3; ++Z) { Stack.Add(Up * Z, {Up * Z, Farm, 1, 7}); }
+	const FCastlePCGBoardQuery Query(Stack, *Config, Noise, 0, 0);
+	FCastlePCGSemanticField Field;
+	if (!Config->Solve(Query, Field, Error)) { AddError(Error); return false; }
+	auto& Broken = Field.VerticalInterfaces.FindChecked(Up);
+	Broken.BoardYaw = Field.VerticalInterfaces.FindChecked(FIntVector::ZeroValue).BoardYaw;
+	TestFalse(TEXT("人工令邻梯同向时规则域拒绝"), CastlePCGSemantics::ValidateDomains(Query, Field, true, true, Error));
+	TestTrue(TEXT("净空错误包含冲突格和套件路径"), Error.Contains(Up.ToString())
+		&& Error.Contains(Broken.Kit->GetPathName()) && Error.Contains(TEXT("35 cm")));
+	auto* InvalidKit = DuplicateObject(Broken.Kit, GetTransientPackage());
+	InvalidKit->Hatch.Opening.Min.X = std::numeric_limits<double>::quiet_NaN();
+	Broken.Kit = InvalidKit;
+	TestFalse(TEXT("含 NaN 的开口被规则域拒绝"), CastlePCGSemantics::ValidateDomains(Query, Field, true, true, Error));
+	TestTrue(TEXT("非法开口错误包含格、套件和原因"), Error.Contains(Up.ToString())
+		&& Error.Contains(InvalidKit->GetPathName()) && Error.Contains(TEXT("开口")));
+	Broken.Kit = nullptr;
+	TestFalse(TEXT("V4 外梯缺少正式套件时拒绝"), CastlePCGSemantics::ValidateDomains(Query, Field, true, true, Error));
+	TestTrue(TEXT("缺少正式套件时报告布局资产"), Error.Contains(Farm->GetPathName()));
 	return true;
 }
 /** 正式棋盘放置/移除验证唯一梯子、双格护栏局部替换和动画中连续撤回的精确复原。 */
