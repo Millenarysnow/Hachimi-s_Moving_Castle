@@ -1,7 +1,6 @@
 #include "CastleBuildingPCGRule.h"
 
-#include "CastlePCGSemantics.h"
-#include "Engine/StaticMesh.h"
+#include "CastlePCGVerticalClearance.h"
 #include "HachimisV4/CastleHachimisV4Layout.h"
 
 namespace
@@ -72,74 +71,6 @@ namespace
 		}
 	}
 
-	/** 家具保存自身坐标中的真实包围盒，逐候选旋转到梯井坐标检查。 */
-	bool CollectFurniture(const FCastlePCGBoardQuery& Query, const FCastlePCGRoomSample& Sample,
-		TArray<TPair<FBox, FTransform>>& Furniture, FString& Error)
-	{
-		if (!Sample.Layout)
-		{
-			Error = TEXT("普通房通梯缺少对应的双层木构样例。");
-			return false;
-		}
-		const UCastleHachimisV4Layout& Layout = *Sample.Layout;
-		const FTransform SampleFrame = FTransform(-Layout.CellBottom(FIntVector::ZeroValue))
-			* FTransform(FQuat(FVector::UpVector, Sample.bTurn ? HALF_PI : 0.0), Query.CellBottom(Sample.Origin));
-		for (const FCastleV4Part& Part : Layout.Parts)
-		{
-			if (Part.Group != TEXT("Furniture")) { continue; }
-			if (!IsValid(Part.Mesh) || !Part.Local.IsValid())
-			{
-				Error = FString::Printf(TEXT("%s 的家具 %s 网格或变换无效。"), *Layout.GetPathName(), *Part.Node.ToString());
-				return false;
-			}
-			if (CastlePCGSemantics::RoomFramePartOwner(Layout, Part) == Sample.Cell)
-			{
-				const FBox Bounds = Part.Mesh->GetBoundingBox();
-				if (!Bounds.IsValid || Bounds.Min.ContainsNaN() || Bounds.Max.ContainsNaN())
-				{
-					Error = FString::Printf(TEXT("%s 的家具 %s 包围盒无效。"), *Layout.GetPathName(), *Part.Node.ToString());
-					return false;
-				}
-				Furniture.Emplace(Bounds, Part.Local * SampleFrame);
-			}
-		}
-		return true;
-	}
-
-	bool OrientStair(const FCastlePCGBoardQuery& Query, const FIntVector& Lower, const FCastlePCGRoomSample& LowerFrame,
-		const FCastlePCGRoomSample& UpperFrame, FCastlePCGVerticalSpec& Spec, FString& Error)
-	{
-		if (!IsValid(Spec.Kit) || !Spec.Kit->Hatch.Opening.IsValid)
-		{
-			Error = FString::Printf(TEXT("梯井套件 %s 无效。"), *GetPathNameSafe(Spec.Kit));
-			return false;
-		}
-		TArray<TPair<FBox, FTransform>> Furniture;
-		if (!CollectFurniture(Query, LowerFrame, Furniture, Error) || !CollectFurniture(Query, UpperFrame, Furniture, Error)) { return false; }
-		const FCastleV4Hatch& Hatch = Spec.Kit->Hatch;
-		FBox Shaft = Hatch.Opening;
-		Shaft += Hatch.BottomStand;
-		Shaft += Hatch.TopStand;
-		Shaft += Hatch.LadderBottom;
-		Shaft.Min.Z = Hatch.BottomStand.Z;
-		Shaft.Max.Z = Hatch.TopStand.Z + Query.GetLayerHeight();
-		for (int32 Quarter = 0; Quarter < 4; ++Quarter)
-		{
-			// 首选上层作者方向，继而按固定顺序检查另外三向。
-			const double Yaw = (Quarter + int32(UpperFrame.bTurn)) * 90.0;
-			const FTransform Candidate(FRotator(0.0, Yaw, 0.0), Query.CellBottom(Lower));
-			if (!Furniture.ContainsByPredicate([&](const TPair<FBox, FTransform>& Part)
-			{
-				return Part.Key.TransformBy(Part.Value.GetRelativeTransform(Candidate).ToMatrixWithScale()).Intersect(Shaft);
-			}))
-			{
-				Spec.BoardYaw = Yaw;
-				return true;
-			}
-		}
-		Error = FString::Printf(TEXT("套件 %s 的四个正式梯向均被作者家具堵住。"), *Spec.Kit->GetPathName());
-		return false;
-	}
 }
 
 bool UCastlePCGRoomFormRule::Evaluate(const FCastlePCGBoardQuery& Query, FCastlePCGSemanticField& Field, FString& Error) const
@@ -180,16 +111,5 @@ bool UCastlePCGRoomFormRule::Evaluate(const FCastlePCGBoardQuery& Query, FCastle
 	Assign(TEXT("L3V"), false, true, FrameUsed);
 	Assign(TEXT("L3V"), true, true, FrameUsed);
 	Assign(TEXT("L2V"), false, true, FrameUsed);
-	for (const FIntVector& Cell : Rooms)
-	{
-		FCastlePCGVerticalSpec* Spec = Field.VerticalInterfaces.Find(Cell);
-		if (!Spec || Spec->State != ECastlePCGVertical::Ladder || !Query.FindOffset(Cell, Query.Up)->bRoom) { continue; }
-		if (!OrientStair(Query, Cell, Field.Cells.FindChecked(Cell).RoomFrame, Field.Cells.FindChecked(Cell + Query.Up).RoomFrame,
-			*Spec, Error))
-		{
-			Error = FString::Printf(TEXT("格 %s：%s"), *Cell.ToString(), *Error);
-			return false;
-		}
-	}
-	return true;
+	return CastlePCGVerticalClearance::OrientColumns(Query, Field, true, Error);
 }

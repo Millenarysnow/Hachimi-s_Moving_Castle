@@ -1,5 +1,6 @@
 #include "CastleBuildingPCGRule.h"
 #include "CastlePCGSemantics.h"
+#include "CastlePCGVerticalClearance.h"
 #include "CastleDeterministicPCGNoise.h"
 #include "Engine/StaticMesh.h"
 #include "HachimisV4/CastleHachimisV4Layout.h"
@@ -7,67 +8,67 @@
 #include "Structure/CastlePCGRoofQuarterRule.h"
 #include "Structure/CastlePCGSupportRules.h"
 
+/** 规则不能移除已占格或生成棋盘外的格面和层界，以免装配器读到缺漏语义。 */
+bool CastlePCGSemantics::ValidateDomains(const FCastlePCGBoardQuery& Query, const FCastlePCGSemanticField& Field, bool bRequireFaces,
+	bool bRequireVerticalConsistency, FString& Error)
+{
+	if (Field.Cells.Num() != Query.OrderedCells().Num()
+		|| (bRequireFaces && Field.SideFaces.Num() != Query.OrderedCells().Num() * UE_ARRAY_COUNT(Query.Sides)))
+	{
+		Error = TEXT("语义格或四向侧面的数量与正式占格不一致。");
+		return false;
+	}
+	for (const FIntVector& Cell : Query.OrderedCells())
+	{
+		const FCastlePCGCellSpec* Spec = Field.Cells.Find(Cell);
+		if (!Spec || Spec->Roof > ECastlePCGRoof::Override || Spec->Deck > ECastlePCGDeck::Merged)
+		{
+			Error = FString::Printf(TEXT("格 %s 缺少有效格体语义。"), *Cell.ToString());
+			return false;
+		}
+		if (bRequireFaces)
+		{
+			for (const ECastlePCGFace Direction : Query.Sides)
+			{
+				const FCastlePCGSideFaceSpec* Side = Field.SideFaces.Find({Cell, Direction});
+				if (!Side || Side->State > ECastlePCGSide::MainTowerDoor)
+				{
+					Error = FString::Printf(TEXT("格 %s 的 %d 号侧面缺少有效语义。"), *Cell.ToString(), int32(Direction));
+					return false;
+				}
+			}
+		}
+		if (bRequireVerticalConsistency)
+		{
+			const FCastlePCGVerticalSpec* Incoming = Field.VerticalInterfaces.Find(Cell - Query.Up);
+			const bool bIncomingLadder = Incoming && Incoming->State == ECastlePCGVertical::Ladder;
+			if ((Spec->Deck == ECastlePCGDeck::Hatch) != bIncomingLadder)
+			{
+				Error = FString::Printf(TEXT("格 %s 的底盘梯洞与下方层界不一致。"), *Cell.ToString());
+				return false;
+			}
+		}
+	}
+	for (const auto& Interface : Field.VerticalInterfaces)
+	{
+		const FCastlePCGBoardCell* Lower = Query.Find(Interface.Key);
+		const FCastlePCGBoardCell* Upper = Query.FindOffset(Interface.Key, Query.Up);
+		if (!Lower || !Upper || Lower->BuildingRoot == Upper->BuildingRoot
+			|| Interface.Value.State > ECastlePCGVertical::Ladder)
+		{
+			Error = FString::Printf(TEXT("格 %s 的层界语义无效。"), *Interface.Key.ToString());
+			return false;
+		}
+	}
+	return !bRequireVerticalConsistency || CastlePCGVerticalClearance::Validate(Query, Field, Error);
+}
+
 namespace
 {
 	/** 水平和垂直均遵守同色或同号可通行。 */
 	bool CanTraverse(const FCastlePCGBoardCell& A, const FCastlePCGBoardCell& B)
 	{
 		return A.Color == B.Color || A.Number == B.Number;
-	}
-
-	/** 规则不能移除已占格或生成棋盘外的格面和层界，以免装配器读到缺漏语义。 */
-	bool ValidateDomains(const FCastlePCGBoardQuery& Query, const FCastlePCGSemanticField& Field, bool bRequireFaces,
-		bool bRequireVerticalConsistency, FString& Error)
-	{
-		if (Field.Cells.Num() != Query.OrderedCells().Num()
-			|| (bRequireFaces && Field.SideFaces.Num() != Query.OrderedCells().Num() * UE_ARRAY_COUNT(Query.Sides)))
-		{
-			Error = TEXT("语义格或四向侧面的数量与正式占格不一致。");
-			return false;
-		}
-		for (const FIntVector& Cell : Query.OrderedCells())
-		{
-			const FCastlePCGCellSpec* Spec = Field.Cells.Find(Cell);
-			if (!Spec || Spec->Roof > ECastlePCGRoof::Override || Spec->Deck > ECastlePCGDeck::Merged)
-			{
-				Error = FString::Printf(TEXT("格 %s 缺少有效格体语义。"), *Cell.ToString());
-				return false;
-			}
-			if (bRequireFaces)
-			{
-				for (const ECastlePCGFace Direction : Query.Sides)
-				{
-					const FCastlePCGSideFaceSpec* Side = Field.SideFaces.Find({Cell, Direction});
-					if (!Side || Side->State > ECastlePCGSide::MainTowerDoor)
-					{
-						Error = FString::Printf(TEXT("格 %s 的 %d 号侧面缺少有效语义。"), *Cell.ToString(), int32(Direction));
-						return false;
-					}
-				}
-			}
-			if (bRequireVerticalConsistency)
-			{
-				const FCastlePCGVerticalSpec* Incoming = Field.VerticalInterfaces.Find(Cell - Query.Up);
-				const bool bIncomingLadder = Incoming && Incoming->State == ECastlePCGVertical::Ladder;
-				if ((Spec->Deck == ECastlePCGDeck::Hatch) != bIncomingLadder)
-				{
-					Error = FString::Printf(TEXT("格 %s 的底盘梯洞与下方层界不一致。"), *Cell.ToString());
-					return false;
-				}
-			}
-		}
-		for (const auto& Interface : Field.VerticalInterfaces)
-		{
-			const FCastlePCGBoardCell* Lower = Query.Find(Interface.Key);
-			const FCastlePCGBoardCell* Upper = Query.FindOffset(Interface.Key, Query.Up);
-			if (!Lower || !Upper || Lower->BuildingRoot == Upper->BuildingRoot
-				|| Interface.Value.State > ECastlePCGVertical::Ladder)
-			{
-				Error = FString::Printf(TEXT("格 %s 的层界语义无效。"), *Interface.Key.ToString());
-				return false;
-			}
-		}
-		return true;
 	}
 
 	/** 表现阶段可改屋面和饰件，但不能改功能几何、梯位或墙面通行。 */
@@ -190,56 +191,9 @@ bool UCastlePCGVerticalRule::Evaluate(const FCastlePCGBoardQuery& Query, FCastle
 		Interface.State = ECastlePCGVertical::Ladder;
 		Interface.Kit = Lower.Layout ? Lower.Layout->Ladder.Get() : nullptr;
 		Interface.BoardYaw = Lower.Layout && !Lower.bRoom ? Lower.BoardYaw : 0.0;
-		if (Lower.Layout && Lower.Layout->Grid.Z == 2 && Lower.Layout->InternalHatch.Opening.IsValid)
-		{
-			const FBox& InternalOpening = Lower.Layout->InternalHatch.Opening;
-			// 检查开口坐标后再用其中心判定格位，避免非有限坐标绕开净空条件。
-			if (InternalOpening.Min.ContainsNaN() || InternalOpening.Max.ContainsNaN())
-			{
-				Error = FString::Printf(TEXT("格 %s 的布局 %s 内梯开口坐标无效。"), *Selected.ToString(), *Lower.Layout->GetPathName());
-				return false;
-			}
-			const FVector CellCenter = Lower.CellInBuilding.GetLocation();
-			const FVector OpeningCenter = InternalOpening.GetCenter();
-			const double HalfPitch = Lower.Layout->CellPitch * 0.5;
-			// 内梯洞只约束同一作者 XY 格的出梯口。其他格继续使用建筑本身的朝向。
-			if (FMath::Abs(CellCenter.X - OpeningCenter.X) < HalfPitch
-				&& FMath::Abs(CellCenter.Y - OpeningCenter.Y) < HalfPitch)
-			{
-				if (!IsValid(Interface.Kit))
-				{
-					Error = FString::Printf(TEXT("格 %s 的布局 %s 缺少有效外梯套件。"),
-						*Selected.ToString(), *Lower.Layout->GetPathName());
-					return false;
-				}
-				// 以城堡 Recast 的 35 cm AgentRadius 扩出水平净空，确保入口可落在有支撑的楼板上。
-				const FBox Clearance = InternalOpening.ExpandBy(FVector(35.0, 35.0, 0.0));
-				bool bFoundOrientation = false;
-				for (int32 Quarter = 0; Quarter < 4; ++Quarter)
-				{
-					const double CandidateYaw = Lower.BoardYaw + Quarter * 90.0;
-					const FTransform LadderInBuilding = FTransform(FRotator(0, CandidateYaw, 0)) * Lower.CellInBuilding;
-					const FCastleV4Hatch& Hatch = Interface.Kit->Hatch;
-					if (!Clearance.IsInsideOrOnXY(LadderInBuilding.TransformPosition(Hatch.BottomStand))
-						&& !Clearance.IsInsideOrOnXY(LadderInBuilding.TransformPosition(Hatch.LadderBottom)))
-					{
-						// 上下两侧装配都读取这一朝向，带洞楼板和实体梯会一起转动。
-						Interface.BoardYaw = CandidateYaw;
-						bFoundOrientation = true;
-						break;
-					}
-				}
-				if (!bFoundOrientation)
-				{
-					Error = FString::Printf(TEXT("格 %s 的布局 %s 与外梯套件 %s 在四个朝向均冲突。"),
-						*Selected.ToString(), *Lower.Layout->GetPathName(), *Interface.Kit->GetPathName());
-					return false;
-				}
-			}
-		}
 		Field.Cells.FindChecked(Selected + Query.Up).Deck = ECastlePCGDeck::Hatch;
 	}
-	return true;
+	return CastlePCGVerticalClearance::OrientColumns(Query, Field, false, Error);
 }
 
 bool UCastlePCGRuleSetDataAsset::ValidateConfiguration(FString& Error) const
@@ -357,7 +311,7 @@ bool UCastlePCGRuleSetDataAsset::Solve(const FCastlePCGBoardQuery& Query, FCastl
 		bHasPlanarOutput |= Rule->IsA<UCastlePCGPlanarRule>();
 		bHasVerticalOutput |= Rule->IsA<UCastlePCGVerticalRule>();
 		if (!Rule->Evaluate(Query, Field, Error)
-			|| !ValidateDomains(Query, Field, bHasPlanarOutput, bHasVerticalOutput, Error))
+			|| !CastlePCGSemantics::ValidateDomains(Query, Field, bHasPlanarOutput, bHasVerticalOutput, Error))
 		{
 			Error = FString::Printf(TEXT("规则 %s：%s"), *Rule->GetPathName(), *Error);
 			return false;
