@@ -72,7 +72,7 @@ namespace CastlePCGTests
 			FCastleGroundCell& Cell = Ground.Cells.AddDefaulted_GetRef();
 			Cell.Coordinate = Board.GridOrigin + FIntVector(X, Y, 0);
 			Cell.Color = ECastleTileColor::Green;
-			Cell.Number = 7;
+
 		}
 		return Board.ApplyGroundGenerationResult(Ground, Reason);
 	}
@@ -82,7 +82,7 @@ namespace CastlePCGTests
 	{
 		FCastleBuildingDescriptor Card;
 		FText Reason;
-		if (!Definition.CreateDescriptor(Level, Color, 7, Card, Reason)) { Test.AddError(Reason.ToString()); return nullptr; }
+		if (!Definition.CreateDescriptor(Level, Color, ECastleItemRarity::Legendary, Card, Reason)) { Test.AddError(Reason.ToString()); return nullptr; }
 		ACastleBuildingBase* Result = Board.PlaceBuilding(Cell, Card, bMerge, Reason);
 		if (!Test.TestNotNull(FString::Printf(TEXT("通过棋盘放置 %s 于 %s"), *Definition.GetName(), *Cell.ToString()), Result))
 		{
@@ -568,7 +568,7 @@ bool FCastlePCGRoofQuarterReversible::RunTest(const FString& Parameters)
 	TestEqual(TEXT("初始四片常规屋面"), CountVisibleParts(*Tower, RoofTag), 4);
 	CheckRoofColor(*Tower);
 	FCastleBuildingDescriptor Card;
-	if (!Archer->CreateDescriptor(1, ECastleTileColor::Red, 7, Card, Reason)) { AddError(Reason.ToString()); return false; }
+	if (!Archer->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Legendary, Card, Reason)) { AddError(Reason.ToString()); return false; }
 	FCastleGridCursorTarget Cursor;
 	Cursor.bValid = true;
 	Cursor.Surface = ECastleGridCursorSurface::Building;
@@ -922,7 +922,7 @@ namespace CastlePCGTests
 				const auto* Definition = Board->FindBuildingDefinition(Type);
 				if (!Test.TestNotNull(TEXT("棋盘配有正式建筑定义"), Definition)) { return false; }
 				FCastleBuildingDescriptor Card;
-				if (!Definition->CreateDescriptor(1, Color, Number, Card, Reason)) { Test.AddError(Reason.ToString()); return false; }
+				if (!Definition->CreateDescriptor(1, Color, static_cast<ECastleItemRarity>(Number), Card, Reason)) { Test.AddError(Reason.ToString()); return false; }
 				auto* Building = Board->PlaceBuildingAtCursor(Target, Card, false, Reason);
 				if (!Test.TestNotNull(Target.AdjacentCell.ToString(), Building)) { Test.AddError(Reason.ToString()); return false; }
 				Complete(Building);
@@ -939,7 +939,7 @@ namespace CastlePCGTests
 				Target.Cell = Tower;
 				Target.AdjacentCell = Tower + Offset;
 				Target.Face = Face;
-				return PlaceFrom(Type, Target, Panel->Number);
+				return PlaceFrom(Type, Target, 3);
 			};
 			const FIntVector South(0, -1, 0);
 			if (!PlaceAtTower(Scenario.Floors[0], FIntVector(1, 0, 0), ECastleGridFace::PositiveX)
@@ -954,7 +954,7 @@ namespace CastlePCGTests
 				Corner.Cell = Tower + South;
 				Corner.AdjacentCell = Corner.Cell + FIntVector(X, 0, 0);
 				Corner.Face = X < 0 ? ECastleGridFace::NegativeX : ECastleGridFace::PositiveX;
-				if (!PlaceFrom(EType::NormalRoom, Corner, Side->Number)) { return false; }
+				if (!PlaceFrom(EType::NormalRoom, Corner, 3)) { return false; }
 			}
 			for (int32 Floor = 1; Floor < Scenario.Floors.Num(); ++Floor)
 			{

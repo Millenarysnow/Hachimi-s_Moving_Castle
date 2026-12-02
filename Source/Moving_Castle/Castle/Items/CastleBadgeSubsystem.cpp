@@ -152,7 +152,7 @@ int32 UCastleBadgeSubsystem::CountBadges(const ECastleBadgeType Type) const
 	return Count;
 }
 
-int64 UCastleBadgeSubsystem::GetBlueRoomNumberBonus() const
+int64 UCastleBadgeSubsystem::GetBlueRoomAffixBonus() const
 {
 	return static_cast<int64>(SumMagnitude(ECastleBadgeType::BlueAbacus));
 }

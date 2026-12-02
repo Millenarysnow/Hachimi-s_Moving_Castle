@@ -2,8 +2,10 @@
 
 #include "CastleGameplayTypes.h"
 
+#include "CastleAffixTypes.h"
 #include "CastleBuildingBase.h"
 #include "CastleBuildingDefinition.h"
+#include "Moving_Castle.h"
 
 TConstArrayView<ECastleTileColor> CastleTileColors::GetPlayable()
 {
@@ -67,11 +69,15 @@ bool FCastleBuildingDescriptor::Validate(FText& OutFailureReason) const
 		return false;
 	}
 	const bool bNormalRoom = Definition->BuildingType == ECastleBuildingType::NormalRoom;
-	if (!CastleTileColors::IsPlayable(Color) || Number < 1 || Number > 9 || (bNormalRoom && Level != 1))
+	// 普通房只允许一级且无稀有度，功能房必须能推导词条类型与单格词条值。
+	const bool bValidRarity = bNormalRoom ? Level == 1 && Rarity == ECastleItemRarity::None
+		: CastleAffixRules::DoesBuildingHaveAffix(Definition->BuildingType) && CastleAffixRules::GetAffixValueForRarity(Rarity) > 0;
+	if (!CastleTileColors::IsPlayable(Color) || !bValidRarity)
 	{
 		OutFailureReason = FText::FromString(FString::Printf(
-			TEXT("房间 %s 必须使用红、黄、蓝、绿之一与 1 至 9 数字，普通房间固定为 1 级（颜色=%d，数字=%d，等级=%d）。"),
-			*Definition->GetPathName(), static_cast<int32>(Color), Number, Level));
+			TEXT("房间 %s 的颜色、稀有度或等级无效（颜色=%d，稀有度=%d，等级=%d）。普通房为一级且无稀有度，功能房须使用普通至传说稀有度。"),
+			*Definition->GetPathName(), static_cast<int32>(Color), static_cast<int32>(Rarity), Level));
+		UE_LOG(LogMoving_Castle, Error, TEXT("%s"), *OutFailureReason.ToString());
 		return false;
 	}
 	return true;

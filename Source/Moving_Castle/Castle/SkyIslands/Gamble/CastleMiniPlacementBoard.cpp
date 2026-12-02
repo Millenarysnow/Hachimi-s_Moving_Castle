@@ -1,4 +1,5 @@
 #include "CastleMiniPlacementBoard.h"
+#include "CastleAffixTypes.h"
 
 #include "CastleBackpackComponent.h"
 
@@ -21,8 +22,8 @@ namespace
 
 	bool MatchesCard(const FCastleBuildingDescriptor& A, const FCastleBuildingDescriptor& B)
 	{
-		// 使用原始色号，徽章修改后的战斗数字不参与拼放。
-		return A.Color == B.Color || A.Number == B.Number;
+		// 微缩房之间与棋盘使用相同的颜色和功能规则。
+		return CastlePlacementRules::MatchesBuildingAdjacency(A.Color, A.GetBuildingType(), B.Color, B.GetBuildingType());
 	}
 }
 
@@ -38,10 +39,10 @@ bool FCastleMiniPlacementBoard::InitializeGround(TConstArrayView<FCastleGroundCe
 	{
 		const FIntVector& Position = Cell.Coordinate;
 		if (Position.Z != 0 || Position.X < 0 || Position.X >= GridSize.X || Position.Y < 0 || Position.Y >= GridSize.Y
-			|| !CastleTileColors::IsPlayable(Cell.Color) || Cell.Number < 1 || Cell.Number > 9
+			|| !CastleTileColors::IsPlayable(Cell.Color)
 			|| Generated.Contains(Position))
 		{
-			OutReason = FText::Format(INVTEXT("微缩地面格 {0} 重复、越界或色号无效。"), FText::FromString(Position.ToString()));
+			OutReason = FText::Format(INVTEXT("微缩地面格 {0} 重复、越界或颜色无效。"), FText::FromString(Position.ToString()));
 			return false;
 		}
 		Generated.Add(Position, Cell);
@@ -61,7 +62,7 @@ bool FCastleMiniPlacementBoard::CanPlace(const FCastleBuildingDescriptor& Card, 
 	// 地面格只支持自身正上方的首层房间；高层和悬挑只查询房间的六面邻居。
 	if (const FCastleGroundCell* Ground = GroundCells.Find(Cell))
 	{
-		if (Ground->Color == Card.Color || Ground->Number == Card.Number) { return true; }
+		if (CastlePlacementRules::MatchesColorOnlySurface(Ground->Color, Card.Color)) { return true; }
 	}
 	for (const FIntVector& Face : FaceDirections)
 	{

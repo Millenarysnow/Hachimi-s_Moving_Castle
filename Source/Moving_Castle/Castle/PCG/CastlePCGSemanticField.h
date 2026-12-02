@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Castle/Data/CastleGameplayTypes.h"
 #include "CastlePCGTypes.h"
 
 class ACastleBoard;
@@ -14,8 +15,9 @@ struct FCastlePCGBoardCell
 {
 	FIntVector BuildingRoot = FIntVector::ZeroValue;
 	const UCastleHachimisV4Layout* Layout = nullptr;
-	uint8 Color = 0;
-	int32 Number = 0;
+	/** 放置与通行共用玩法色和建筑功能。 */
+	ECastleTileColor Color = ECastleTileColor::Gray;
+	ECastleBuildingType BuildingType = ECastleBuildingType::NormalRoom;
 	double BoardYaw = 0.0;
 	bool bRoom = false;
 	/** 格底棋盘朝向在建筑作者坐标中的变换，供外梯与内梯洞进行同空间比较。 */

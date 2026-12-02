@@ -71,7 +71,7 @@ namespace CastlePCGNavigationTests
 			FCastleGroundCell Ground;
 			if(!Test->TestTrue(TEXT("读取原点实际地面"),Board->TryGetGroundCell(Board->GridOrigin,Ground))){return true;}
 			FCastleBuildingDescriptor Card;FText Error;
-			Definition->CreateDescriptor(1,Ground.Color,Ground.Number,Card,Error);
+			Definition->CreateDescriptor(1,Ground.Color,ECastleItemRarity::Rare,Card,Error);
 			Lower=Board->PlaceBuilding(Board->GridOrigin,Card,false,Error);
 			if(!Test->TestNotNull(TEXT("正式下层房间放置"),Lower)){Test->AddError(Error.ToString());return true;}
 			Stage=5;
@@ -84,7 +84,7 @@ namespace CastlePCGNavigationTests
 			if(!Lower->bHasCompletedPlacement){return false;}
 			if(!Upper)
 			{
-				FCastleBuildingDescriptor Card=Lower->GetBuildingDescriptor();Card.Number=Card.Number==9?1:Card.Number+1;
+				FCastleBuildingDescriptor Card=Lower->GetBuildingDescriptor();
 				FText Error;Upper=Board->PlaceBuilding(Board->GridOrigin+FIntVector(0,0,1),Card,false,Error);
 				if(!Test->TestNotNull(TEXT("可走通上层正式房间放置"),Upper)){Test->AddError(Error.ToString());Cleanup();return true;}
 				return false;
@@ -245,7 +245,7 @@ namespace CastlePCGNavigationTests
 				FCastleBuildingDescriptor Card;
 				if (!Test->TestNotNull(TEXT("加载正式箭塔定义"), Definition)
 					|| !Test->TestTrue(TEXT("读取二级塔底格属性"), Board->TryGetGroundCell(LowerCell, Ground))
-					|| !Definition->CreateDescriptor(2, Ground.Color, Ground.Number, Card, Reason)
+					|| !Definition->CreateDescriptor(2, Ground.Color, ECastleItemRarity::Rare, Card, Reason)
 					|| !Test->TestNotNull(TEXT("放置正式二级塔"), Lower = Board->PlaceBuilding(LowerCell, Card, false, Reason)))
 				{
 					Test->AddError(Reason.ToString());
@@ -260,7 +260,7 @@ namespace CastlePCGNavigationTests
 				// 同色保留梯井连接，改数字与等级以明确表达这是两个独立的建筑 Actor。
 				FCastleBuildingDescriptor Card = Lower->GetBuildingDescriptor();
 				Card.Level = 1;
-				Card.Number = Card.Number % 9 + 1;
+
 				if (!Test->TestNotNull(TEXT("二级塔上放置同色一级箭塔"), Upper = Board->PlaceBuilding(UpperCell, Card, false, Reason)))
 				{
 					Test->AddError(Reason.ToString());

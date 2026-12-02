@@ -26,7 +26,7 @@ namespace
 	bool IsSameCard(const FCastleBuildingDescriptor& Left, const FCastleBuildingDescriptor& Right)
 	{
 		return Left.Definition == Right.Definition && Left.Level == Right.Level
-			&& Left.Color == Right.Color && Left.Number == Right.Number;
+			&& Left.Color == Right.Color && Left.Rarity == Right.Rarity;
 	}
 }
 

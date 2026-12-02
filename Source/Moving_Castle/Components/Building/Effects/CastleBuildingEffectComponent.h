@@ -43,7 +43,7 @@ public:
 
 protected:
 	/** 只对当前效果的主人应用本次临时数字，其他建筑照常读取各自有效数字。 */
-	int64 GetTriggeredBuildingNumber(const FCastleBuildingTriggerContext& Context) const;
+	int64 GetTriggeredAffixValue(const FCastleBuildingTriggerContext& Context) const;
 	/** 具体效果的 C++ 扩展点。基础版本只提供计数，不偷偷赋予道路或塔未经设计的收益。 */
 	virtual bool ExecuteEffect(const FCastleBuildingTriggerContext& Context);
 };

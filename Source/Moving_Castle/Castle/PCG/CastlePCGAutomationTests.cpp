@@ -79,7 +79,7 @@ bool FCastlePCGSemanticsTest::RunTest(const FString& Parameters)
 					{ Cells.Add(bRotated ? FIntVector(Y,X,Z) : FIntVector(X,Y,Z)); }
 					FCastleBuildingDescriptor Card;
 					FText Reason;
-					Definition->CreateDescriptor(Level.Level, ECastleTileColor::Red, 3, Card, Reason);
+					Definition->CreateDescriptor(Level.Level, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Reason);
 					auto* Building = World->SpawnActor<ACastleBuildingBase>(bVertical ? Level.VerticalBuildingClass : Level.BuildingClass);
 					if (!TestNotNull(TEXT("正式蓝图实例"), Building)) { return false; }
 					if (!TestTrue(TEXT("初始化正式占格"), Building->InitializeBuilding(Card, Cells))) { return false; }
@@ -181,8 +181,8 @@ bool FCastlePCGRuleTest::RunTest(const FString& Parameters)
 	{
 		FCastlePCGBoardCell& Entry = Towers.Add(Cell);
 		Entry.BuildingRoot = FIntVector(0, 0, Cell.Z);
-		Entry.Color = 1;
-		Entry.Number = 7;
+		Entry.Color = ECastleTileColor::Red;
+		Entry.BuildingType = ECastleBuildingType::Farm;
 	}
 	FCastlePCGSemanticField Field;
 	if (!Config->Solve(FCastlePCGBoardQuery(Towers, *Config, Noise, 0, 0), Field, Error)) { AddError(Error); return false; }
@@ -194,7 +194,7 @@ bool FCastlePCGRuleTest::RunTest(const FString& Parameters)
 	TMap<FIntVector, FCastlePCGBoardCell> Rooms;
 	TMap<FIntVector, FCastlePCGBoardCell> ReverseRooms;
 	const TArray<FIntVector> Order{A, B, A + Up, B + Up};
-	for (const FIntVector& Cell : Order) { Rooms.Add(Cell, {Cell, Room, 1, 7, 0.0, true}); }
+	for (const FIntVector& Cell : Order) { Rooms.Add(Cell, {Cell, Room, ECastleTileColor::Red, ECastleBuildingType::NormalRoom, 0.0, true}); }
 	for (int32 Index = Order.Num() - 1; Index >= 0; --Index) { ReverseRooms.Add(Order[Index], Rooms.FindChecked(Order[Index])); }
 	if (!Config->Solve(FCastlePCGBoardQuery(Rooms, *Config, Noise, 0, 0), Field, Error)) { AddError(Error); return false; }
 	CheckSelection(Field, A);
@@ -222,16 +222,16 @@ bool FCastlePCGRuleTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("不同占用插入顺序保持相同梯向"), ReverseField.VerticalInterfaces.FindChecked(B).BoardYaw,
 		Field.VerticalInterfaces.FindChecked(B).BoardYaw);
 
-	Rooms.FindChecked(B).Color = 2;
+	Rooms.FindChecked(B).Color = ECastleTileColor::Blue;
 	if (!Config->Solve(FCastlePCGBoardQuery(Rooms, *Config, Noise, Seed, 0), Field, Error)) { AddError(Error); return false; }
 	const auto& Shared = Field.SideFaces.FindChecked({A, ECastlePCGFace::PositiveX});
 	const auto& FarSide = Field.SideFaces.FindChecked({B, ECastlePCGFace::NegativeX});
-	TestTrue(TEXT("异色同号保留带洞共享墙，归坐标较小侧"), Shared.State == ECastlePCGSide::OpenDoor
+	TestTrue(TEXT("异色同功能保留带洞共享墙，归坐标较小侧"), Shared.State == ECastlePCGSide::OpenDoor
 		&& Shared.bOwnsWall && FarSide.State == ECastlePCGSide::OpenDoor && !FarSide.bOwnsWall);
-	Rooms.FindChecked(B).Number = 8;
+	Rooms.FindChecked(B).BuildingType = ECastleBuildingType::Farm;
 	if (!Config->Solve(FCastlePCGBoardQuery(Rooms, *Config, Noise, Seed, 0), Field, Error)) { AddError(Error); return false; }
-	TestTrue(TEXT("异色异号按闭墙求解"), Field.SideFaces.FindChecked({A, ECastlePCGFace::PositiveX}).State == ECastlePCGSide::Closed);
-	TestTrue(TEXT("异色异号交界不产生梯子"), Field.VerticalInterfaces.FindChecked(B).State == ECastlePCGVertical::Closed);
+	TestTrue(TEXT("异色异功能按闭墙求解"), Field.SideFaces.FindChecked({A, ECastlePCGFace::PositiveX}).State == ECastlePCGSide::Closed);
+	TestTrue(TEXT("异色异功能交界不产生梯子"), Field.VerticalInterfaces.FindChecked(B).State == ECastlePCGVertical::Closed);
 	return true;
 }
 
@@ -281,7 +281,7 @@ bool FCastlePCGStackedLadderColumns::RunTest(const FString& Parameters)
 		for (int32 Z = 0; Z < Layouts.Num(); ++Z)
 		{
 			const FIntVector Cell = Up * Z;
-			Cells.Add(Cell, {Cell, Layouts[Z], 1, 7, 0.0, Layouts[Z] == Room});
+			Cells.Add(Cell, {Cell, Layouts[Z], ECastleTileColor::Red, ECastleBuildingType::Farm, 0.0, Layouts[Z] == Room});
 		}
 		for (int32 Z = Layouts.Num() - 1; Z >= 0; --Z) { Reversed.Add(Up * Z, Cells.FindChecked(Up * Z)); }
 		FCastlePCGSemanticField Field, ReverseField;
@@ -370,7 +370,7 @@ bool FCastlePCGStackedLadderColumns::RunTest(const FString& Parameters)
 			for (int32 Z = 0; Z < 4; ++Z)
 			{
 				const FIntVector Cell = bTurn ? FIntVector(Y, X, Z) : FIntVector(X, Y, Z);
-				Cells.Add(Cell, {Cell, Room, 1, 7, 0.0, true});
+				Cells.Add(Cell, {Cell, Room, ECastleTileColor::Red, ECastleBuildingType::NormalRoom, 0.0, true});
 			}
 			FCastlePCGSemanticField Field;
 			if (!Config->Solve(FCastlePCGBoardQuery(Cells, *Config, Noise, 0, 0), Field, Error))
@@ -417,12 +417,12 @@ bool FCastlePCGStackedInternalLadder::RunTest(const FString& Parameters)
 			const FIntVector Local(X, Y, Z);
 			const FIntVector Cell = Start + (bRotate ? FIntVector(-Y, X, Z) : Local);
 			Root = Root.ComponentMin(Cell);
-			Cells.Add(Cell, {Start, Double, 1, 7, Yaw, false, FTransform(FRotator(0, -Yaw, 0), Double->CellBottom(Local))});
+			Cells.Add(Cell, {Start, Double, ECastleTileColor::Red, ECastleBuildingType::Farm, Yaw, false, FTransform(FRotator(0, -Yaw, 0), Double->CellBottom(Local))});
 			if (Local == LocalOwner) { InternalBottom = Cell; }
 		}
 		for (auto& Entry : Cells) { Entry.Value.BuildingRoot = Root; }
 		const FIntVector Single = bDoubleAbove ? InternalBottom - Up : InternalBottom + Up * 2;
-		Cells.Add(Single, {Single, Farm, 1, 7, Yaw});
+		Cells.Add(Single, {Single, Farm, ECastleTileColor::Red, ECastleBuildingType::Farm, Yaw});
 		const FIntVector StairCell = bDoubleAbove ? Single : Single - Up;
 		const FCastlePCGBoardQuery Query(Cells, *Config, Noise, 0, 0);
 		FCastlePCGSemanticField Field;
@@ -439,7 +439,7 @@ bool FCastlePCGStackedInternalLadder::RunTest(const FString& Parameters)
 	}
 
 	TMap<FIntVector, FCastlePCGBoardCell> Stack;
-	for (int32 Z = 0; Z < 3; ++Z) { Stack.Add(Up * Z, {Up * Z, Farm, 1, 7}); }
+	for (int32 Z = 0; Z < 3; ++Z) { Stack.Add(Up * Z, {Up * Z, Farm, ECastleTileColor::Red, ECastleBuildingType::Farm}); }
 	const FCastlePCGBoardQuery Query(Stack, *Config, Noise, 0, 0);
 	FCastlePCGSemanticField Field;
 	if (!Config->Solve(Query, Field, Error)) { AddError(Error); return false; }
@@ -473,11 +473,11 @@ bool FCastlePCGRuntimeTest::RunTest(const FString& Parameters)
 	auto* Normal=LoadObject<UCastleBuildingDefinition>(nullptr,TEXT("/Game/MovingCastle/Data/Buildings/DA_NormalRoom.DA_NormalRoom"));
 	Board->BuildingDefinitions={Definition,Normal};
 	FCastleGroundGenerationResult Ground;
-	for(int32 X=0;X<6;++X)for(int32 Y=0;Y<6;++Y){FCastleGroundCell C;C.Coordinate=FIntVector(X,Y,0);C.Color=ECastleTileColor::Red;C.Number=3;Ground.Cells.Add(C);}
+	for(int32 X=0;X<6;++X)for(int32 Y=0;Y<6;++Y){FCastleGroundCell C;C.Coordinate=FIntVector(X,Y,0);C.Color=ECastleTileColor::Red;Ground.Cells.Add(C);}
 	FText Reason;
 	if(!TestTrue(TEXT("正式地面配置"),Board->ApplyGroundGenerationResult(Ground,Reason))){AddError(Reason.ToString());return false;}
 	FCastleBuildingDescriptor Card;
-	Definition->CreateDescriptor(3,ECastleTileColor::Red,3,Card,Reason);
+	Definition->CreateDescriptor(3,ECastleTileColor::Red,ECastleItemRarity::Rare,Card,Reason);
 	auto* Lower=Board->PlaceBuilding(FIntVector::ZeroValue,Card,false,Reason);
 	if(!TestNotNull(TEXT("放置四格下层"),Lower)){AddError(Reason.ToString());return false;}
 	CastlePCGTests::Complete(Lower);
@@ -486,7 +486,7 @@ bool FCastlePCGRuntimeTest::RunTest(const FString& Parameters)
 	Lower->GetComponents(Initial);
 	TMap<UStaticMeshComponent*,bool> Visibility;
 	for(auto* Mesh:Initial){Visibility.Add(Mesh,Mesh->IsVisible());}
-	Card.Number=4;
+	Card.Rarity = ECastleItemRarity::Epic;
 	auto* Upper=Board->PlaceBuilding(FIntVector(0,0,1),Card,false,Reason);
 	if(!TestNotNull(TEXT("同色四格上层"),Upper)){AddError(Reason.ToString());return false;}
 	TArray<FCastleActiveLadderConnection> Ladders;
@@ -529,7 +529,7 @@ bool FCastlePCGRuntimeTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("撤回不残留动态或快照网格"),After.Num(),Initial.Num());
 	Board->RemoveBuilding(Lower,Reason);
 
-	Definition->CreateDescriptor(2,ECastleTileColor::Red,3,Card,Reason);
+	Definition->CreateDescriptor(2,ECastleTileColor::Red,ECastleItemRarity::Rare,Card,Reason);
 	Lower=Board->PlaceBuilding(FIntVector(2,2,0),Card,false,Reason);
 	if(!TestNotNull(TEXT("双格护栏建筑"),Lower)){return false;}
 	CastlePCGTests::Complete(Lower);
@@ -546,7 +546,7 @@ bool FCastlePCGRuntimeTest::RunTest(const FString& Parameters)
 		return Part.Role == Side->Role && Part.BoardFacing == Side->BoardFacing && Part.LocalCellOffset != Side->LocalCellOffset;
 	});
 	if (!TestNotNull(TEXT("同面另有独立墙位"), OtherSide)) { return false; }
-	Normal->CreateDescriptor(1, ECastleTileColor::Red, 4, Card, Reason);
+	Normal->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::None, Card, Reason);
 	Upper = Board->PlaceBuilding(WorldCell + FIntVector(0,1,0), Card, false, Reason);
 	if (!TestNotNull(TEXT("只连同面的一半"), Upper)) { AddError(Reason.ToString()); return false; }
 	CastlePCGTests::Complete(Upper);
@@ -559,9 +559,9 @@ bool FCastlePCGRuntimeTest::RunTest(const FString& Parameters)
 	Board->RemoveBuilding(Lower,Reason);
 
 	// 双侧护栏各自替换；同色不同数字不会自动合并，能独立检查两栋目标集合。
-	Definition->CreateDescriptor(2,ECastleTileColor::Red,3,Card,Reason);
+	Definition->CreateDescriptor(2,ECastleTileColor::Red,ECastleItemRarity::Rare,Card,Reason);
 	Lower=Board->PlaceBuilding(FIntVector(0,0,0),Card,false,Reason);CastlePCGTests::Complete(Lower);
-	Card.Number=4;Upper=Board->PlaceBuilding(FIntVector(0,1,0),Card,false,Reason);CastlePCGTests::Complete(Upper);CastlePCGTests::Complete(Lower);
+	Card.Rarity = ECastleItemRarity::Epic;Upper=Board->PlaceBuilding(FIntVector(0,1,0),Card,false,Reason);CastlePCGTests::Complete(Upper);CastlePCGTests::Complete(Lower);
 	for(auto* Building:TArray<ACastleBuildingBase*>{Lower,Upper})
 	{
 		TArray<UStaticMeshComponent*> Visuals;Building->GetComponents(Visuals);
@@ -571,10 +571,10 @@ bool FCastlePCGRuntimeTest::RunTest(const FString& Parameters)
 	Board->RemoveBuilding(Upper,Reason);CastlePCGTests::Complete(Lower);Board->RemoveBuilding(Lower,Reason);
 
 	// 上层二级的一端匹配红色3号，另一端覆盖异色异数字；覆盖格必须封闭且零梯子。
-	Normal->CreateDescriptor(1,ECastleTileColor::Red,3,Card,Reason);
+	Normal->CreateDescriptor(1,ECastleTileColor::Red,ECastleItemRarity::None,Card,Reason);
 	Lower=Board->PlaceBuilding(FIntVector(0,0,0),Card,false,Reason);CastlePCGTests::Complete(Lower);
-	FCastleBuildingDescriptor Other;Normal->CreateDescriptor(1,ECastleTileColor::Blue,4,Other,Reason);
-	FCastleGroundGenerationResult Mixed=Ground;for(auto& C:Mixed.Cells){if(C.Coordinate==FIntVector(1,0,0)){C.Color=Other.Color;C.Number=Other.Number;}}
+	FCastleBuildingDescriptor Other;Normal->CreateDescriptor(1,ECastleTileColor::Blue,ECastleItemRarity::None,Other,Reason);
+	FCastleGroundGenerationResult Mixed=Ground;for(auto& C:Mixed.Cells){if(C.Coordinate==FIntVector(1,0,0)){C.Color=Other.Color;}}
 	// 不改已有占格的地面状态；只把第二座支撑建筑所需地面作为显式输入重新配置。
 	Board->RemoveBuilding(Lower,Reason);
 	TestTrue(TEXT("配置异色异数字支撑地面"),Board->ApplyGroundGenerationResult(Mixed,Reason));
@@ -582,7 +582,7 @@ bool FCastlePCGRuntimeTest::RunTest(const FString& Parameters)
 	auto* ClosedSupport=Board->PlaceBuilding(FIntVector(1,0,0),Other,false,Reason);
 	if(!TestNotNull(TEXT("异色异数字支撑建筑"),ClosedSupport)){AddError(Reason.ToString());return false;}
 	CastlePCGTests::Complete(ClosedSupport);CastlePCGTests::Complete(Lower);
-	Definition->CreateDescriptor(2,ECastleTileColor::Red,3,Card,Reason);
+	Definition->CreateDescriptor(2,ECastleTileColor::Red,ECastleItemRarity::Rare,Card,Reason);
 	Upper=Board->PlaceBuilding(FIntVector(0,0,1),Card,false,Reason);
 	if(!TestNotNull(TEXT("二级跨两种属性支撑"),Upper)){AddError(Reason.ToString());return false;}
 	CastlePCGTests::Complete(Upper);PCG->GetActiveLadderConnections(Board,Ladders);
@@ -614,11 +614,11 @@ bool FCastleV4IndependentRooms::RunTest(const FString& Parameters)
 		FCastleGroundCell& Cell = Ground.Cells.AddDefaulted_GetRef();
 		Cell.Coordinate = FIntVector(X, Y, 0);
 		Cell.Color = ECastleTileColor::Red;
-		Cell.Number = 3;
+
 	}
 	if (!Board->ApplyGroundGenerationResult(Ground, Failure)) { AddError(Failure.ToString()); return false; }
 	FCastleBuildingDescriptor Card;
-	if (!Definition->CreateDescriptor(1, ECastleTileColor::Red, 3, Card, Failure)) { AddError(Failure.ToString()); return false; }
+	if (!Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Failure)) { AddError(Failure.ToString()); return false; }
 	TMap<FIntVector, ACastleBuildingBase*> Placed;
 	UCastleBuildingPCGSubsystem* PCG = World->GetSubsystem<UCastleBuildingPCGSubsystem>();
 	auto CompleteAll = [&]()
@@ -642,7 +642,7 @@ bool FCastleV4IndependentRooms::RunTest(const FString& Parameters)
 			TestEqual(TEXT("相邻 PCG 后原 Actor 独立存在"), Room, static_cast<const ACastleBuildingBase*>(Pair.Value));
 			if (!Room) { return false; }
 			TestTrue(TEXT("每房仍保留原色、数、一级及单格"), Room->GetBuildingDefinition() == Definition && Room->GetBuildingLevel() == 1
-				&& Room->GetBuildingColor() == Card.Color && Room->GetBuildingNumber() == Card.Number
+				&& Room->GetBuildingColor() == Card.Color && Room->GetHighestCellRarity() == Card.Rarity
 				&& Room->GetOccupiedCoordinates() == TArray<FIntVector>{Pair.Key});
 		}
 		TArray<FCastleActiveLadderConnection> Ladders;
@@ -731,7 +731,7 @@ bool FCastleV4IndependentRooms::RunTest(const FString& Parameters)
 		};
 		const FCastleBuildingDescriptor OpenCard = Card;
 		FCastleBuildingDescriptor ClosedCard;
-		if (!Definition->CreateDescriptor(1, ECastleTileColor::Blue, 4, ClosedCard, Failure)) { AddError(Failure.ToString()); return false; }
+		if (!Definition->CreateDescriptor(1, ECastleTileColor::Blue, ECastleItemRarity::Epic, ClosedCard, Failure)) { AddError(Failure.ToString()); return false; }
 		auto SetUpper = [&](const FCastleBuildingDescriptor& Desired)
 		{
 			for (const FIntVector& Cell : {LowerCell + Up, Other + Up})
@@ -763,7 +763,7 @@ bool FCastleV4IndependentRooms::RunTest(const FString& Parameters)
 	CompleteAll();
 	FCastleBuildingDescriptor Recovered;
 	TestTrue(TEXT("背包恰好返回被回收房间的一张原卡"), Backpack->GetItemCount() == 1 && Backpack->TryGetItemAt(0, Recovered)
-		&& Recovered.Level == 1 && Recovered.Color == Card.Color && Recovered.Number == Card.Number && Recovered.Definition == Definition);
+		&& Recovered.Level == 1 && Recovered.Color == Card.Color && Recovered.Rarity == Card.Rarity && Recovered.Definition == Definition);
 	if (!Place(C) || !Verify(TEXT("L2H"), NAME_None, 0)) { return false; }
 	if (!Place(C + Up) || !Place(A + Up) || !Verify(TEXT("L2H"), TEXT("L3V"), 1)) { return false; }
 	if (!VerifyReversibleHatch(A, C, true)) { return false; }

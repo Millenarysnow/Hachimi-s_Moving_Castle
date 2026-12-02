@@ -6,6 +6,7 @@
 #include "Engine/DataAsset.h"
 #include "InputCoreTypes.h"
 #include "Castle/SkyIslands/CastleSkyIslandTypes.h"
+#include "CastleAffixTypes.h"
 #include "CastleDirectorConfigDataAsset.generated.h"
 
 class UMassEntityConfigAsset;
@@ -29,7 +30,9 @@ struct FCastleTowerLevelConfig
 
 	/** 用于检查数据资产行顺序，防止误将两级对调。 */
 	UPROPERTY(EditAnywhere, Category = "成长") int32 Level = 1;
-	UPROPERTY(EditAnywhere, Category = "成长") int32 MaxShopNumber = 3;
+	/** 商店与升级自选卡共享本级的稀有度解锁上限与抽样权重。 */
+	UPROPERTY(EditAnywhere, Category = "成长") ECastleItemRarity MaxShopRarity = ECastleItemRarity::Uncommon;
+	UPROPERTY(EditAnywhere, Category = "成长") FCastleShopRarityWeights RarityWeights;
 	UPROPERTY(EditAnywhere, Category = "成长") int32 UnlockedLayers = 3;
 	/** 本级房间容量，同时也是未满级时触发下一级的占格阈值。 */
 	UPROPERTY(EditAnywhere, Category = "成长") int32 RoomLimit = 30;

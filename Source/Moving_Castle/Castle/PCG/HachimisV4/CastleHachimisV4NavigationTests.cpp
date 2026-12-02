@@ -109,7 +109,7 @@ namespace CastleV4NavigationTests
 			const UCastleBuildingDefinition* Definition = LoadObject<UCastleBuildingDefinition>(nullptr, *Path);
 			if (!Test.TestNotNull(Path, Definition)) { return false; }
 			FText Error;
-			if (Definition->CreateDescriptor(Level, Color, Number, Out, Error)) { return true; }
+			if (Definition->CreateDescriptor(Level, Color, static_cast<ECastleItemRarity>(Number), Out, Error)) { return true; }
 			Test.AddError(Error.ToString());
 			return false;
 		}
@@ -136,12 +136,12 @@ namespace CastleV4NavigationTests
 				if (Cell.Coordinate == Center || Cell.Coordinate == Center + FIntVector(1, 0, 0))
 				{
 					Cell.Color = LowerCard.Color;
-					Cell.Number = LowerCard.Number;
+
 				}
 				if ((bClosed || bRotatedRooms) && Cell.Coordinate == Side)
 				{
 					Cell.Color = UpperCard.Color;
-					Cell.Number = UpperCard.Number;
+
 				}
 			}
 			FText Error;
@@ -477,7 +477,7 @@ namespace CastleV4NavigationTests
 			for (FCastleGroundCell& Cell : Ground.Cells)
 			{
 				const FIntVector Delta = Cell.Coordinate - Center;
-				if (Delta.X >= 0 && Delta.X <= 1 && Delta.Y >= 0 && Delta.Y <= 1) { Cell.Color = Room.Color; Cell.Number = Room.Number; }
+				if (Delta.X >= 0 && Delta.X <= 1 && Delta.Y >= 0 && Delta.Y <= 1) { Cell.Color = Room.Color; }
 			}
 			FText Error;
 			if (!Board->ApplyGroundGenerationResult(Ground, Error)) { Test.AddError(Error.ToString()); return; }

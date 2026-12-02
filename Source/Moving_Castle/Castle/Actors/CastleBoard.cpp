@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CastleBoard.h"
+#include "CastleAffixTypes.h"
 
 #include "Castle/Visuals/CastleFloatingSwaySubsystem.h"
 #include "Algo/RandomShuffle.h"
@@ -324,22 +325,12 @@ bool ACastleBoard::SpawnMainTower(FText& OutFailureReason)
 			TowerActor->Destroy();
 			return false;
 		}
-		// 开局发牌早于导演 Tick，先校验棋盘自有的四档上限再生成格面。
-		if (TowerMaxNumberByTier.Num() != 4 || TowerMaxNumberByTier[0] < 1 || TowerMaxNumberByTier[3] > 9
-			|| TowerMaxNumberByTier[0] >= TowerMaxNumberByTier[1] || TowerMaxNumberByTier[1] >= TowerMaxNumberByTier[2]
-			|| TowerMaxNumberByTier[2] >= TowerMaxNumberByTier[3])
-		{
-			OutFailureReason = FText::FromString(FString::Printf(TEXT("棋盘 %s 的主塔数字上限须为四个严格递增的 1 至 9 整数。"), *GetPathName()));
-			UE_LOG(LogMoving_Castle, Error, TEXT("%s"), *OutFailureReason.ToString());
-			TowerActor->Destroy();
-			return false;
-		}
 		UCastleTowerSideGridComponent* Grid = NewObject<UCastleTowerSideGridComponent>(TowerActor, TEXT("TowerSideGrid"));
 		TowerActor->AddInstanceComponent(Grid);
 		Grid->RegisterComponent();
 		const int32 RunSeed = bUseFixedTowerSideSeed ? FixedTowerSideSeed : static_cast<int32>(GetTypeHash(FGuid::NewGuid()));
 		if (!Grid->Initialize(GetBoardCenterCoordinate(), GetUnlockedLayerCount(), GroundTileSize, CellSize, LayerHeight,
-			TowerSideSurfaceOffset, RunSeed, TowerMaxNumberByTier[0], OutFailureReason))
+			TowerSideSurfaceOffset, RunSeed, OutFailureReason))
 		{
 			TowerActor->Destroy();
 			return false;
@@ -412,7 +403,7 @@ bool ACastleBoard::InitializeProgressiveTowerPresentation(AActor& Tower, UCastle
 	return true;
 }
 
-bool ACastleBoard::ExpandMainTowerLayers(const int32 TargetLayerCount, FText& OutReason, const int32 MaxNumber)
+bool ACastleBoard::ExpandMainTowerLayers(const int32 TargetLayerCount, FText& OutReason)
 {
 	OutReason = FText::GetEmpty();
 	const auto Reject = [&](const TCHAR* Detail)
@@ -435,13 +426,6 @@ bool ACastleBoard::ExpandMainTowerLayers(const int32 TargetLayerCount, FText& Ou
 	{
 		return Reject(TEXT("目标层数必须严格大于当前开放层数且不得超过最大主塔层数"));
 	}
-	// 独立棋盘和调试入口按目标塔层查四档表。导演显式传值时必须和棋盘配置一致。
-	if (!TowerMaxNumberByTier.IsValidIndex(Tier) || TowerMaxNumberByTier[Tier] < 1 || TowerMaxNumberByTier[Tier] > 9
-		|| (MaxNumber != INDEX_NONE && MaxNumber != TowerMaxNumberByTier[Tier]))
-	{
-		return Reject(TEXT("目标档位的数字上限无效或与导演配置不一致"));
-	}
-	const int32 TierMaxNumber = TowerMaxNumberByTier[Tier];
 	UCastleMainTowerComponent* Health = MainTowerActor->FindComponentByClass<UCastleMainTowerComponent>();
 	if (!IsValid(Health)) { return Reject(TEXT("主塔生命组件缺失")); }
 	const float NewShaftHeight = static_cast<float>(TargetLayerCount) * LayerHeight;
@@ -457,7 +441,7 @@ bool ACastleBoard::ExpandMainTowerLayers(const int32 TargetLayerCount, FText& Ou
 	const FScopedCastleSwayRest SwayRest(GetWorld(), true);
 	// 先注册隐藏吊挂，再追加侧格。任一步失败都保留原等级网格、吊挂及旧房间索引。
 	if (!TowerPresentation->PrepareTier(TargetLayerCount, OutReason)) { return false; }
-	if (!TowerSideGrid->ExpandToLayerCount(TargetLayerCount, TierMaxNumber, OutReason))
+	if (!TowerSideGrid->ExpandToLayerCount(TargetLayerCount, OutReason))
 	{
 		TowerPresentation->DiscardPreparedTier();
 		return false;
@@ -645,10 +629,10 @@ bool ACastleBoard::ValidateGroundResult(const FCastleGroundGenerationResult& Res
 		}
 		UniqueCoordinates.Add(Cell.Coordinate);
 
-		if (Cell.Number < 1 || Cell.Number > 9 || !CastleTileColors::IsPlayable(Cell.Color))
+		if (!CastleTileColors::IsPlayable(Cell.Color))
 		{
-			OutFailureReason = FText::FromString(FString::Printf(TEXT("地面坐标 (%d, %d, %d) 必须使用红、黄、蓝、绿之一与 1 至 9 数字，实际颜色=%d，数字=%d。"),
-				Cell.Coordinate.X, Cell.Coordinate.Y, Cell.Coordinate.Z, static_cast<int32>(Cell.Color), Cell.Number));
+			OutFailureReason = FText::FromString(FString::Printf(TEXT("地面坐标 (%d, %d, %d) 必须使用红、黄、蓝、绿之一，实际颜色=%d。"),
+				Cell.Coordinate.X, Cell.Coordinate.Y, Cell.Coordinate.Z, static_cast<int32>(Cell.Color)));
 			UE_LOG(LogMoving_Castle, Error, TEXT("棋盘 %s 拒绝非法地面：%s"), *GetName(), *OutFailureReason.ToString());
 			return false;
 		}
@@ -731,7 +715,7 @@ bool ACastleBoard::ExpandBoard(FText& OutFailureReason)
 	for (const auto& Old : GeneratedGroundCells)
 	{
 		FCastleGroundCell New;
-		if (!Candidate.FindCell(Old.Coordinate, New) || New.Color != Old.Color || New.Number != Old.Number)
+		if (!Candidate.FindCell(Old.Coordinate, New) || New.Color != Old.Color)
 		{
 			return Reject(FString::Printf(TEXT("生成器 %s 改变已有地块 (%d, %d, %d) 的颜色或数字。"),
 				*GroundGeneratorClass->GetName(), Old.Coordinate.X, Old.Coordinate.Y, Old.Coordinate.Z));
@@ -1391,9 +1375,9 @@ bool ACastleBoard::GetFaceAdjacentBuildings(const ACastleBuildingBase* Source, c
 					*GetPathName(), *Source->GetPathName(), *Neighbor.ToString());
 				return false;
 			}
-			// 未落成不会参与联动。通行查询只接纳同色贯通或同号门/梯；炮击邻接不要求通行。
-			if (!Building->CanReceiveBuildingTrigger() || (bRequirePassage && Building->GetBuildingColor() != Source->GetBuildingColor()
-				&& Building->GetBuildingNumber() != Source->GetBuildingNumber())) { continue; }
+			// 未落成不会参与联动。通行查询只接纳同色贯通或同功能门/梯；炮击邻接不要求通行。
+			if (!Building->CanReceiveBuildingTrigger() || (bRequirePassage && !CastlePlacementRules::MatchesBuildingAdjacency(
+				Building->GetBuildingColor(), Building->GetBuildingType(), Source->GetBuildingColor(), Source->GetBuildingType()))) { continue; }
 			const FIntVector* Previous = NeighborCells.Find(Building);
 			if (!Previous || CellLess(Neighbor, *Previous)) { NeighborCells.Add(Building, Neighbor); }
 		}
@@ -1683,9 +1667,19 @@ bool ACastleBoard::UnregisterBuilding(ACastleBuildingBase* Building, FText& OutF
 	return true;
 }
 
-ACastleBuildingBase* ACastleBoard::SpawnBuildingActor(const FCastleBuildingDescriptor& Descriptor, const TArray<FIntVector>& OccupiedCoordinates, FText& OutFailureReason)
+ACastleBuildingBase* ACastleBoard::SpawnBuildingActor(const FCastleBuildingDescriptor& Descriptor, const TArray<FIntVector>& OccupiedCoordinates, FText& OutFailureReason,
+	const TMap<FIntVector, ECastleItemRarity>* MergedRarities)
 {
 	OutFailureReason = FText::GetEmpty();
+
+	// 合并和拆分必须完整提供预期占格的原稀有度；直接放置则使用卡面稀有度。
+	if (MergedRarities && (MergedRarities->Num() != OccupiedCoordinates.Num()
+		|| OccupiedCoordinates.ContainsByPredicate([&](const FIntVector& Cell) { return !MergedRarities->Contains(Cell); })))
+	{
+		OutFailureReason = INVTEXT("生成建筑时逐格稀有度的键集与占格不一致。");
+		UE_LOG(LogMoving_Castle, Error, TEXT("建筑 %s：%s"), *GetPathNameSafe(Descriptor.Definition.Get()), *OutFailureReason.ToString());
+		return nullptr;
+	}
 
 	if (!Descriptor.Validate(OutFailureReason))
 	{
@@ -1750,7 +1744,9 @@ ACastleBuildingBase* ACastleBoard::SpawnBuildingActor(const FCastleBuildingDescr
 		return nullptr;
 	}
 
-	if (!NewBuilding->InitializeBuilding(Descriptor, OccupiedCoordinates))
+	const bool bInitialized = MergedRarities ? NewBuilding->InitializeMergedBuilding(Descriptor, *MergedRarities)
+		: NewBuilding->InitializeBuilding(Descriptor, OccupiedCoordinates);
+	if (!bInitialized)
 	{
 		NewBuilding->Destroy();
 		OutFailureReason = FText::FromString(TEXT("建筑 Actor 初始化数据失败。"));
@@ -2044,7 +2040,24 @@ ACastleBuildingBase* ACastleBoard::MergeBuildings(ACastleBuildingBase* First, AC
 	FCastleBuildingDescriptor MergedDescriptor;
 	MergedDescriptor.Definition = First->GetBuildingDefinition();
 	MergedDescriptor.Color = First->GetBuildingColor();
-	MergedDescriptor.Number = First->GetBuildingNumber();
+	MergedDescriptor.Rarity = FMath::Max(First->GetHighestCellRarity(), Second->GetHighestCellRarity());
+	TMap<FIntVector, ECastleItemRarity> MergedRarities;
+	// 两个旧建筑在新 Actor 初始化并注册完成前仍保留，任何坏来源都能中止整笔替换。
+	for (const ACastleBuildingBase* Material : {First, Second})
+	{
+		for (const FIntVector& Cell : Material->GetOccupiedCoordinates())
+		{
+			ECastleItemRarity Rarity;
+			if (MergedRarities.Contains(Cell) || !Material->TryGetCellRarity(Cell, Rarity))
+			{
+				OutFailureReason = INVTEXT("合成材料的占格重叠或缺少有效稀有度。");
+				UE_LOG(LogMoving_Castle, Error, TEXT("建筑 %s，占格 %s：%s"),
+					*Material->GetPathName(), *Cell.ToString(), *OutFailureReason.ToString());
+				return nullptr;
+			}
+			MergedRarities.Add(Cell, Rarity);
+		}
+	}
 	MergedDescriptor.Level = NextLevel;
 
 	// 先准备本次功能塔升级的整批赠牌。候选有任何错误时不替换原塔，也不写背包。
@@ -2070,12 +2083,15 @@ ACastleBuildingBase* ACastleBoard::MergeBuildings(ACastleBuildingBase* First, AC
 		}
 		// 合成赠牌使用与商店相同的四种玩法色，避免奖励产生不可摆放的牌。
 		const TConstArrayView<ECastleTileColor> Colors = CastleTileColors::GetPlayable();
+		FRandomStream Random(FMath::Rand());
 		for (int32 Index = 0; Index < RewardCount; ++Index)
 		{
-			const UCastleBuildingDefinition* Definition = BuildingDefinitions[FMath::RandRange(0, BuildingDefinitions.Num() - 1)];
-			const ECastleTileColor Color = Colors[FMath::RandRange(0, Colors.Num() - 1)];
-			if (!Definition->CreateDescriptor(1, Color, FMath::RandRange(1, Director->GetCurrentMaxShopNumber()),
-				RewardCards.AddDefaulted_GetRef(), OutFailureReason))
+			const UCastleBuildingDefinition* Definition = BuildingDefinitions[Random.RandRange(0, BuildingDefinitions.Num() - 1)];
+			const ECastleTileColor Color = Colors[Random.RandRange(0, Colors.Num() - 1)];
+			ECastleItemRarity Rarity = ECastleItemRarity::None;
+			if ((Definition->BuildingType != ECastleBuildingType::NormalRoom
+				&& !CastleAffixRules::TrySampleRarityByWeights(Director->GetCurrentShopRarityWeights(), Random, Rarity, OutFailureReason))
+				|| !Definition->CreateDescriptor(1, Color, Rarity, RewardCards.AddDefaulted_GetRef(), OutFailureReason))
 			{
 				UE_LOG(LogMoving_Castle, Error, TEXT("合成赠牌资产 %s 无法创建一级卡牌：%s"), *Definition->GetPathName(), *OutFailureReason.ToString());
 				return nullptr;
@@ -2084,7 +2100,7 @@ ACastleBuildingBase* ACastleBoard::MergeBuildings(ACastleBuildingBase* First, AC
 	}
 
 	// 先生成新 Actor，成功后才注销和销毁旧 Actor，避免生成失败时丢失原建筑。
-	ACastleBuildingBase* MergedBuilding = SpawnBuildingActor(MergedDescriptor, MergedFootprint, OutFailureReason);
+	ACastleBuildingBase* MergedBuilding = SpawnBuildingActor(MergedDescriptor, MergedFootprint, OutFailureReason, &MergedRarities);
 	if (MergedBuilding == nullptr)
 	{
 		return nullptr;
@@ -2306,27 +2322,30 @@ bool ACastleBoard::HasPlacementMatch(const FIntVector& Coordinate, const FCastle
 		return false;
 	}
 
-	// 所有占用格共享建筑属性；只读取确切命中面，不能拼接不同面的颜色与数字。
+	// 只读取确切命中面。地面和侧格按颜色，建筑面按颜色或功能。
 	bool bMatches = false;
 	if (CursorTarget->Surface == ECastleGridCursorSurface::MainTowerSide)
 	{
 		const FCastleTowerSideCell* Cell = FindTowerSideCell(CursorTarget->Cell, CursorTarget->Face);
 		// TryResolvePlacementCoordinate 已在本次同步调用中确认该侧格身份和可用状态。
-		bMatches = Cell->Color == Descriptor.Color || Cell->Number == Descriptor.Number;
+		bMatches = CastlePlacementRules::MatchesColorOnlySurface(Cell->Color, Descriptor.Color);
 	}
 	else if (CursorTarget->Surface == ECastleGridCursorSurface::Ground)
 	{
 		FCastleGroundCell GroundCell;
 		if (!TryGetGroundCellAtPlane(CursorTarget->Cell, GroundCell)) { return false; }
-		bMatches = GroundCell.Color == Descriptor.Color || GroundCell.Number == Descriptor.Number;
+		bMatches = CastlePlacementRules::MatchesColorOnlySurface(GroundCell.Color, Descriptor.Color);
 	}
 	else
 	{
 		const ACastleBuildingBase* Source = GetBuildingAt(CursorTarget->Cell);
-		bMatches = Source->GetBuildingColor() == Descriptor.Color || Source->GetBuildingNumber() == Descriptor.Number;
+		bMatches = CastlePlacementRules::MatchesBuildingAdjacency(
+			Source->GetBuildingColor(), Source->GetBuildingType(), Descriptor.Color, Descriptor.GetBuildingType());
 	}
 	if (bMatches) { return true; }
-	OutFailureReason = FText::FromString(TEXT("放置失败：卡牌必须与当前高亮面的颜色或数字相同。"));
+	OutFailureReason = CursorTarget->Surface == ECastleGridCursorSurface::Building
+		? INVTEXT("放置失败：卡牌须与当前建筑同色或同功能。")
+		: INVTEXT("放置失败：卡牌须与当前格面同色。");
 	return false;
 }
 
@@ -2341,29 +2360,20 @@ bool ACastleBoard::InitializeTowerSideStarterDeck(FText& OutReason)
 	}
 	if (!ValidatePlacementSurface(OutReason) || !ValidateBuildingDefinitions(OutReason)) { return false; }
 
-	struct FFaceValue
-	{
-		ECastleTileColor Color;
-		int32 Number;
-
-		bool Matches(const FFaceValue& Other) const { return Color == Other.Color || Number == Other.Number; }
-	};
 	const FIntVector Base = GetBoardCenterCoordinate();
 	const ECastleGridFace Faces[] = {ECastleGridFace::PositiveX, ECastleGridFace::NegativeX,
 		ECastleGridFace::PositiveY, ECastleGridFace::NegativeY};
-	// 塔底格与开局手牌共用 Lv1 上限，继承数字时也须满足该区间。
-	const int32 MaxNumber = TowerMaxNumberByTier[0];
-	FFaceValue Sides[UE_ARRAY_COUNT(Faces)];
+	ECastleTileColor Sides[UE_ARRAY_COUNT(Faces)];
 	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Faces); ++Index)
 	{
 		const FCastleTowerSideCell* Cell = FindTowerSideCell(Base, Faces[Index]);
-		if (!Cell || !CastleTileColors::IsPlayable(Cell->Color) || Cell->Number < 1 || Cell->Number > MaxNumber)
+		if (!Cell || !CastleTileColors::IsPlayable(Cell->Color))
 		{
-			OutReason = FText::Format(INVTEXT("塔底坐标 {0} 的面 {1} 缺少有效色号。"),
+			OutReason = FText::Format(INVTEXT("塔底坐标 {0} 的面 {1} 缺少有效玩法色。"),
 				FText::FromString(Base.ToString()), static_cast<int32>(Faces[Index]));
 			return false;
 		}
-		Sides[Index] = {Cell->Color, Cell->Number};
+		Sides[Index] = Cell->Color;
 	}
 
 	// 这四类一级房均可通行。整池必须具备，抽牌前逐一校验，避免随机数决定是否暴露缺失定义。
@@ -2385,55 +2395,50 @@ bool ACastleBoard::InitializeTowerSideStarterDeck(FText& OutReason)
 	constexpr uint32 StarterDeckSeedSalt = 0x3b9a19d5u;
 	FRandomStream Random(bUseFixedTowerSideSeed ? static_cast<int32>(static_cast<uint32>(FixedTowerSideSeed) ^ StarterDeckSeedSalt)
 		: static_cast<int32>(GetTypeHash(FGuid::NewGuid())));
-	const TConstArrayView<ECastleTileColor> Colors = CastleTileColors::GetPlayable();
-	const auto MatchRandomAttribute = [&](const FFaceValue& Anchor)
+	struct FStarterCard
 	{
-		return Random.RandRange(0, 1) == 0
-			? FFaceValue{Anchor.Color, Random.RandRange(1, MaxNumber)}
-			: FFaceValue{Colors[Random.RandRange(0, Colors.Num() - 1)], Anchor.Number};
+		ECastleTileColor Color;
+		int32 DefinitionIndex;
 	};
-
-	const FFaceValue& Front = Sides[0];
-	const FFaceValue& Back = Sides[1];
-	const FFaceValue& Flank = Sides[Random.RandRange(2, 3)];
-	FFaceValue Chain[HandSize];
-	Chain[0] = MatchRandomAttribute(Front);
-	Chain[4] = MatchRandomAttribute(Back);
-	Chain[3] = MatchRandomAttribute(Chain[4]);
-	// C2 继承 C1 一维、继承侧面另一维。C3 保持侧面继承来的一维，并从 C4 取剩余一维。
-	// 因而 C3 同时能接 C2、C4，也能从选中的塔侧直接放到中间格，整个构造无需搜索重试。
-	if (Random.RandRange(0, 1) == 0)
-	{
-		Chain[1] = {Chain[0].Color, Flank.Number};
-		Chain[2] = {Chain[3].Color, Chain[1].Number};
-	}
-	else
-	{
-		Chain[1] = {Flank.Color, Chain[0].Number};
-		Chain[2] = {Chain[1].Color, Chain[3].Number};
-	}
-
-	// 在打乱和写入前验证门、五个相邻房间及绕行中心与侧面均满足现行 UNO 规则。
-	bool bValidChain = Front.Matches(Chain[0]) && Chain[4].Matches(Back) && Flank.Matches(Chain[2]);
+	const ECastleTileColor Front = Sides[0];
+	const ECastleTileColor Back = Sides[1];
+	const ECastleTileColor Flank = Sides[Random.RandRange(2, 3)];
+	int32 Anchors[] = {Random.RandRange(0, 3), Random.RandRange(0, 3), Random.RandRange(0, 3)};
+	// 三张贴塔牌中指定一个普通房；两张桥接牌各继承一边的颜色与另一边的功能。
+	Anchors[Random.RandRange(0, 2)] = 0;
+	const FStarterCard Chain[HandSize] = {
+		{Front, Anchors[0]},
+		Random.RandRange(0, 1) == 0 ? FStarterCard{Front, Anchors[1]} : FStarterCard{Flank, Anchors[0]},
+		{Flank, Anchors[1]},
+		Random.RandRange(0, 1) == 0 ? FStarterCard{Flank, Anchors[2]} : FStarterCard{Back, Anchors[1]},
+		{Back, Anchors[2]}
+	};
+	bool bValidChain = CastlePlacementRules::MatchesColorOnlySurface(Front, Chain[0].Color)
+		&& CastlePlacementRules::MatchesColorOnlySurface(Flank, Chain[2].Color)
+		&& CastlePlacementRules::MatchesColorOnlySurface(Back, Chain[4].Color);
 	for (int32 Index = 1; Index < HandSize; ++Index)
 	{
-		bValidChain &= Chain[Index - 1].Matches(Chain[Index]);
+		const FStarterCard& A = Chain[Index - 1];
+		const FStarterCard& B = Chain[Index];
+		bValidChain &= CastlePlacementRules::MatchesBuildingAdjacency(A.Color, Types[A.DefinitionIndex], B.Color, Types[B.DefinitionIndex]);
 	}
 	if (!bValidChain)
 	{
 		OutReason = INVTEXT("开局五张建筑牌的门到门连通自检失败。");
+		UE_LOG(LogMoving_Castle, Error, TEXT("棋盘 %s：%s"), *GetPathName(), *OutReason.ToString());
 		return false;
 	}
 
+	const FCastleShopRarityWeights Weights = CastleAffixRules::GetDefaultTowerLevelRarityWeights(1);
 	TArray<FCastleBuildingDescriptor> Hand;
 	Hand.Reserve(HandSize);
-	const int32 NormalRoomIndex = Random.RandRange(0, HandSize - 1);
-	for (int32 Index = 0; Index < HandSize; ++Index)
+	for (const FStarterCard& Entry : Chain)
 	{
-		// 普通房间至少一张，其位置及其余牌的建筑类型均随机。
-		UCastleBuildingDefinition* Definition = Definitions[Index == NormalRoomIndex ? 0 : Random.RandRange(0, UE_ARRAY_COUNT(Definitions) - 1)];
-		FCastleBuildingDescriptor& Card = Hand.AddDefaulted_GetRef();
-		if (!Definition->CreateDescriptor(1, Chain[Index].Color, Chain[Index].Number, Card, OutReason))
+		const UCastleBuildingDefinition* Definition = Definitions[Entry.DefinitionIndex];
+		ECastleItemRarity Rarity = ECastleItemRarity::None;
+		if ((Definition->BuildingType != ECastleBuildingType::NormalRoom
+			&& !CastleAffixRules::TrySampleRarityByWeights(Weights, Random, Rarity, OutReason))
+			|| !Definition->CreateDescriptor(1, Entry.Color, Rarity, Hand.AddDefaulted_GetRef(), OutReason))
 		{
 			OutReason = FText::Format(INVTEXT("建筑定义 {0} 无法生成开局牌：{1}"),
 				FText::FromString(Definition->GetPathName()), OutReason);
@@ -2477,8 +2482,7 @@ void ACastleBoard::InitializePrototypeDeck()
 	}
 
 	// 旧地面模式的样例顺序和小棋盘行为保持原样。
-	struct FStarterMatch { ECastleTileColor Color; int32 Number; };
-	FStarterMatch Matches[3];
+	ECastleTileColor Matches[3];
 	const TArray<FCastleGroundCell>& FunctionalCells = GeneratedGroundCells;
 	if (FunctionalCells.IsEmpty())
 	{
@@ -2488,7 +2492,7 @@ void ACastleBoard::InitializePrototypeDeck()
 	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Matches); ++Index)
 	{
 		const FCastleGroundCell& Cell = FunctionalCells[FMath::Min(Index, FunctionalCells.Num() - 1)];
-		Matches[Index] = {Cell.Color, Cell.Number};
+		Matches[Index] = Cell.Color;
 	}
 
 	FText DefinitionReason;
@@ -2499,12 +2503,13 @@ void ACastleBoard::InitializePrototypeDeck()
 	}
 	const ECastleBuildingType Types[] = { ECastleBuildingType::NormalRoom, ECastleBuildingType::ArcherTower,
 		ECastleBuildingType::CannonTower, ECastleBuildingType::Farm, ECastleBuildingType::ShieldTower };
-	const FStarterMatch Cells[] = { Matches[0], Matches[0], Matches[1], Matches[2], Matches[0] };
+	const ECastleTileColor Cells[] = { Matches[0], Matches[0], Matches[1], Matches[2], Matches[0] };
 	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Types); ++Index)
 	{
 		UCastleBuildingDefinition* Definition = FindBuildingDefinition(Types[Index]);
 		FCastleBuildingDescriptor Descriptor;
-		if (Definition == nullptr || !Definition->CreateDescriptor(1, Cells[Index].Color, Cells[Index].Number, Descriptor, DefinitionReason))
+		if (Definition == nullptr || !Definition->CreateDescriptor(1, Cells[Index], Types[Index] == ECastleBuildingType::NormalRoom
+			? ECastleItemRarity::None : ECastleItemRarity::Common, Descriptor, DefinitionReason))
 		{
 			UE_LOG(LogMoving_Castle, Error, TEXT("开局卡组缺少有效的 %d 类建筑定义：%s"), static_cast<int32>(Types[Index]), *DefinitionReason.ToString());
 			PrototypePalette.Reset();
@@ -2609,7 +2614,7 @@ void ACastleBoard::SelectPrototypeSlot(int32 SlotIndex)
 	SelectedPrototypeSlot = SlotIndex;
 	const FCastleBuildingDescriptor& Descriptor = PrototypePalette[SlotIndex];
 	const int32 RemainingCount = FindPrototypeCardIndex(Descriptor) == INDEX_NONE ? 0 : 1;
-	ShowPrototypeMessage(FString::Printf(TEXT("已选择样例槽 %d：类型 %d，颜色 %d，数字 %d，可用卡牌至少 %d 张。"), SlotIndex + 1, static_cast<int32>(Descriptor.GetBuildingType()), static_cast<int32>(Descriptor.Color), Descriptor.Number, RemainingCount), FColor::Cyan);
+	ShowPrototypeMessage(FString::Printf(TEXT("已选择样例槽 %d：类型 %d，颜色 %d，稀有度 %d，可用卡牌至少 %d 张。"), SlotIndex + 1, static_cast<int32>(Descriptor.GetBuildingType()), static_cast<int32>(Descriptor.Color), static_cast<int32>(Descriptor.Rarity), RemainingCount), FColor::Cyan);
 }
 
 int32 ACastleBoard::FindPrototypeCardIndex(const FCastleBuildingDescriptor& Descriptor) const
@@ -2625,7 +2630,7 @@ int32 ACastleBoard::FindPrototypeCardIndex(const FCastleBuildingDescriptor& Desc
 		const FCastleBuildingDescriptor& Item = Items[Index];
 		if (Item.Definition == Descriptor.Definition
 			&& Item.Color == Descriptor.Color
-			&& Item.Number == Descriptor.Number
+			&& Item.Rarity == Descriptor.Rarity
 			&& Item.Level == Descriptor.Level)
 		{
 			return Index;

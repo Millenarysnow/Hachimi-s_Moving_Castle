@@ -58,7 +58,7 @@ namespace CastleBuildingEffectsRuntimeTests
 						FCastleGroundCell& Cell = Ground.Cells.AddDefaulted_GetRef();
 						Cell.Coordinate = Board->GridOrigin + FIntVector(X, Y, 0);
 						Cell.Color = ECastleTileColor::Red;
-						Cell.Number = 3;
+
 					}
 				}
 				FText Reason;
@@ -77,7 +77,7 @@ namespace CastleBuildingEffectsRuntimeTests
 				{
 					FCastleBuildingDescriptor Card;
 					auto* Definition = Board->FindBuildingDefinition(Types[Index]);
-					if (!Definition || !Definition->CreateDescriptor(Types[Index] == ECastleBuildingType::NormalRoom ? 1 : 5, ECastleTileColor::Red, 3, Card, Reason))
+					if (!Definition || !Definition->CreateDescriptor(Types[Index] == ECastleBuildingType::NormalRoom ? 1 : 5, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Reason))
 					{
 						Test->AddError(Reason.ToString()); return Finish();
 					}

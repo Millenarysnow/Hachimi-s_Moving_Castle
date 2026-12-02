@@ -251,7 +251,7 @@ bool FCastleAudioRuntimeHooksTest::RunTest(const FString&)
 		BuildCard.Definition = Board->FindBuildingDefinition(ECastleBuildingType::NormalRoom);
 		BuildCard.Level = 1;
 		BuildCard.Color = SideCell->Color;
-		BuildCard.Number = SideCell->Number;
+		BuildCard.Rarity = ECastleItemRarity::None;
 		FText Reason;
 		ACastleBuildingBase* PlacedBuilding = Board->PlaceBuildingAtCursor(Target, BuildCard, false, Reason);
 		if (!TestNotNull(TEXT("在塔侧放置普通房验证建造音效"), PlacedBuilding))

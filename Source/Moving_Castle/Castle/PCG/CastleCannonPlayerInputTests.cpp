@@ -224,12 +224,12 @@ namespace CastleCannonPlayerInputTests
 			auto* CannonDef=LoadObject<UCastleBuildingDefinition>(nullptr,TEXT("/Game/MovingCastle/Data/Buildings/DA_CannonTower.DA_CannonTower"));
 			auto* NeighborDef=LoadObject<UCastleBuildingDefinition>(nullptr,*FString::Printf(TEXT("/Game/MovingCastle/Data/Buildings/DA_%s.DA_%s"),Families[Family],Families[Family]));
 			if (!Test->TestNotNull(TEXT("正式炮塔定义"),CannonDef)||!Test->TestNotNull(TEXT("正式邻楼定义"),NeighborDef)) { Cleanup(); return true; }
-			if (!CannonDef->CreateDescriptor(1,ECastleTileColor::Red,3,A,Error)||!NeighborDef->CreateDescriptor(1,ECastleTileColor::Red,4,B,Error)) { Test->AddError(Error.ToString()); Cleanup(); return true; }
+			if (!CannonDef->CreateDescriptor(1,ECastleTileColor::Red,ECastleItemRarity::Rare,A,Error)||!NeighborDef->CreateDescriptor(1,ECastleTileColor::Red,ECastleItemRarity::Epic,B,Error)) { Test->AddError(Error.ToString()); Cleanup(); return true; }
 			auto InputGround=Ground;
 			for (auto& Cell:InputGround.Cells)
 			{
-				if (Cell.Coordinate==Center) { Cell.Color=A.Color; Cell.Number=A.Number; }
-				if (Cell.Coordinate==Center+FIntVector(1,0,0)) { Cell.Color=B.Color; Cell.Number=B.Number; }
+				if (Cell.Coordinate==Center) { Cell.Color=A.Color; }
+				if (Cell.Coordinate==Center+FIntVector(1,0,0)) { Cell.Color=B.Color; }
 			}
 			if (!Board->ApplyGroundGenerationResult(InputGround,Error)||!ClearBackpack()) { Test->AddError(Error.ToString()); Cleanup(); return true; }
 			int32 Index;

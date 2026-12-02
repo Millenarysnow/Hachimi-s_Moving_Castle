@@ -10,6 +10,7 @@
 #include "Castle/Items/CastleRoomTraitComponent.h"
 
 #include "CastleBuildingDefinition.h"
+#include "CastleAffixTypes.h"
 #include "CastleBoard.h"
 #include "Castle/PCG/CastleBuildingPCGComponent.h"
 #include "BuildingMergeComponent.h"
@@ -32,11 +33,38 @@
 #include "UObject/ConstructorHelpers.h"
 #include "Units/BuildingInteraction/CastleBuildingTriggerSubsystem.h"
 
-int64 ACastleBuildingBase::GetEffectiveBuildingNumber() const
+int64 ACastleBuildingBase::GetBaseAffixValue() const
 {
-	// 实时读取已持有的徽章，替换徽章时现有建筑立即按新数字结算。
+	int64 Value = 0;
+	for (const auto& Entry : CellRarities)
+	{
+		Value += CastleAffixRules::GetAffixValueForRarity(Entry.Value);
+	}
+	return Value;
+}
+
+int64 ACastleBuildingBase::GetEffectiveAffixValue() const
+{
+	const int64 Value = GetBaseAffixValue();
+	// 普通房无词条。蓝色功能塔每实例只加一次，替换徽章后即时生效。
+	if (IsNormalRoom() || Color != ECastleTileColor::Blue) { return Value; }
 	const UCastleBadgeSubsystem* Badges = UCastleBadgeSubsystem::GetForWorld(GetWorld());
-	return Color == ECastleTileColor::Blue && Badges ? Number + Badges->GetBlueRoomNumberBonus() : Number;
+	return Badges ? Value + Badges->GetBlueRoomAffixBonus() : Value;
+}
+
+ECastleItemRarity ACastleBuildingBase::GetHighestCellRarity() const
+{
+	ECastleItemRarity Highest = ECastleItemRarity::None;
+	for (const auto& Entry : CellRarities) { Highest = FMath::Max(Highest, Entry.Value); }
+	return Highest;
+}
+
+bool ACastleBuildingBase::TryGetCellRarity(const FIntVector& Cell, ECastleItemRarity& OutRarity) const
+{
+	const ECastleItemRarity* Rarity = CellRarities.Find(Cell);
+	if (!Rarity || CastleAffixRules::GetAffixValueForRarity(*Rarity) == 0) { return false; }
+	OutRarity = *Rarity;
+	return true;
 }
 
 ACastleBuildingBase::ACastleBuildingBase(const FObjectInitializer& ObjectInitializer)
@@ -178,10 +206,39 @@ bool ACastleBuildingBase::InitializeBuilding(const FCastleBuildingDescriptor& De
 	// 保存资产身份，后续升级、回收和再次放置都不重新推断建筑种类。
 	BuildingDefinition = Descriptor.Definition;
 	Color = Descriptor.Color;
-	Number = Descriptor.Number;
 	OccupiedCoordinates = InOccupiedCoordinates;
+	CellRarities.Reset();
+	if (!IsNormalRoom())
+	{
+		// 卡直接落地时其稀有度适用于全部占格。重组入口随后写入真实的来源映射。
+		for (const FIntVector& Cell : OccupiedCoordinates) { CellRarities.Add(Cell, Descriptor.Rarity); }
+	}
 	RoomTrait = Descriptor.RoomTrait;
 	TraitRemainingRounds = Descriptor.TraitRemainingRounds;
+	return true;
+}
+
+bool ACastleBuildingBase::InitializeMergedBuilding(const FCastleBuildingDescriptor& Descriptor,
+	const TMap<FIntVector, ECastleItemRarity>& InCellRarities)
+{
+	// 按格验证来源；棋盘先校验映射键与预期形状，再开始提交替换事务。
+	TArray<FIntVector> Cells;
+	InCellRarities.GenerateKeyArray(Cells);
+	for (const auto& Entry : InCellRarities)
+	{
+		if (CastleAffixRules::GetAffixValueForRarity(Entry.Value) == 0)
+		{
+			UE_LOG(LogMoving_Castle, Error, TEXT("合并建筑 %s 的占格 %s 稀有度 %d 非法。"),
+				*GetPathNameSafe(Descriptor.Definition.Get()), *Entry.Key.ToString(), static_cast<int32>(Entry.Value));
+			return false;
+		}
+	}
+	if (IsNormalRoom() || !InitializeBuilding(Descriptor, Cells))
+	{
+		UE_LOG(LogMoving_Castle, Error, TEXT("建筑 %s 无法按显式占格稀有度初始化。"), *GetPathNameSafe(Descriptor.Definition.Get()));
+		return false;
+	}
+	CellRarities = InCellRarities;
 	return true;
 }
 
@@ -191,7 +248,7 @@ FCastleBuildingDescriptor ACastleBuildingBase::GetBuildingDescriptor() const
 	Descriptor.Definition = BuildingDefinition;
 	Descriptor.Level = BuildingLevel;
 	Descriptor.Color = Color;
-	Descriptor.Number = Number;
+	Descriptor.Rarity = GetHighestCellRarity();
 	Descriptor.RoomTrait = RoomTrait;
 	Descriptor.TraitRemainingRounds = TraitRemainingRounds;
 	return Descriptor;
@@ -226,7 +283,7 @@ bool ACastleBuildingBase::CanMergeWith(const ACastleBuildingBase* Other) const
 	// 相同类别但引用不同 Data Asset 的建筑仍是不同建筑，不能误合成为另一种模型。
 	return Other != nullptr && Other != this && CanMergeToNextLevel()
 		&& BuildingDefinition == Other->BuildingDefinition && BuildingLevel == Other->BuildingLevel
-		&& Color == Other->Color && Number == Other->Number;
+		&& Color == Other->Color;
 }
 
 int32 ACastleBuildingBase::GetExpectedFootprintCellCount(int32 InLevel)
@@ -400,6 +457,7 @@ bool ACastleBuildingBase::ConfigureFloorDecals(const ACastleBoard& Board, FText&
 	// 材质参数写入在 UE 中允许找不到同名项，必须先检查真实参数和贴花域再创建整批组件。
 	static const FMaterialParameterInfo IconParameter(TEXT("Icon"));
 	static const FMaterialParameterInfo NumberParameter(TEXT("Number"));
+	static const FMaterialParameterInfo ShowNumberParameter(TEXT("ShowNumber"));
 	static const FMaterialParameterInfo BackgroundParameter(TEXT("BackgroundColor"));
 	static const FMaterialParameterInfo SymbolParameter(TEXT("Color"));
 	float ScalarValue;
@@ -407,19 +465,20 @@ bool ACastleBuildingBase::ConfigureFloorDecals(const ACastleBoard& Board, FText&
 	if (FloorDecalMaterial->GetMaterial()->MaterialDomain != MD_DeferredDecal
 		|| !FloorDecalMaterial->GetScalarParameterValue(IconParameter, ScalarValue)
 		|| !FloorDecalMaterial->GetScalarParameterValue(NumberParameter, ScalarValue)
+		|| !FloorDecalMaterial->GetScalarParameterValue(ShowNumberParameter, ScalarValue)
 		|| !FloorDecalMaterial->GetVectorParameterValue(BackgroundParameter, VectorValue)
 		|| !FloorDecalMaterial->GetVectorParameterValue(SymbolParameter, VectorValue))
 	{
-		return Reject(FString::Printf(TEXT("%s 必须为贴花域并包含 Icon、Number、BackgroundColor 与 Color 参数。"),
+		return Reject(FString::Printf(TEXT("%s 必须为贴花域并包含 Icon、Number、ShowNumber、BackgroundColor 与 Color 参数。"),
 			*FloorDecalMaterial->GetPathName()));
 	}
 
 	FLinearColor DecalTint;
 	const int32 IconIndex = CastleBuildingIcons::FindIndex(BuildingType);
-	if (IconIndex == INDEX_NONE || !CastleTileColors::TryGetGridTint(Color, DecalTint) || Number < 1 || Number > 9)
+	if (IconIndex == INDEX_NONE || !CastleTileColors::TryGetGridTint(Color, DecalTint))
 	{
-		return Reject(FString::Printf(TEXT("%s 的卡牌属性无效：类型 %d、颜色 %d、数字 %d。"),
-			*FloorDecalMaterial->GetPathName(), static_cast<int32>(BuildingType), static_cast<int32>(Color), Number));
+		return Reject(FString::Printf(TEXT("%s 的卡牌属性无效：类型 %d、颜色 %d。"),
+			*FloorDecalMaterial->GetPathName(), static_cast<int32>(BuildingType), static_cast<int32>(Color)));
 	}
 
 	const bool bHasV4Layout = IsValid(HachimisLayout);
@@ -440,6 +499,11 @@ bool ACastleBuildingBase::ConfigureFloorDecals(const ACastleBoard& Board, FText&
 	PendingDecals.Reserve(OccupiedCoordinates.Num());
 	for (const FIntVector& Coordinate : OccupiedCoordinates)
 	{
+		ECastleItemRarity CellRarity = ECastleItemRarity::None;
+		if (!IsNormalRoom() && !TryGetCellRarity(Coordinate, CellRarity))
+		{
+			return Reject(FString::Printf(TEXT("占格 %s 没有有效的逐格稀有度。"), *Coordinate.ToString()));
+		}
 		// 旧功能楼板按单格边长并仅向同建筑邻格延伸半缝；V4 楼板按作者完整格距铺设。
 		const float NegativeXExtension = !bHasV4Layout && OccupiedCoordinates.Contains(Coordinate + FIntVector(-1, 0, 0))
 			? Board.GroundTileGap * 0.5f : 0.0f;
@@ -479,10 +543,13 @@ bool ACastleBuildingBase::ConfigureFloorDecals(const ACastleBoard& Board, FText&
 			return Reject(FString::Printf(TEXT("占格 %s 无法从材质 %s 创建动态实例。"),
 				*Coordinate.ToString(), *FloorDecalMaterial->GetPathName()));
 		}
-		// 卡牌色设置底纹；数字和图标沿用共同的作者字色，保留其与底纹的对比。
-		// 两张 3×3 图集均从 0 编号，数字 I～IX 对应 0～8，功能图标使用独立编号。
+		// 玩法色始终设置底纹。普通房只显示图标，功能塔按每格原稀有度显示 I～V。
 		Material->SetVectorParameterValue(BackgroundParameter.Name, DecalTint);
-		Material->SetScalarParameterValue(NumberParameter.Name, static_cast<float>(Number - 1));
+		Material->SetScalarParameterValue(ShowNumberParameter.Name, IsNormalRoom() ? 0.0f : 1.0f);
+		if (!IsNormalRoom())
+		{
+			Material->SetScalarParameterValue(NumberParameter.Name, static_cast<float>(CastleAffixRules::GetAffixValueForRarity(CellRarity) - 1));
+		}
 		Material->SetScalarParameterValue(IconParameter.Name, static_cast<float>(IconIndex));
 
 		// 贴花只投影到房间美术地板。挂在 Actor 的静止根下，便于和地板使用同一视觉偏移。

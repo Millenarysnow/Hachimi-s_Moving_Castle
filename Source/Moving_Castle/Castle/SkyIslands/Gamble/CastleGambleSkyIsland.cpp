@@ -1,4 +1,5 @@
 #include "CastleGambleSkyIsland.h"
+#include "CastleAffixTypes.h"
 #include "Castle/Rendering/CastleRenderingConstants.h"
 #include "Audio/CastleAudioSubsystem.h"
 
@@ -895,7 +896,7 @@ UBoxComponent* ACastleGambleSkyIsland::CreateMiniCard(const FCastleBuildingDescr
 		}
 		Mesh->RegisterComponent();
 	}
-	// 色号牌沿近端立面显示。色值按已校验的枚举序号索引，数字沿用原卡。
+	// 近端立面显示玩法色。仅功能房标牌另外显示卡牌词条值。
 	const FLinearColor Colors[] = {{0.84f, 0.06f, 0.07f}, {0.06f, 0.25f, 0.82f}, {0.05f, 0.61f, 0.18f},
 		{0.94f, 0.64f, 0.04f}};
 	const int32 Color = static_cast<int32>(Card.Color) - static_cast<int32>(ECastleTileColor::Red);
@@ -909,16 +910,19 @@ UBoxComponent* ACastleGambleSkyIsland::CreateMiniCard(const FCastleBuildingDescr
 	Plate->SetRelativeScale3D(FVector(0.025, MiniTileSize * 0.35 / 100.0, MiniTileSize * 0.32 / 100.0));
 	SetTint(*Plate, Colors[Color]);
 	Plate->RegisterComponent();
-	auto* Label = NewObject<UTextRenderComponent>(this);
-	Label->SetupAttachment(Room);
-	Label->SetRelativeLocation(FVector(-Extent.X - 2.0, 0, 0));
-	Label->SetRelativeRotation(FRotator(0, 180, 0));
-	Label->SetHorizontalAlignment(EHTA_Center);
-	Label->SetVerticalAlignment(EVRTA_TextCenter);
-	Label->SetWorldSize(MiniTileSize * 0.3);
-	Label->SetText(FText::AsNumber(Card.Number));
-	Label->SetCanEverAffectNavigation(false);
-	Label->RegisterComponent();
+	if (CastleAffixRules::DoesBuildingHaveAffix(Card.GetBuildingType()))
+	{
+		auto* Label = NewObject<UTextRenderComponent>(this);
+		Label->SetupAttachment(Room);
+		Label->SetRelativeLocation(FVector(-Extent.X - 2.0, 0, 0));
+		Label->SetRelativeRotation(FRotator(0, 180, 0));
+		Label->SetHorizontalAlignment(EHTA_Center);
+		Label->SetVerticalAlignment(EVRTA_TextCenter);
+		Label->SetWorldSize(MiniTileSize * 0.3);
+		Label->SetText(FText::AsNumber(CastleAffixRules::GetAffixValueForRarity(Card.Rarity)));
+		Label->SetCanEverAffectNavigation(false);
+		Label->RegisterComponent();
+	}
 	return Room;
 }
 

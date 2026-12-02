@@ -28,8 +28,8 @@ class MOVING_CASTLE_API UCastleSupportTowerSubsystem : public UTickableWorldSubs
 {
 	GENERATED_BODY()
 public:
-	/** 当次触发数字随请求保存，即使本帧随后又有 NPC 进入同一座支援塔也不会串值。 */
-	bool QueueLaunch(ACastleBuildingBase& Source, int64 NumberBonus = 0);
+	/** 当次触发词条值随请求保存，即使本帧随后又有 NPC 进入同一座支援塔也不会串值。 */
+	bool QueueLaunch(ACastleBuildingBase& Source, int64 AffixBonus = 0);
 	/** 三种敌人攻击和在途敌弹共用同一世界内不复用的气球 ID。 */
 	bool FindBalloonTarget(const FVector& Origin, uint64& OutId, FVector& OutLocation) const;
 	bool GetBalloonTarget(uint64 Id, FVector& OutLocation) const;
@@ -83,8 +83,7 @@ private:
 		TArray<FVector> Path;
 		int32 NextPoint = 1;
 		int32 Level = 1;
-		int32 Number = 0;
-		int32 Sum = 0;
+		int32 AffixValue = 0;
 		ECastleTileColor Color = ECastleTileColor::Gray;
 		float Health = 0.0f;
 		bool bCargoReleased = false;
@@ -128,7 +127,7 @@ private:
 	struct FLaunchRequest
 	{
 		TWeakObjectPtr<ACastleBuildingBase> Source;
-		int64 NumberBonus;
+		int64 AffixBonus;
 	};
 	TArray<FLaunchRequest> PendingLaunches;
 	TArray<FSwarm> Swarms;
@@ -143,11 +142,11 @@ private:
 	TArray<FCastleMassUnitHandle> RecruitedNPCs;
 
 	bool GatherUnits(FMassEntityManager& Manager, ECastleMassUnitKind Kind, TArray<FCastleSupportUnit>& OutUnits) const;
-	void Launch(ACastleBuildingBase& Source, int64 NumberBonus);
+	void Launch(ACastleBuildingBase& Source, int64 AffixBonus);
 	bool LaunchSwarm(FSwarm&& Batch, const FVector& Start, const UCastleSupportTowerData& Data);
-	bool BuildHiveSchedule(const ACastleBoard& Board, const ACastleBuildingBase& Source, int64 SourceNumber, FBeeSchedule& OutSchedule) const;
+	bool BuildHiveSchedule(const ACastleBoard& Board, const ACastleBuildingBase& Source, FBeeSchedule& OutSchedule) const;
 	void TickSwarms(float DeltaTime, TArray<FCastleSupportUnit>& Enemies);
-	bool LaunchBalloon(ACastleBuildingBase& Source, ACastleBoard& Board, const UCastleSupportTowerData& Data, int64 Number);
+	bool LaunchBalloon(ACastleBuildingBase& Source, ACastleBoard& Board, const UCastleSupportTowerData& Data, int64 AffixValue);
 	bool PopBalloonInternal(uint64 Id, bool bPlayerPopped);
 	void TickBalloons(float DeltaTime, FMassEntityManager& Manager, TArray<FCastleSupportUnit>& Enemies);
 	bool ApplyLanding(const FBalloon& Flight, FMassEntityManager& Manager, TArray<FCastleSupportUnit>& Enemies);

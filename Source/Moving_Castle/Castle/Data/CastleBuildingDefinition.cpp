@@ -125,7 +125,7 @@ bool UCastleBuildingDefinition::ValidateConfiguration(FText& OutFailureReason) c
 	return true;
 }
 
-bool UCastleBuildingDefinition::CreateDescriptor(int32 InLevel, ECastleTileColor Color, int32 Number,
+bool UCastleBuildingDefinition::CreateDescriptor(int32 InLevel, ECastleTileColor Color, ECastleItemRarity Rarity,
 	FCastleBuildingDescriptor& OutDescriptor, FText& OutFailureReason) const
 {
 	OutDescriptor = FCastleBuildingDescriptor();
@@ -134,7 +134,7 @@ bool UCastleBuildingDefinition::CreateDescriptor(int32 InLevel, ECastleTileColor
 	Candidate.Definition = const_cast<UCastleBuildingDefinition*>(this);
 	Candidate.Level = InLevel;
 	Candidate.Color = Color;
-	Candidate.Number = Number;
+	Candidate.Rarity = Rarity;
 	if (!Candidate.Validate(OutFailureReason))
 	{
 		return false;

@@ -220,7 +220,7 @@ namespace
 					const FCastleShopOffer& Item = After[Index];
 					const FCastleShopOffer& Original = Offers[Index];
 					Test.TestTrue(TEXT("箔光保留色号、建筑、价格与售罄状态"), Item.Descriptor.Definition == Original.Descriptor.Definition
-						&& Item.Descriptor.Color == Original.Descriptor.Color && Item.Descriptor.Number == Original.Descriptor.Number
+						&& Item.Descriptor.Color == Original.Descriptor.Color && Item.Descriptor.Rarity == Original.Descriptor.Rarity
 						&& Item.Price == Original.Price && Item.bSold == Original.bSold);
 				}
 				if (FParse::Param(FCommandLine::Get(), TEXT("CastleCardScreenshots")))

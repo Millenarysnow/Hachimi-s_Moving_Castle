@@ -20,6 +20,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MovingCastle|EditorUI")
 	static bool PublishDialogueWidget();
 
+	/** 单独发布万能卡选择器，避免迁移时保存其他界面资产。 */
+	UFUNCTION(BlueprintCallable, Category = "MovingCastle|EditorUI")
+	static bool PublishWildcardRoomPicker();
+
 	/** 重新构建、编译与保存普通和教程的两个奖励面板。 */
 	UFUNCTION(BlueprintCallable, Category = "MovingCastle|EditorUI")
 	static bool PublishGoldRewardWidgets();

@@ -59,11 +59,11 @@ bool FCastleBadgeDefinition::Validate(FText& OutFailureReason) const
 		|| Type == ECastleBadgeType::SpareBowstring || Type == ECastleBadgeType::ShopRebate
 		|| Type == ECastleBadgeType::BerserkBee)
 	{
-		// 牌面数字和张数属于整数契约。先用 double 比较上限，再检验整数性，避免 float 容量边界舍入。
+		// 词条加值和张数属于整数契约。先用 double 比较上限，再检验整数性，避免 float 容量边界舍入。
 		const double Count = Magnitude;
 		if (Count > MAX_int32 || Count != static_cast<int32>(Count))
 		{
-			OutFailureReason = LOCTEXT("NonIntegralBadge", "徽章的房间数字、赠牌数或金币数必须是 int32 范围内的正整数。");
+			OutFailureReason = LOCTEXT("NonIntegralBadge", "徽章的词条加值、赠牌数或金币数必须是 int32 范围内的正整数。");
 			return false;
 		}
 	}
@@ -120,7 +120,7 @@ FText FCastleBadgeDefinition::GetEffectSummary() const
 	switch (Type)
 	{
 	case ECastleBadgeType::BlueAbacus:
-		return FText::Format(LOCTEXT("BlueRoomNumberSummary", "蓝色房间结算数字 +{0}"), FText::AsNumber(Magnitude));
+		return FText::Format(LOCTEXT("BlueRoomNumberSummary", "蓝色功能塔结算词条值 +{0}"), FText::AsNumber(Magnitude));
 	case ECastleBadgeType::WorkshopRefund:
 		return FText::Format(LOCTEXT("UpgradeRoomCardsSummary", "功能塔合成升级时获得 {0} 张随机房间卡"), FText::AsNumber(Magnitude));
 	case ECastleBadgeType::BalloonRack:
@@ -140,7 +140,7 @@ FText FCastleBadgeDefinition::GetEffectSummary() const
 	case ECastleBadgeType::DoubleDoorPass:
 		return FText::Format(LOCTEXT("DoubleDoorPassSummary", "巡逻路线长度超过 10 格时，清场获得 {0} 金币"), FText::AsNumber(Magnitude));
 	case ECastleBadgeType::SpareBowstring:
-		return FText::Format(LOCTEXT("SpareBowstringSummary", "每波首次有士兵进入功能塔时，本次触发数字 +{0}"), FText::AsNumber(Magnitude));
+		return FText::Format(LOCTEXT("SpareBowstringSummary", "每波首次有士兵进入功能塔时，本次触发词条值 +{0}"), FText::AsNumber(Magnitude));
 	case ECastleBadgeType::ShopDiscount:
 		return LOCTEXT("ShopDiscountSummary", "普通商店买牌价乘 85%，正价最低 1 金币");
 	case ECastleBadgeType::ShopRebate:
@@ -155,7 +155,7 @@ FText FCastleBadgeDefinition::GetEffectSummary() const
 	case ECastleBadgeType::QuickLadder:
 		return FText::Format(LOCTEXT("QuickLadderSummary", "士兵在梯子上的移速 +{0}"), FText::AsPercent(static_cast<double>(Magnitude)));
 	case ECastleBadgeType::LoopPurchase:
-		return LOCTEXT("LoopPurchaseSummary", "普通商店每刷新 10 次，首件商品数字与主建筑栏首张牌相同");
+		return LOCTEXT("LoopPurchaseSummary", "普通商店每刷新 10 次，首件商品与主建筑栏首张牌同功能同色");
 	case ECastleBadgeType::LateAdvantage:
 		return LOCTEXT("LateAdvantageSummary", "士兵首圈移速减半，第二圈起每已完成一圈，移速在基础值上增加 20%");
 	case ECastleBadgeType::SiphonArrow:
@@ -167,7 +167,7 @@ FText FCastleBadgeDefinition::GetEffectSummary() const
 	case ECastleBadgeType::BerserkBee:
 		return FText::Format(LOCTEXT("BerserkBeeSummary", "蜂群每击杀一个敌人获得 {0} 金币"), FText::AsNumber(Magnitude));
 	case ECastleBadgeType::ChainReaction:
-		return LOCTEXT("ChainReactionSummary", "功能塔触发时，同类型、颜色和数字的其他功能塔各触发一次");
+		return LOCTEXT("ChainReactionSummary", "功能塔触发时，同类型同色的其他功能塔各触发一次");
 	case ECastleBadgeType::LapReassignment:
 		return LOCTEXT("LapReassignmentSummary", "本场正式士兵每累计完成 10 圈，从门 A 派出一名走完一圈即离场的临时士兵");
 	case ECastleBadgeType::LastBalloonClasp:

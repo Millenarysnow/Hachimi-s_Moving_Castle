@@ -210,11 +210,11 @@ bool UCastleBackpackComponent::TryPrepareSelfOrbitingRound(
 		const UCastleBuildingDefinition* Function = Functions[CandidateRandom.RandRange(0, Functions.Num() - 1)];
 		const ECastleTileColor Color = Colors[CandidateRandom.RandRange(0, Colors.Num() - 1)];
 		FCastleBuildingDescriptor Reward;
-		if (!Function->CreateDescriptor(1, Color, 6, Reward, OutReason)) { return false; }
+		if (!Function->CreateDescriptor(1, Color, ECastleItemRarity::Legendary, Reward, OutReason)) { return false; }
 		Candidate.Rewards.Add(MoveTemp(Reward));
 		if (--Card.TraitRemainingRounds == 0)
 		{
-			// 六次发完后退回同一张普通炮塔卡，保持定义、颜色和号码。
+			// 五轮结束后清除特质，传说炮塔的定义、颜色和稀有度不变。
 			Card.RoomTrait = ECastleRoomTrait::None;
 		}
 	}
@@ -255,7 +255,7 @@ bool UCastleBackpackComponent::TryInsertItemAt(int32 Index, const FCastleBuildin
 	return true;
 }
 
-bool UCastleBackpackComponent::TryAddBuilding(UCastleBuildingDefinition* Definition, int32 Level, ECastleTileColor Color, int32 Number, int32& OutIndex, FText& OutFailureReason)
+bool UCastleBackpackComponent::TryAddBuilding(UCastleBuildingDefinition* Definition, int32 Level, ECastleTileColor Color, ECastleItemRarity Rarity, int32& OutIndex, FText& OutFailureReason)
 {
 	OutIndex = INDEX_NONE;
 	if (Level != 1)
@@ -273,7 +273,7 @@ bool UCastleBackpackComponent::TryAddBuilding(UCastleBuildingDefinition* Definit
 	}
 	// 工厂只生成携带同一资产引用的描述，存入时仍经过背包容量与属性校验。
 	FCastleBuildingDescriptor Descriptor;
-	return Definition->CreateDescriptor(Level, Color, Number, Descriptor, OutFailureReason)
+	return Definition->CreateDescriptor(Level, Color, Rarity, Descriptor, OutFailureReason)
 		&& TryAddItem(Descriptor, OutIndex, OutFailureReason);
 }
 

@@ -143,10 +143,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "棋盘|主塔扩层")
 	int32 MaxTowerLayers = 9;
 
-	/** 四档数字上限在导演启动前供塔侧格和开局发牌使用。 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "棋盘|主塔扩层")
-	TArray<int32> TowerMaxNumberByTier = {3, 4, 5, 6};
-
 	/** 四个等级的气球容量；基础最大生命等于容量与基础每球生命的乘积。 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "棋盘|主塔扩层")
 	TArray<int32> TowerBalloonLimitsByTier = {5, 10, 20, 40};
@@ -164,7 +160,7 @@ public:
 
 	/** 整塔和吊挂套件切换、侧格追加完成后才发布新的建筑高度上限。 */
 	UFUNCTION(BlueprintCallable, Category = "移动城堡|棋盘")
-	bool ExpandMainTowerLayers(int32 TargetLayerCount, FText& OutReason, int32 MaxNumber = -1);
+	bool ExpandMainTowerLayers(int32 TargetLayerCount, FText& OutReason);
 
 	/** 校验当前模式的实际数据，不能从缺失的塔侧格回退到地面。 */
 	bool ValidatePlacementSurface(FText& OutFailureReason) const;
@@ -467,7 +463,8 @@ protected:
 	bool UnregisterBuilding(ACastleBuildingBase* Building, FText& OutFailureReason);
 
 	/** 在占用范围的底面中心生成并初始化建筑 Actor，尚未写入棋盘占用索引。 */
-	ACastleBuildingBase* SpawnBuildingActor(const FCastleBuildingDescriptor& Descriptor, const TArray<FIntVector>& OccupiedCoordinates, FText& OutFailureReason);
+	ACastleBuildingBase* SpawnBuildingActor(const FCastleBuildingDescriptor& Descriptor, const TArray<FIntVector>& OccupiedCoordinates, FText& OutFailureReason,
+		const TMap<FIntVector, ECastleItemRarity>* MergedRarities = nullptr);
 
 	/** 尝试对新放置的建筑连续执行可行的两两合成。 */
 	ACastleBuildingBase* TryMergePlacedBuilding(ACastleBuildingBase* Building, const FVector& ChangeOrigin, FText& OutFailureReason);

@@ -50,14 +50,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "随机地面")
 	TArray<ECastleTileColor> FunctionalColors;
 
-	/** 随机地面数字的最小值，正常范围是 1 到 9。 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "随机地面", meta = (ClampMin = "1", ClampMax = "9"))
-	int32 MinNumber = 1;
-
-	/** 随机地面数字的最大值，正常范围是 1 到 9。 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "随机地面", meta = (ClampMin = "1", ClampMax = "9"))
-	int32 MaxNumber = 9;
-
 	/** 生成随机地面结果的 C++ 实现。 */
 	virtual FCastleGroundGenerationResult GenerateGround_Implementation(const FCastleGroundGenerationRequest& Request) const override;
 };

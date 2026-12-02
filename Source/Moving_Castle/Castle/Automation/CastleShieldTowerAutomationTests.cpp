@@ -64,7 +64,7 @@ bool FCastleShieldTowerFrameworkTest::RunTest(const FString& Parameters)
 		FCastleGroundCell& Cell = Ground.Cells.AddDefaulted_GetRef();
 		Cell.Coordinate = FIntVector(X, 0, 0);
 		Cell.Color = Card.Color;
-		Cell.Number = Card.Number;
+
 	}
 	if (!Board->ApplyGroundGenerationResult(Ground, Reason)) { AddError(Reason.ToString()); return false; }
 	ACastleBuildingBase* First = Board->PlaceBuildingFromBackpack(FIntVector::ZeroValue, Board->PrototypeBackpack, 0, true, Reason);

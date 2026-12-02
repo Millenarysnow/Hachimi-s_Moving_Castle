@@ -47,7 +47,7 @@ namespace CastleItemTests
 		int32 Index;
 		for (int32 Slot = 0; Slot < 10; ++Slot)
 		{
-			if (!Backpack.TryAddBuilding(&Definition, 1, ECastleTileColor::Red, 4, Index, Reason))
+			if (!Backpack.TryAddBuilding(&Definition, 1, ECastleTileColor::Red, ECastleItemRarity::Epic, Index, Reason))
 			{
 				return false;
 			}
@@ -75,8 +75,8 @@ bool FCastleTempBackpackTest::RunTest(const FString& Parameters)
 	int32 Index;
 	FCastleBuildingDescriptor First;
 	FCastleBuildingDescriptor Second;
-	if (!Definition->CreateDescriptor(1, ECastleTileColor::Blue, 7, First, Reason)
-		|| !Definition->CreateDescriptor(1, ECastleTileColor::Green, 8, Second, Reason))
+	if (!Definition->CreateDescriptor(1, ECastleTileColor::Blue, ECastleItemRarity::Legendary, First, Reason)
+		|| !Definition->CreateDescriptor(1, ECastleTileColor::Green, ECastleItemRarity::Legendary, Second, Reason))
 	{
 		AddError(Reason.ToString());
 		return false;
@@ -112,7 +112,7 @@ bool FCastleTempBackpackTest::RunTest(const FString& Parameters)
 	{
 		TestEqual(TEXT("原槽恢复原定义"), Restored.Definition, Removed.Definition);
 		TestEqual(TEXT("原槽恢复原色"), Restored.Color, Removed.Color);
-		TestEqual(TEXT("原槽恢复原数字"), Restored.Number, Removed.Number);
+		TestEqual(TEXT("原槽恢复原数字"), Restored.Rarity, Removed.Rarity);
 	}
 	TestEqual(TEXT("暂取与回滚均不广播"), Observer->ObservedCounts.Num(), 0);
 
@@ -127,7 +127,7 @@ bool FCastleTempBackpackTest::RunTest(const FString& Parameters)
 	}
 	if (TestTrue(TEXT("读取补入的最后一格"), Backpack->TryGetItemAt(9, Promoted)))
 	{
-		TestEqual(TEXT("第一张以 FIFO 顺序补入"), Promoted.Number, First.Number);
+		TestEqual(TEXT("第一张以 FIFO 顺序补入"), Promoted.Rarity, First.Rarity);
 	}
 	Observer->ObservedCounts.Reset();
 	TestTrue(TEXT("使用不可回滚入口消费一张卡"), Backpack->TryConsumeItemAt(0, Removed, Reason));
@@ -138,7 +138,7 @@ bool FCastleTempBackpackTest::RunTest(const FString& Parameters)
 	}
 	if (TestTrue(TEXT("读取第二次补入的最后一格"), Backpack->TryGetItemAt(9, Promoted)))
 	{
-		TestEqual(TEXT("第二张按进入顺序补入"), Promoted.Number, Second.Number);
+		TestEqual(TEXT("第二张按进入顺序补入"), Promoted.Rarity, Second.Rarity);
 	}
 	return true;
 }
@@ -158,7 +158,7 @@ bool FCastleWildcardItemTest::RunTest(const FString& Parameters)
 	FText Reason;
 	FCastleWildcardRoomOptions Options;
 	FCastleWildcardRoomSpec Spec;
-	Spec.DefaultMaxNumber = 9;
+	Spec.MaxRarity = ECastleItemRarity::Legendary;
 	if (!TestTrue(TEXT("空集展开全部合法选项"), Spec.TryResolveOptions(Pool, Options, Reason)))
 	{
 		return false;
@@ -167,7 +167,7 @@ bool FCastleWildcardItemTest::RunTest(const FString& Parameters)
 		ECastleTileColor::Red, ECastleTileColor::Yellow, ECastleTileColor::Blue, ECastleTileColor::Green
 	};
 	TestTrue(TEXT("工坊按红黄蓝绿提供四个默认选项"), Options.Colors == ExpectedColors);
-	TestEqual(TEXT("完整九个数字"), Options.Numbers.Num(), 9);
+	TestEqual(TEXT("完整九个数字"), Options.Rarities.Num(), 9);
 
 	// 旧色值留在资产的显式选项时应拒绝整组配置，防止颜色被静默忽略。
 	Spec.AllowedColors = {ECastleTileColor::Red, static_cast<ECastleTileColor>(5)};
@@ -175,7 +175,7 @@ bool FCastleWildcardItemTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("工坊拒绝显式配置旧紫色序号"), Spec.TryResolveOptions(Pool, Options, Reason));
 
 	Spec.AllowedColors = {ECastleTileColor::Red, ECastleTileColor::Blue};
-	Spec.AllowedNumbers = {7, 8, 9};
+	Spec.AllowedRarities = {ECastleItemRarity::Rare, ECastleItemRarity::Epic, ECastleItemRarity::Legendary};
 	UCastlePendingRoomReward* Reward;
 	if (!TestTrue(TEXT("准备红蓝色与大数字待领卡"), UCastleItemGrantLibrary::TryCreateWildcardReward(
 		INVTEXT("红蓝测试卡"), Spec, Backpack, Pool, Reward, Reason))
@@ -187,17 +187,17 @@ bool FCastleWildcardItemTest::RunTest(const FString& Parameters)
 	AddExpectedError(TEXT("当前奖励没有打开的属性选择"), EAutomationExpectedErrorFlags::Contains, 1);
 	bool bTemp;
 	int32 Index;
-	TestFalse(TEXT("不能绕过获取直接确认"), Reward->TryConfirmClaim(Definition, ECastleTileColor::Red, 7, bTemp, Index, Reason));
+	TestFalse(TEXT("不能绕过获取直接确认"), Reward->TryConfirmClaim(Definition, ECastleTileColor::Red, ECastleItemRarity::Legendary, bTemp, Index, Reason));
 	TestTrue(TEXT("点击获取后列出选项"), Reward->TryBeginClaim(Options, Reason));
 	TestEqual(TEXT("只有两种颜色"), Options.Colors.Num(), 2);
-	TestEqual(TEXT("只有三种数字"), Options.Numbers.Num(), 3);
+	TestEqual(TEXT("只有三种数字"), Options.Rarities.Num(), 3);
 	AddExpectedError(TEXT("万能卡确认失败"), EAutomationExpectedErrorFlags::Contains, 2);
-	TestFalse(TEXT("未选颜色不能入库"), Reward->TryConfirmClaim(Definition, ECastleTileColor::Gray, 7, bTemp, Index, Reason));
-	TestFalse(TEXT("配置以外的数字不能入库"), Reward->TryConfirmClaim(Definition, ECastleTileColor::Red, 6, bTemp, Index, Reason));
+	TestFalse(TEXT("未选颜色不能入库"), Reward->TryConfirmClaim(Definition, ECastleTileColor::Gray, ECastleItemRarity::Legendary, bTemp, Index, Reason));
+	TestFalse(TEXT("配置以外的数字不能入库"), Reward->TryConfirmClaim(Definition, ECastleTileColor::Red, ECastleItemRarity::Legendary, bTemp, Index, Reason));
 	TestTrue(TEXT("取消使奖励回到待领取"), Reward->TryCancelClaim(Reason));
 	TestEqual(TEXT("取消时库存仍为空"), Backpack->GetItemCount(), 0);
 	TestTrue(TEXT("取消后可以再次打开"), Reward->TryBeginClaim(Options, Reason));
-	TestTrue(TEXT("以合法组合确认领取"), Reward->TryConfirmClaim(Definition, ECastleTileColor::Blue, 9, bTemp, Index, Reason));
+	TestTrue(TEXT("以合法组合确认领取"), Reward->TryConfirmClaim(Definition, ECastleTileColor::Blue, ECastleItemRarity::Legendary, bTemp, Index, Reason));
 	TestTrue(TEXT("奖励句柄全局标记为已领取"), Reward->IsClaimed());
 	TestEqual(TEXT("库存只获得一张确定牌"), Backpack->GetItemCount(), 1);
 
@@ -206,7 +206,7 @@ bool FCastleWildcardItemTest::RunTest(const FString& Parameters)
 	{
 		TestEqual(TEXT("具体建筑定义"), Card.Definition.Get(), Definition);
 		TestEqual(TEXT("具体颜色"), Card.Color, ECastleTileColor::Blue);
-		TestEqual(TEXT("具体数字"), Card.Number, 9);
+		TestEqual(TEXT("具体数字"), Card.Rarity, ECastleItemRarity::Legendary);
 	}
 	return true;
 }
@@ -233,7 +233,7 @@ bool FCastleBadgeItemTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	TestEqual(TEXT("默认蓝房数字"), Badges->GetBlueRoomNumberBonus(), int64{0});
+	TestEqual(TEXT("默认蓝房数字"), Badges->GetBlueRoomAffixBonus(), int64{0});
 	TestEqual(TEXT("默认升级赠牌"), Badges->GetUpgradeBonusRoomCards(), int64{0});
 	TestEqual(TEXT("默认主塔血量"), Badges->GetMainTowerHealthMultiplier(), 1.0);
 	TestEqual(TEXT("默认箭塔射速"), Badges->GetArcherFireRateMultiplier(), 1.0);
@@ -254,7 +254,7 @@ bool FCastleBadgeItemTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("前六枚直接加入"), Badges->TryAcquireBadge(Badge, bReplace, Reason));
 		TestFalse(TEXT("前六枚无需选择"), bReplace);
 	}
-	TestEqual(TEXT("蓝房数字加一"), Badges->GetBlueRoomNumberBonus(), int64{1});
+	TestEqual(TEXT("蓝房数字加一"), Badges->GetBlueRoomAffixBonus(), int64{1});
 	TestEqual(TEXT("升级赠两张卡"), Badges->GetUpgradeBonusRoomCards(), int64{2});
 	TestTrue(TEXT("主塔生命为 1.2 倍"), FMath::IsNearlyEqual(Badges->GetMainTowerHealthMultiplier(), 1.2, 1e-6));
 	TestTrue(TEXT("箭塔射速为 1.2 倍"), FMath::IsNearlyEqual(Badges->GetArcherFireRateMultiplier(), 1.2, 1e-6));
@@ -299,7 +299,7 @@ bool FCastleBadgeItemTest::RunTest(const FString& Parameters)
 		switch (Type)
 		{
 		case ECastleBadgeType::BlueAbacus:
-			TestEqual(TEXT("两枚蓝房数字加二"), Badges->GetBlueRoomNumberBonus(), int64{2});
+			TestEqual(TEXT("两枚蓝房数字加二"), Badges->GetBlueRoomAffixBonus(), int64{2});
 			break;
 		case ECastleBadgeType::WorkshopRefund:
 			TestEqual(TEXT("两枚合计赠四张"), Badges->GetUpgradeBonusRoomCards(), int64{4});
@@ -400,7 +400,7 @@ bool FCastleItemWidgetAssetTest::RunTest(const FString& Parameters)
 		{TEXT("PendingBadgeLabel"), TEXT("ReplaceSlots"), TEXT("DiscardButton")});
 	Verify(TEXT("WBP_WildcardRoomPicker"), UCastleWildcardRoomPickerWidget::StaticClass(),
 		{TEXT("ClaimButton"), TEXT("ClaimLabel"), TEXT("PickerPanel"), TEXT("RewardTitle"), TEXT("StatusText"),
-		TEXT("DefinitionChoices"), TEXT("ColorChoices"), TEXT("NumberChoices"), TEXT("ConfirmButton"), TEXT("CancelButton"),
+		TEXT("DefinitionChoices"), TEXT("ColorChoices"), TEXT("RarityChoices"), TEXT("ConfirmButton"), TEXT("CancelButton"),
 		TEXT("CloseButton"), TEXT("OptionStyleTemplate"), TEXT("OptionTextTemplate"), TEXT("ColorStyleTemplate"),
 		TEXT("PreviewCardSlot"), TEXT("PreviewPlaceholder")});
 
@@ -436,7 +436,7 @@ bool FCastleItemWidgetAssetTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("没有临时卡时折叠"), Temp->GetVisibility(), ESlateVisibility::Collapsed);
 
 		FCastleWildcardRoomSpec Spec;
-		Spec.AllowedNumbers = {7};
+		Spec.AllowedRarities = {ECastleItemRarity::Rare};
 		const TArray<TObjectPtr<UCastleBuildingDefinition>> Pool{Definition};
 		UCastlePendingRoomReward* Reward = nullptr;
 		if (!TestTrue(TEXT("准备颜色待选，建筑与数字固定的万能卡"),
@@ -453,7 +453,7 @@ bool FCastleItemWidgetAssetTest::RunTest(const FString& Parameters)
 		auto* Placeholder = Picker->GetWidgetFromName(TEXT("PreviewPlaceholder"));
 		auto* Definitions = Cast<UPanelWidget>(Picker->GetWidgetFromName(TEXT("DefinitionChoices")));
 		auto* Colors = Cast<UPanelWidget>(Picker->GetWidgetFromName(TEXT("ColorChoices")));
-		auto* Numbers = Cast<UPanelWidget>(Picker->GetWidgetFromName(TEXT("NumberChoices")));
+		auto* Numbers = Cast<UPanelWidget>(Picker->GetWidgetFromName(TEXT("RarityChoices")));
 		if (!Claim || !Confirm || !Close || !Panel || !PreviewSlot || !Placeholder || !Definitions || !Colors || !Numbers)
 		{
 			AddError(TEXT("实例化的万能卡 WBP 缺少必需的布局或按钮。"));
@@ -488,7 +488,7 @@ bool FCastleItemWidgetAssetTest::RunTest(const FString& Parameters)
 		if (!TestNotNull(TEXT("选择黄色后已挂载正式 3D 卡牌"), CardPreview)) { return true; }
 		TestEqual(TEXT("预览建筑与唯一候选一致"), CardPreview->GetDescriptor().Definition.Get(), Definition);
 		TestEqual(TEXT("预览卡应用黄色"), CardPreview->GetDescriptor().Color, ECastleTileColor::Yellow);
-		TestEqual(TEXT("预览卡保留锁定数字"), CardPreview->GetDescriptor().Number, 7);
+		TestEqual(TEXT("预览卡保留锁定数字"), CardPreview->GetDescriptor().Rarity, ECastleItemRarity::Legendary);
 		TestEqual(TEXT("真实预览替代线稿"), Placeholder->GetVisibility(), ESlateVisibility::Collapsed);
 		Confirm->OnClicked.Broadcast();
 		TestTrue(TEXT("WBP 确认后奖励已领取"), Reward->IsClaimed());
@@ -497,7 +497,7 @@ bool FCastleItemWidgetAssetTest::RunTest(const FString& Parameters)
 		{
 			const FCastleBuildingDescriptor Card = Backpack->GetTempItems()[0];
 			TestEqual(TEXT("颜色选项提交实际牌面"), Card.Color, ECastleTileColor::Yellow);
-			TestEqual(TEXT("入库数字保留锁定值"), Card.Number, 7);
+			TestEqual(TEXT("入库数字保留锁定值"), Card.Rarity, ECastleItemRarity::Legendary);
 		}
 		TestEqual(TEXT("临时栏收到事件后显示"), Temp->GetVisibility(), ESlateVisibility::HitTestInvisible);
 		if (auto* Count = Cast<UTextBlock>(Temp->GetWidgetFromName(TEXT("StackCount"))))

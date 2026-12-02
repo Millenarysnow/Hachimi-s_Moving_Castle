@@ -2,7 +2,7 @@
 
 #include "CastleCardPricing.h"
 
-#include "CastleBuildingBase.h"
+#include "CastleAffixTypes.h"
 
 bool UCastleSimpleCardPricing::TryCalculatePrice_Implementation(const FCastleBuildingDescriptor& Descriptor, ECastleCardPriceKind Kind, int32& OutPrice, FText& OutFailureReason) const
 {
@@ -19,8 +19,9 @@ bool UCastleSimpleCardPricing::TryCalculatePrice_Implementation(const FCastleBui
 		return false;
 	}
 
-	// 先计算基础购买价，再按交易类型得到最终报价；数值只存在于这个测试策略中。
-	const int32 BuyPrice = 5 + Descriptor.Number * 2 + (Descriptor.Level - 1) * 10;
+	// 商店出售的是卡牌，用其单格稀有度计价；普通房的词条值为零。
+	const int32 AffixValue = CastleAffixRules::GetAffixValueForRarity(Descriptor.Rarity);
+	const int32 BuyPrice = 5 + AffixValue * 2 + (Descriptor.Level - 1) * 10;
 	OutPrice = Kind == ECastleCardPriceKind::Buy ? BuyPrice : BuyPrice / 2;
 	return true;
 }

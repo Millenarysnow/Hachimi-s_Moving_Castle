@@ -35,7 +35,7 @@ bool FCastleTowerStarterDeckTest::RunTest(const FString& Parameters)
 	Board->TowerSideGrid = Grid;
 	FText Reason;
 	const FIntVector Base = Board->GetBoardCenterCoordinate();
-	if (!TestTrue(TEXT("初始化一组真实主塔四面样格"), Grid->Initialize(Base, 1, 500.0f, 515.0f, 560.0f, 260.0f, 0, Board->TowerMaxNumberByTier[0], Reason)))
+	if (!TestTrue(TEXT("初始化一组真实主塔四面样格"), Grid->Initialize(Base, 1, 500.0f, 515.0f, 560.0f, 260.0f, 0, Reason)))
 	{
 		AddError(Reason.ToString());
 		return false;
@@ -60,7 +60,6 @@ bool FCastleTowerStarterDeckTest::RunTest(const FString& Parameters)
 			FCastleTowerSideCell* Cell = const_cast<FCastleTowerSideCell*>(Grid->FindCell(Base, Faces[SideIndex]));
 			if (!TestNotNull(Label + TEXT("重新设置随机塔面属性"), Cell)) { return false; }
 			Cell->Color = Colors[SideRandom.RandRange(0, Colors.Num() - 1)];
-			Cell->Number = SideRandom.RandRange(1, Board->TowerMaxNumberByTier[0]);
 			auto* Material = Cast<UMaterialInstanceDynamic>(Cell->Panel->GetMaterial(0));
 			FLinearColor Tint = FLinearColor::Transparent;
 			if (!TestTrue(Label + TEXT("读取真实塔面动态材质与色值"), Material && CastleTileColors::TryGetGridTint(Cell->Color, Tint)))
@@ -68,7 +67,6 @@ bool FCastleTowerStarterDeckTest::RunTest(const FString& Parameters)
 				return false;
 			}
 			Material->SetVectorParameterValue(TEXT("BackgroundColor"), Tint);
-			Material->SetScalarParameterValue(TEXT("Frame (S)"), static_cast<float>(Cell->Number - 1));
 		}
 		while (Board->PrototypeBackpack->GetItemCount() > 0)
 		{
@@ -97,7 +95,7 @@ bool FCastleTowerStarterDeckTest::RunTest(const FString& Parameters)
 		for (const FCastleBuildingDescriptor& Card : Hand)
 		{
 			if (!TestTrue(Label + TEXT("有效一级卡且数字符合 Lv1"), Card.Level == 1 && Card.Validate(Reason)
-				&& Card.Number >= 1 && Card.Number <= 3)) { return false; }
+				&& Card.Rarity <= ECastleItemRarity::Uncommon)) { return false; }
 			const ECastleBuildingType Type = Card.GetBuildingType();
 			if (!TestTrue(Label + TEXT("每张均为可通行建筑"), Type == ECastleBuildingType::NormalRoom
 				|| Type == ECastleBuildingType::ArcherTower || Type == ECastleBuildingType::CannonTower || Type == ECastleBuildingType::Farm))
@@ -105,7 +103,7 @@ bool FCastleTowerStarterDeckTest::RunTest(const FString& Parameters)
 				return false;
 			}
 			bHasNormalRoom |= Type == ECastleBuildingType::NormalRoom;
-			Signature += FString::Printf(TEXT("%d,%d,%d;"), static_cast<int32>(Type), static_cast<int32>(Card.Color), Card.Number);
+			Signature += FString::Printf(TEXT("%d,%d,%d;"), static_cast<int32>(Type), static_cast<int32>(Card.Color), static_cast<int32>(Card.Rarity));
 		}
 		if (!TestTrue(Label + TEXT("至少有一张普通房"), bHasNormalRoom)) { return false; }
 		Hands.Add(Signature);
@@ -117,17 +115,20 @@ bool FCastleTowerStarterDeckTest::RunTest(const FString& Parameters)
 		const auto* Left = Grid->FindCell(Base, ECastleGridFace::NegativeY);
 		const auto* Right = Grid->FindCell(Base, ECastleGridFace::PositiveY);
 		if (!TestTrue(Label + TEXT("四个地图侧面均可查到"), Front && Back && Left && Right)) { return false; }
-		const auto Matches = [](const auto& A, const auto& B) { return A.Color == B.Color || A.Number == B.Number; };
+		const auto Matches = [](const FCastleBuildingDescriptor& A, const FCastleBuildingDescriptor& B)
+		{
+			return A.Color == B.Color || A.GetBuildingType() == B.GetBuildingType();
+		};
 		// 对已打乱的五牌做独立深搜，每步消耗一张，绕行中心匹配任一真实侧格。
 		const auto Search = [&](auto&& Self, const FCastleBuildingDescriptor& Previous, int32 Used, int32 Depth) -> bool
 		{
-			if (Depth == Hand.Num()) { return Matches(Previous, *Back); }
+			if (Depth == Hand.Num()) { return Previous.Color == Back->Color; }
 			for (int32 Index = 0; Index < Hand.Num(); ++Index)
 			{
 				const int32 Mask = 1 << Index;
 				const FCastleBuildingDescriptor& Card = Hand[Index];
 				if ((Used & Mask) == 0 && Matches(Previous, Card)
-					&& (Depth != 2 || Matches(Card, *Left) || Matches(Card, *Right))
+					&& (Depth != 2 || Card.Color == Left->Color || Card.Color == Right->Color)
 					&& Self(Self, Card, Used | Mask, Depth + 1))
 				{
 					return true;
@@ -138,7 +139,7 @@ bool FCastleTowerStarterDeckTest::RunTest(const FString& Parameters)
 		bool bSolvable = false;
 		for (int32 Index = 0; Index < Hand.Num() && !bSolvable; ++Index)
 		{
-			bSolvable = Matches(*Front, Hand[Index]) && Search(Search, Hand[Index], 1 << Index, 1);
+			bSolvable = Front->Color == Hand[Index].Color && Search(Search, Hand[Index], 1 << Index, 1);
 		}
 		if (!TestTrue(Label + TEXT("实际背包可用五格连通正门与后门"), bSolvable)) { return false; }
 	}

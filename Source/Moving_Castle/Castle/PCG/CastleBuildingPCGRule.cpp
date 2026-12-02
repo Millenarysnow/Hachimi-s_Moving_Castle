@@ -1,4 +1,5 @@
 #include "CastleBuildingPCGRule.h"
+#include "Castle/Data/CastleAffixTypes.h"
 #include "CastlePCGSemantics.h"
 #include "CastlePCGVerticalClearance.h"
 #include "CastleDeterministicPCGNoise.h"
@@ -68,7 +69,8 @@ namespace
 	/** 水平和垂直均遵守同色或同号可通行。 */
 	bool CanTraverse(const FCastlePCGBoardCell& A, const FCastlePCGBoardCell& B)
 	{
-		return A.Color == B.Color || A.Number == B.Number;
+		// 平面开门与垂直梯口采用棋盘同一套拼接判定。
+		return CastlePlacementRules::MatchesBuildingAdjacency(A.Color, A.BuildingType, B.Color, B.BuildingType);
 	}
 
 	/** 表现阶段可改屋面和饰件，但不能改功能几何、梯位或墙面通行。 */

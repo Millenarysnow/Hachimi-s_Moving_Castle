@@ -79,9 +79,12 @@ public:
 	 * 用背包描述和占用格子初始化一个新建筑。
 	 *
 	 * 棋盘负责在调用前检查坐标是否可用；该函数仍会校验数据，避免其他调用者
-	 * 绕过棋盘写入非法颜色、数字或重复坐标。
+	 * 绕过棋盘写入非法颜色、稀有度或重复坐标。
 	 */
 	bool InitializeBuilding(const FCastleBuildingDescriptor& Descriptor, const TArray<FIntVector>& InOccupiedCoordinates);
+
+	/** 初始化已合并或拆分的功能塔，每个占格保留原材料的稀有度。 */
+	bool InitializeMergedBuilding(const FCastleBuildingDescriptor& Descriptor, const TMap<FIntVector, ECastleItemRarity>& InCellRarities);
 
 	/** 返回当前建筑的类别。 */
 	UFUNCTION(BlueprintPure, Category = "移动城堡|建筑")
@@ -97,15 +100,13 @@ public:
 		return Color;
 	}
 
-	/** 返回当前建筑的数字。 */
-	UFUNCTION(BlueprintPure, Category = "移动城堡|建筑")
-	int32 GetBuildingNumber() const
-	{
-		return Number;
-	}
-
-	/** 结算数值包含蓝房徽章，卡牌身份、放置匹配和合成描述仍读取原数值。 */
-	int64 GetEffectiveBuildingNumber() const;
+	/** 词条基础值逐格累加，蓝釉算盘只在有效值中按建筑实例叠加。 */
+	int64 GetBaseAffixValue() const;
+	int64 GetEffectiveAffixValue() const;
+	/** 最高稀有度用于复制奖励和展示，单格拆除须读取目标坐标的原稀有度。 */
+	ECastleItemRarity GetHighestCellRarity() const;
+	bool TryGetCellRarity(const FIntVector& Cell, ECastleItemRarity& OutRarity) const;
+	const TMap<FIntVector, ECastleItemRarity>& GetCellRarities() const { return CellRarities; }
 
 	/** 返回当前建筑的等级。 */
 	UFUNCTION(BlueprintPure, Category = "移动城堡|建筑")
@@ -165,7 +166,7 @@ public:
 	/** 判断当前建筑是否还有可合成的下一级，功能建筑默认最多自动合成到 4 级。 */
 	bool CanMergeToNextLevel() const;
 
-	/** 判断两个建筑是否满足同类别、同等级、同颜色和同数字的基础合成条件。 */
+	/** 判断两个建筑是否具有同定义、同等级和同颜色的基础合成条件。 */
 	bool CanMergeWith(const ACastleBuildingBase* Other) const;
 
 	/** 返回当前等级合成所需的单个建筑占用格子数。 */
@@ -209,10 +210,6 @@ protected:
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "建筑")
 	ECastleTileColor Color = ECastleTileColor::Gray;
 
-	/** 建筑数字由放置卡牌提供。 */
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "建筑")
-	int32 Number = 0;
-
 	/** 建筑等级由具体等级子类的构造函数设置。 */
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "建筑")
 	int32 BuildingLevel = 1;
@@ -224,6 +221,10 @@ protected:
 private:
 	friend class ACastleBoard;
 	friend class UCastleDirectorSubsystem;
+
+	/** 普通房为空，功能塔的键集与占格严格一致。只允许通过初始化写入。 */
+	UPROPERTY(VisibleInstanceOnly, Category = "建筑|词条")
+	TMap<FIntVector, ECastleItemRarity> CellRarities;
 
 	/** 只在导演成功传送的提交点调用，同时移除门体的显示和准星碰撞。 */
 	void ConsumeSkyIslandPortal();

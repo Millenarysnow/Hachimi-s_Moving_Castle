@@ -133,7 +133,7 @@ namespace CastleRoomGroupTests
 					auto& Cell = Ground.Cells.AddDefaulted_GetRef();
 					Cell.Coordinate = Board->GridOrigin + FIntVector(X, Y, 0);
 					Cell.Color = C::Red;
-					Cell.Number = 1;
+
 				}
 			}
 			return Board->ApplyGroundGenerationResult(Ground, Reason);
@@ -152,7 +152,7 @@ namespace CastleRoomGroupTests
 		ACastleBuildingBase* Place(UCastleBuildingDefinition& Definition, const FIntVector& Offset, int32 Level, FText& Reason) const
 		{
 			FCastleBuildingDescriptor Card;
-			if (!Definition.CreateDescriptor(Level, C::Red, 1, Card, Reason)) { return nullptr; }
+			if (!Definition.CreateDescriptor(Level, C::Red, ECastleItemRarity::Common, Card, Reason)) { return nullptr; }
 			return PlaceCard(Card, Offset, Reason);
 		}
 
@@ -239,8 +239,8 @@ bool FCastleRoomGroupRulesTest::RunTest(const FString& Parameters)
 	if (Ordinal == 2 || Ordinal == 20 || Ordinal == 22 || Ordinal == 26)
 	{
 		// 首槽的蓝 6 炮塔同时证明补缝袋继承原牌面，以及归一化按数字而非容量生成。
-		if (!Backpack->TryAddBuilding(Cannon, 1, C::Blue, 6, Slot, Reason)
-			|| !Backpack->TryAddBuilding(Normal, 1, C::Red, 2, Slot, Reason))
+		if (!Backpack->TryAddBuilding(Cannon, 1, C::Blue, ECastleItemRarity::Legendary, Slot, Reason)
+			|| !Backpack->TryAddBuilding(Normal, 1, C::Red, ECastleItemRarity::None, Slot, Reason))
 		{
 			AddError(Reason.ToString());
 			return false;
@@ -251,13 +251,13 @@ bool FCastleRoomGroupRulesTest::RunTest(const FString& Parameters)
 		// 填满十槽后放两张红牌进入临时栏，显式检验染色边界及归一化的 FIFO 补位。
 		while (!Backpack->IsFull())
 		{
-			if (!Backpack->TryAddBuilding(Normal, 1, C::Red, 1, Slot, Reason)) { AddError(Reason.ToString()); return false; }
+			if (!Backpack->TryAddBuilding(Normal, 1, C::Red, ECastleItemRarity::None, Slot, Reason)) { AddError(Reason.ToString()); return false; }
 		}
 		FCastleBuildingDescriptor QueueCard;
 		bool bOverflow = false;
-		if (!Normal->CreateDescriptor(1, C::Red, 9, QueueCard, Reason)
+		if (!Normal->CreateDescriptor(1, C::Red, ECastleItemRarity::None, QueueCard, Reason)
 			|| !Backpack->TryAddItemAllowOverflow(QueueCard, bOverflow, Slot, Reason)
-			|| !Normal->CreateDescriptor(1, C::Red, 8, QueueCard, Reason)
+			|| !Normal->CreateDescriptor(1, C::Red, ECastleItemRarity::None, QueueCard, Reason)
 			|| !Backpack->TryAddItemAllowOverflow(QueueCard, bOverflow, Slot, Reason))
 		{
 			AddError(Reason.ToString());
@@ -287,8 +287,8 @@ bool FCastleRoomGroupRulesTest::RunTest(const FString& Parameters)
 		if (!TestNotNull(TEXT("返回现有房间选择器使用的奖励句柄"), Reward)
 			|| !TestTrue(TEXT("首次打开选择器"), Reward->TryBeginClaim(Options, Reason))) { return false; }
 		TestTrue(TEXT("弹窗牌面确认前零发牌"), Prepared.Cards.IsEmpty() && !Prepared.MainBarChange.IsSet());
-		TestTrue(TEXT("可选四色和数字 1 至 6"), Options.Colors == TArray<C>(CastleTileColors::GetPlayable())
-			&& Options.Numbers == TArray<int32>{1, 2, 3, 4, 5, 6});
+		TestTrue(TEXT("四色与按房间功能开放的稀有度"), Options.Colors == TArray<C>(CastleTileColors::GetPlayable())
+			&& Options.Rarities.Num() == (Ordinal == 4 ? 0 : 5));
 		if (!TestEqual(TEXT("建筑候选数"), Options.Definitions.Num(), Ordinal == 19 ? 7 : 1)) { return false; }
 		UCastleBuildingDefinition* Chosen = Options.Definitions.Last().Get();
 		if (Ordinal == 4) { TestEqual(TEXT("普通房锁定定义"), Chosen, Normal); }
@@ -302,12 +302,14 @@ bool FCastleRoomGroupRulesTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("取消不入库"), Backpack->GetItemCount(), 0);
 		const auto FirstOptions = Options.Definitions;
 		TestTrue(TEXT("再次打开保留同一随机功能或候选池"), Reward->TryBeginClaim(Options, Reason) && Options.Definitions == FirstOptions);
+		const ECastleItemRarity SelectedRarity = Chosen->BuildingType == B::NormalRoom
+			? ECastleItemRarity::None : ECastleItemRarity::Legendary;
 		bool bTemp = false;
-		TestTrue(TEXT("确认一次进入正式发牌入口"), Reward->TryConfirmClaim(Chosen, C::Green, 6, bTemp, Slot, Reason));
+		TestTrue(TEXT("确认一次进入正式发牌入口"), Reward->TryConfirmClaim(Chosen, C::Green, SelectedRarity, bTemp, Slot, Reason));
 		FCastleBuildingDescriptor Claimed;
 		TestTrue(TEXT("只得到所选号色和建筑的一张一级牌"), Reward->IsClaimed() && !bTemp
 			&& Backpack->GetItemCount() == 1 && Backpack->TryGetItemAt(0, Claimed)
-			&& Claimed.Definition == Chosen && Claimed.Color == C::Green && Claimed.Number == 6 && Claimed.Level == 1);
+			&& Claimed.Definition == Chosen && Claimed.Color == C::Green && Claimed.Rarity == SelectedRarity && Claimed.Level == 1);
 		return true;
 	}
 
@@ -321,7 +323,7 @@ bool FCastleRoomGroupRulesTest::RunTest(const FString& Parameters)
 	{
 		const auto& Card = Cards[Index];
 		TestTrue(FString::Printf(TEXT("核对第 %d 张的类型、颜色与数字"), Index + 1),
-			Card.GetBuildingType() == Type && (Color == C::Gray || Card.Color == Color) && (Number == 0 || Card.Number == Number));
+			Card.GetBuildingType() == Type && (Color == C::Gray || Card.Color == Color) && (Number == 0 || static_cast<int32>(Card.Rarity) == Number));
 	};
 	const auto IsFunction = [](const FCastleBuildingDescriptor& Card) { return MakeArrayView(FunctionTypes).Contains(Card.GetBuildingType()); };
 	for (int32 Index = 0; Index < Cards.Num(); ++Index)
@@ -329,83 +331,85 @@ bool FCastleRoomGroupRulesTest::RunTest(const FString& Parameters)
 		const auto& Card = Cards[Index];
 		const T ExpectedTrait = Ordinal == 10 ? T::Highway : Ordinal == 21 ? T::SkyIslandPortal : Ordinal == 23 ? T::SelfOrbiting : T::None;
 		TestEqual(TEXT("特质种类正确"), Card.RoomTrait, ExpectedTrait);
-		TestEqual(TEXT("仅自环绕初始为六轮"), Card.TraitRemainingRounds, Ordinal == 23 ? 6 : 0);
+		TestEqual(TEXT("仅自环绕初始为五轮"), Card.TraitRemainingRounds, Ordinal == 23 ? 5 : 0);
 		switch (Ordinal)
 		{
 		case 1:
-			TestTrue(TEXT("标准池数字为 1 至 6"), Card.Number <= 6);
+			TestTrue(TEXT("标准池数字为 1 至 6"), Card.Rarity <= ECastleItemRarity::Legendary);
 			break;
 		case 2:
-			CheckCard(Index, B::NormalRoom, Index == 0 ? C::Blue : C::Gray, Index == 1 ? 6 : 0);
-			TestTrue(TEXT("同色普通房数字为 1 至 6"), Card.Number <= 6);
+			TestTrue(TEXT("补缝袋两张均为功能卡"), IsFunction(Card));
+			if (Index == 0) { CheckCard(Index, B::CannonTower, C::Gray, 0); }
+			else { TestEqual(TEXT("次卡继承首卡颜色"), Card.Color, C::Blue); }
+			TestTrue(TEXT("功能卡稀有度有效"), Card.Rarity <= ECastleItemRarity::Legendary);
 			break;
 		case 3:
-			CheckCard(Index, Index == 0 ? B::ShieldTower : B::Farm, C::Gray, Cards[0].Number);
-			TestTrue(TEXT("盾用 1 至 6，农田同号异色"), Card.Number <= 6 && (Index == 0 || Card.Color != Cards[0].Color));
+			TestTrue(TEXT("盾后小田发同色功能塔"), IsFunction(Card) && Card.Color == Cards[0].Color);
+			if (Index == 0) { CheckCard(Index, B::ShieldTower, C::Gray, 0); }
+
 			break;
 		case 5:
-			CheckCard(Index, B::NormalRoom, Cards[0].Color, Cards[0].Number);
-			TestTrue(TEXT("双胞房间数字为 1 至 6"), Card.Number <= 6);
+			CheckCard(Index, B::NormalRoom, Cards[0].Color, 0);
+			TestTrue(TEXT("双胞房间数字为 1 至 6"), Card.Rarity <= ECastleItemRarity::Legendary);
 			break;
 		case 6:
-			TestTrue(TEXT("顶格补给为数字 6 的功能塔"), IsFunction(Card) && Card.Number == 6);
+			TestTrue(TEXT("顶格补给为数字 6 的功能塔"), IsFunction(Card) && Card.Rarity == ECastleItemRarity::Legendary);
 			break;
 		case 7:
 			CheckCard(Index, B::ArcherTower, C::Gray, 3);
 			break;
 		case 8:
 			CheckCard(Index, B::CannonTower, C::Gray, 0);
-			TestTrue(TEXT("炮塔只允许 1、2、5、6"), Card.Number != 3 && Card.Number != 4 && Card.Number <= 6);
+			TestTrue(TEXT("炮塔只允许 1、2、5、6"), Card.Rarity != ECastleItemRarity::Rare && Card.Rarity != ECastleItemRarity::Epic && Card.Rarity <= ECastleItemRarity::Legendary);
 			break;
 		case 9:
 			CheckCard(Index, B::Farm, Cards[0].Color, Index + 1);
 			break;
 		case 10:
 		case 21:
-			CheckCard(Index, B::NormalRoom, C::Gray, 1);
+			CheckCard(Index, B::NormalRoom, C::Gray, 0);
 			break;
 		case 11:
 			CheckCard(Index, FunctionTypes[Index], C::Red, 0);
-			TestTrue(TEXT("红色风暴各塔数字为 1 至 6"), Card.Number <= 6);
+			TestTrue(TEXT("红色风暴各塔数字为 1 至 6"), Card.Rarity <= ECastleItemRarity::Legendary);
 			break;
 		case 12:
 			CheckCard(Index, B::ArcherTower, Index < 2 ? C::Red : C::Blue, Index % 2 + 1);
 			break;
 		case 13:
 			CheckCard(Index, Index < 2 ? B::CannonTower : Index == 2 ? B::Farm : B::NormalRoom,
-				Index < 2 ? C::Red : Index == 2 ? C::Blue : C::Yellow, 2);
+				Index < 2 ? C::Red : Index == 2 ? C::Blue : C::Yellow, Index < 3 ? 2 : 0);
 			break;
 		case 14:
 		{
 			const B Types[] = {B::NormalRoom, B::ArcherTower, B::BeeHive, B::Farm};
 			const C Colors[] = {C::Yellow, C::Red, C::Blue, C::Green};
-			CheckCard(Index, Types[Index], Colors[Index], 2);
+			CheckCard(Index, Types[Index], Colors[Index], Index == 0 ? 0 : 2);
 			break;
 		}
 		case 15:
-			TestTrue(TEXT("大数字房间允许 7 至 9 的功能塔"), IsFunction(Card) && Card.Number >= 7 && Card.Number <= 9);
+			TestTrue(TEXT("大数字房间允许 7 至 9 的功能塔"), IsFunction(Card) && Card.Rarity >= ECastleItemRarity::Legendary && Card.Rarity <= ECastleItemRarity::Legendary);
 			break;
 		case 17:
-			TestTrue(TEXT("蓝 8 全部是功能塔"), IsFunction(Card) && Card.Color == C::Blue && Card.Number == 8);
+			TestTrue(TEXT("蓝 8 全部是功能塔"), IsFunction(Card) && Card.Color == C::Blue && Card.Rarity == ECastleItemRarity::Legendary);
 			break;
 		case 18:
-			CheckCard(Index, Index < 4 ? B::BeeHive : B::NormalRoom, C::Green, Index < 4 ? 3 : 6 - Index);
+			CheckCard(Index, Index < 4 ? B::BeeHive : B::NormalRoom, C::Green, Index < 4 ? 3 : 0);
 			break;
 		case 20:
 			CheckCard(Index, B::CannonTower, C::Blue, 1);
 			break;
 		case 22:
-			CheckCard(Index, B::NormalRoom, C::Green, 2);
+			CheckCard(Index, B::NormalRoom, C::Green, 0);
 			break;
 		case 23:
-			CheckCard(Index, B::CannonTower, C::Gray, 6);
+			CheckCard(Index, B::CannonTower, C::Gray, 5);
 			break;
 		case 24:
-			CheckCard(Index, B::ArcherTower, Cards[0].Color, Index + 1);
+			CheckCard(Index, B::ArcherTower, CastleTileColors::GetPlayable()[Index / 5], Index % 5 + 1);
 			break;
 		case 25:
-			TestTrue(TEXT("直接部署同功能、同数字和同颜色"), IsFunction(Card) && Card.Number <= 6
-				&& CastleRoomCards::HaveSameIdentity(Card, Cards[0]));
+			TestTrue(TEXT("直接部署同功能、同数字和同颜色"), CastleRoomCards::HaveSameIdentity(Card, Cards[0]));
 			break;
 		}
 	}
@@ -422,7 +426,7 @@ bool FCastleRoomGroupRulesTest::RunTest(const FString& Parameters)
 		Cards.Num() - (Ordinal == 20 ? 1 : 0));
 	if (Ordinal == 20)
 	{
-		TestTrue(TEXT("原首槽消费，临时栏队首先补到主栏末位"), After.Num() == 10 && After[0].Number == 2
+		TestTrue(TEXT("原首槽消费，临时栏队首先补到主栏末位"), After.Num() == 10 && After[0].Rarity == ECastleItemRarity::None
 			&& CastleRoomCards::HaveSameIdentity(After.Last(), TempBefore[0]));
 		TestTrue(TEXT("临时栏未补入的牌留在新发牌之前"), CastleRoomCards::HaveSameIdentity(TempAfter[0], TempBefore[1]));
 	}
@@ -442,15 +446,15 @@ bool FCastleRoomGroupRulesTest::RunTest(const FString& Parameters)
 	}
 	if (Ordinal == 2)
 	{
-		// 显式配置的空栏规则发两张普通房，不读取不存在的首卡。
+		// 显式配置的空栏规则独立抽取两张房间，不读取不存在的首卡。
 		auto* EmptyBackpack = NewObject<UCastleBackpackComponent>();
 		UCastlePendingRoomReward* Reward = nullptr;
-		TestTrue(TEXT("空主栏补缝袋仍可发两张随机普通房"), UCastleItemGrantLibrary::TryGrantRoomGroup(
+		TestTrue(TEXT("空主栏补缝袋仍可发两张随机房间"), UCastleItemGrantLibrary::TryGrantRoomGroup(
 			Group, EmptyBackpack, nullptr, Pool, Random, Reward, Reason));
 		TestEqual(TEXT("空栏规则精确两张"), EmptyBackpack->GetItemCount(), 2);
 		for (const auto& Card : EmptyBackpack->GetItems())
 		{
-			TestTrue(TEXT("空栏产物为 1 至 6 的标准普通房"), Card.GetBuildingType() == B::NormalRoom && Card.Number <= 6);
+			TestTrue(TEXT("空栏随机房间有效"), Card.Validate(Reason));
 		}
 	}
 	return true;
@@ -498,8 +502,8 @@ bool FCastleRoomGroupRejectedTransactionTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("正式随机补给"), RandomSupply)) { return false; }
 	auto* Broken = DuplicateObject(RandomSupply, GetTransientPackage());
 	FCastleRoomCardRule InvalidRule;
-	InvalidRule.NumberSource = ECastleRoomRuleNumber::RandomChoice;
-	InvalidRule.NumberChoices = {1, 9, 10};
+	InvalidRule.RaritySource = ECastleRoomRuleRarity::RandomChoice;
+	InvalidRule.RarityChoices = {ECastleItemRarity::Common, static_cast<ECastleItemRarity>(10)};
 	Broken->CardRules.Add(InvalidRule);
 	UCastlePendingRoomReward* Reward = nullptr;
 	AddExpectedError(TEXT("第 2 条发牌规则失败"), EAutomationExpectedErrorFlags::Contains, 1);
@@ -521,10 +525,10 @@ bool FCastleRoomGroupRejectedTransactionTest::RunTest(const FString& Parameters)
 	const auto* Shift = LoadGroup(26);
 	if (!TestNotNull(TEXT("正式颜色转变"), Shift)) { return false; }
 	int32 Slot;
-	if (!Backpack->TryAddBuilding(Pool[0].Get(), 1, C::Yellow, 1, Slot, Reason)) { AddError(Reason.ToString()); return false; }
+	if (!Backpack->TryAddBuilding(Pool[0].Get(), 1, C::Yellow, ECastleItemRarity::None, Slot, Reason)) { AddError(Reason.ToString()); return false; }
 	FCastlePreparedRoomGroup Prepared;
 	if (!UCastleItemGrantLibrary::TryPrepareRoomGroup(Shift, Backpack, Scene.Board, Pool, Random, Prepared, Reason)
-		|| !Backpack->TryAddBuilding(Pool[0].Get(), 1, C::Red, 9, Slot, Reason))
+		|| !Backpack->TryAddBuilding(Pool[0].Get(), 1, C::Red, ECastleItemRarity::None, Slot, Reason))
 	{
 		AddError(Reason.ToString());
 		return false;
@@ -574,7 +578,7 @@ bool FCastleRoomGroupDrawTest::RunTest(const FString& Parameters)
 			for (const auto& Card : Prepared.Cards)
 			{
 				bDifferentColor |= Card.Color != First.Color;
-				bDifferentNumber |= Card.Number != First.Number;
+				bDifferentNumber |= Card.Rarity != First.Rarity;
 				bDifferentType |= Card.Definition != First.Definition;
 			}
 		}
@@ -639,7 +643,7 @@ bool FCastleHighwayRoomTraitTest::RunTest(const FString& Parameters)
 	const FTransform Transform(FRotator(0, 37, 0), FVector(150, 260, 60), FVector(1.25, 1.5, 0.9));
 	if (!Scene.Initialize(Pool, Reason, Transform, true)) { AddError(Reason.ToString()); return false; }
 	FCastleBuildingDescriptor RoadCard;
-	if (!Pool[0]->CreateDescriptor(1, C::Red, 1, RoadCard, Reason)) { AddError(Reason.ToString()); return false; }
+	if (!Pool[0]->CreateDescriptor(1, C::Red, ECastleItemRarity::Common, RoadCard, Reason)) { AddError(Reason.ToString()); return false; }
 	RoadCard.RoomTrait = T::Highway;
 	const FIntVector Road(1, 1, 0);
 	auto* Building = Scene.PlaceCard(RoadCard, Road, Reason);
@@ -734,7 +738,7 @@ bool FCastlePortalRoomTraitTest::RunTest(const FString& Parameters)
 	Scene.Board->MainTowerActor = Director->Tower->GetOwner();
 
 	FCastleBuildingDescriptor Card;
-	if (!Pool[0]->CreateDescriptor(1, C::Red, 1, Card, Reason)) { AddError(Reason.ToString()); return false; }
+	if (!Pool[0]->CreateDescriptor(1, C::Red, ECastleItemRarity::Common, Card, Reason)) { AddError(Reason.ToString()); return false; }
 	Card.RoomTrait = T::SkyIslandPortal;
 	auto* Room = Scene.PlaceCard(Card, FIntVector(1, 1, 0), Reason);
 	if (!TestNotNull(TEXT("已放置传送门房间"), Room)) { AddError(Reason.ToString()); return false; }
@@ -846,7 +850,7 @@ bool FCastleSelfOrbitingRoomTraitTest::RunTest(const FString& Parameters)
 	auto* Director = Scene.ConfigureDirector(Controller, Config);
 	auto* Backpack = Scene.Board->PrototypeBackpack.Get();
 	FCastleBuildingDescriptor Orbit, Ordinary;
-	if (!Pool[2]->CreateDescriptor(1, C::Red, 6, Orbit, Reason) || !Pool[0]->CreateDescriptor(1, C::Red, 1, Ordinary, Reason))
+	if (!Pool[2]->CreateDescriptor(1, C::Red, ECastleItemRarity::Legendary, Orbit, Reason) || !Pool[0]->CreateDescriptor(1, C::Red, ECastleItemRarity::Common, Ordinary, Reason))
 	{
 		AddError(Reason.ToString());
 		return false;
@@ -900,7 +904,7 @@ bool FCastleSelfOrbitingRoomTraitTest::RunTest(const FString& Parameters)
 		if (!Backpack->TryGetItemAt(0, Main)) { return false; }
 		TestTrue(TEXT("仅主栏消耗轮数，归零变回普通炮塔"), Main.TraitRemainingRounds == FMath::Max(0, 6 - Round)
 			&& Main.RoomTrait == (Round < 6 ? T::SelfOrbiting : T::None) && Main.Definition == Orbit.Definition
-			&& Main.Color == Orbit.Color && Main.Number == 6);
+			&& Main.Color == Orbit.Color && Main.Rarity == ECastleItemRarity::Legendary);
 		const auto Temp = Backpack->GetTempItems();
 		TestEqual(TEXT("每轮一张，最多六轮，满主栏后追加到临时栏"), Temp.Num(), 1 + FMath::Min(6, Round));
 		TestTrue(TEXT("临时栏和场上的自环绕不消耗轮数"), CastleRoomCards::HaveSameIdentity(Temp[0], TempOrbit)
@@ -909,7 +913,7 @@ bool FCastleSelfOrbitingRoomTraitTest::RunTest(const FString& Parameters)
 		{
 			const auto& Reward = Temp.Last();
 			TestTrue(TEXT("随机功能塔为合法颜色、一级数字六且不带特质"), MakeArrayView(FunctionTypes).Contains(Reward.GetBuildingType())
-				&& CastleTileColors::IsPlayable(Reward.Color) && Reward.Level == 1 && Reward.Number == 6 && Reward.RoomTrait == T::None);
+				&& CastleTileColors::IsPlayable(Reward.Color) && Reward.Level == 1 && Reward.Rarity == ECastleItemRarity::Legendary && Reward.RoomTrait == T::None);
 		}
 	}
 	TestEqual(TEXT("六轮各广播一次，第七轮无变更"), Observer->ObservedCounts.Num(), 6);

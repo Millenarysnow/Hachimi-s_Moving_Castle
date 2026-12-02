@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CastleShopCardWidget.h"
+#include "CastleAffixTypes.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "CastleBuildingDefinition.h"
@@ -155,8 +156,8 @@ void UCastleShopCardWidget::NativeOnInitialized()
 	FaceSlot->SetOffsets(FMargin(0.0f));
 
 	const FLinearColor Ivory(0.95f, 0.97f, 0.98f);
-	LeadingNumber = AddLabel(*WidgetTree, *Card, TEXT("LeadingNumber"), FVector2D(14.0, 5.0), 27, *FontAsset, Ivory);
-	TrailingNumber = AddLabel(*WidgetTree, *Card, TEXT("TrailingNumber"), FVector2D(126.0, 180.0), 25, *FontAsset, Ivory);
+	LeadingAffix = AddLabel(*WidgetTree, *Card, TEXT("LeadingAffix"), FVector2D(14.0, 5.0), 27, *FontAsset, Ivory);
+	TrailingAffix = AddLabel(*WidgetTree, *Card, TEXT("TrailingAffix"), FVector2D(126.0, 180.0), 25, *FontAsset, Ivory);
 	Title = AddLabel(*WidgetTree, *Card, TEXT("BuildingName"), FVector2D(15.0, 176.0), 16, *FontAsset, Ivory);
 	LevelLabel = AddLabel(*WidgetTree, *Card, TEXT("BuildingLevel"), FVector2D(15.0, 197.0), 12, *FontAsset,
 		FLinearColor(0.72f, 0.82f, 0.88f));
@@ -205,9 +206,14 @@ bool UCastleShopCardWidget::ConfigurePresentation(UCastleShopWidget* InShop, con
 			CardPerspectiveAssetPath)));
 	}
 	FLinearColor Tint;
+	FLinearColor RarityColor = FLinearColor::Transparent;
+	static const FName RarityParameter(TEXT("RarityColor"));
+	const bool bHasAffix = CastleAffixRules::DoesBuildingHaveAffix(Descriptor.GetBuildingType());
 	UTexture* TextureType = nullptr;
 	FLinearColor Value;
 	if (!GetGameplayTint(Descriptor.Color, Tint)
+		|| (bHasAffix && !CastleAffixRules::TryGetRarityFrameColor(Descriptor.Rarity, RarityColor))
+		|| !FaceMaterial->GetVectorParameterValue(FMaterialParameterInfo(RarityParameter), Value)
 		|| !FaceMaterial->GetVectorParameterValue(FMaterialParameterInfo(TintParameter), Value)
 		|| !FaceMaterial->GetVectorParameterValue(FMaterialParameterInfo(StateParameter), Value)
 		|| !FaceMaterial->GetTextureParameterValue(FMaterialParameterInfo(PortraitParameter), TextureType) || !IsValid(TextureType))
@@ -263,6 +269,7 @@ bool UCastleShopCardWidget::ConfigurePresentation(UCastleShopWidget* InShop, con
 	DisplayedTexture = nullptr;
 	DisplayedCaptureNumber = 0;
 	Face->SetVectorParameterValue(TintParameter, Tint);
+	Face->SetVectorParameterValue(RarityParameter, RarityColor);
 	FaceImage->SetBrushFromMaterial(Face);
 	FaceImage->SetVisibility(ESlateVisibility::HitTestInvisible);
 	Perspective->SetScalarParameterValue(CardAspectParameter, CardHeight / CardWidth);
@@ -270,9 +277,13 @@ bool UCastleShopCardWidget::ConfigurePresentation(UCastleShopWidget* InShop, con
 	Perspective->SetScalarParameterValue(CardOpacityParameter, bSold ? 0.40f : 1.0f);
 	ApplyProjection();
 	FaceRetainer->SetEffectMaterial(Perspective);
-	const FText CardNumber = FText::AsNumber(Descriptor.Number);
-	LeadingNumber->SetText(CardNumber);
-	TrailingNumber->SetText(CardNumber);
+	// 普通房隐藏两个角标，与卡面材质的稀有度框显隐一致。
+	const FText AffixLabel = FText::AsNumber(CastleAffixRules::GetAffixValueForRarity(Descriptor.Rarity));
+	for (UTextBlock* Label : {LeadingAffix.Get(), TrailingAffix.Get()})
+	{
+		Label->SetText(AffixLabel);
+		Label->SetVisibility(bHasAffix ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
 	Title->SetText(Descriptor.Definition->DisplayName);
 	LevelLabel->SetText(FText::Format(NSLOCTEXT("CastleCard", "Level", "等级 {0}"), FText::AsNumber(Descriptor.Level)));
 	ShopOwner = InShop;

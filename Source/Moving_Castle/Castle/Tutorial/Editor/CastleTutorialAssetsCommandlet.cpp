@@ -30,7 +30,7 @@ namespace
 	const FString DataRoot(TEXT("/Game/MovingCastle/Data/Tutorial/"));
 	const FString PortraitRoot(TEXT("/Game/MovingCastle/UI/Dialogue/Portraits/"));
 	constexpr TCHAR TutorialMap[] = TEXT("/Game/MovingCastle/Maps/TutorialMap");
-	/** 四色池下复现教学首层四面黄色及原数字，固定牌能沿预设回路完成农田替换。 */
+	/** 四色池下复现教学首层四面黄色，固定牌能沿预设回路完成农田替换。 */
 	constexpr int32 TutorialSeed = 369972;
 
 	template<typename T>
@@ -302,19 +302,19 @@ namespace
 
 	bool AuthorBattleAndCards(UCastleTutorialConfigDataAsset& Config)
 	{
-		// 与 TutorialSeed 配套，一楼四面均为黄色，正门和后门同为 3。
-		const auto Card = [](const TCHAR* Name)
+		// 与 TutorialSeed 配套，一楼四面均为黄色。功能房使用稀有档，保持三箭教学闭环。
+		const auto Card = [](const TCHAR* Name, const ECastleItemRarity Rarity)
 		{
 			FCastleBuildingDescriptor Result;
 			Result.Definition = FindAsset<UCastleBuildingDefinition>(FString(TEXT("/Game/MovingCastle/Data/Buildings/")) + Name);
 			Result.Color = ECastleTileColor::Yellow;
-			Result.Number = 3;
+			Result.Rarity = Rarity;
 			Result.Level = 1;
 			return Result;
 		};
-		Config.StarterRooms.Init(Card(TEXT("DA_NormalRoom")), 5);
-		Config.Archer = Card(TEXT("DA_ArcherTower"));
-		Config.Farm = Card(TEXT("DA_Farm"));
+		Config.StarterRooms.Init(Card(TEXT("DA_NormalRoom"), ECastleItemRarity::None), 5);
+		Config.Archer = Card(TEXT("DA_ArcherTower"), ECastleItemRarity::Rare);
+		Config.Farm = Card(TEXT("DA_Farm"), ECastleItemRarity::Rare);
 		Config.StartingGold = 500;
 		Config.HUDClass = LoadClass<UCastleDirectorHUDWidget>(nullptr,
 			TEXT("/Game/MovingCastle/UI/Director/WBP_DirectorHUD.WBP_DirectorHUD_C"));

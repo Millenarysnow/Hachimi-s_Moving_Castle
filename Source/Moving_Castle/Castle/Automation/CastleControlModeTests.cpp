@@ -473,7 +473,7 @@ namespace
 				if (!Test.TestNotNull(TEXT("棋盘使用的普通房定义"), Definition)) { return true; }
 				FCastleBuildingDescriptor Card;
 				FText Reason;
-				if (!Definition->CreateDescriptor(1, SideCell->Color, SideCell->Number, Card, Reason))
+				if (!Definition->CreateDescriptor(1, SideCell->Color, ECastleItemRarity::Rare, Card, Reason))
 				{
 					Test.AddError(Reason.ToString());
 					return true;
@@ -763,8 +763,8 @@ namespace
 			auto* RoomDef = Board->FindBuildingDefinition(ECastleBuildingType::NormalRoom);
 			auto* TowerDef = Board->FindBuildingDefinition(ECastleBuildingType::ArcherTower);
 			if (!Test.TestNotNull(TEXT("普通房定义"), RoomDef) || !Test.TestNotNull(TEXT("箭塔定义"), TowerDef)) { return false; }
-			if (!RoomDef->CreateDescriptor(1, ECastleTileColor::Red, 3, RoomCard, Reason)
-				|| !TowerDef->CreateDescriptor(1, ECastleTileColor::Red, 4, TowerCard, Reason))
+			if (!RoomDef->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Rare, RoomCard, Reason)
+				|| !TowerDef->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Epic, TowerCard, Reason))
 			{
 				Test.AddError(Reason.ToString());
 				return false;
@@ -787,7 +787,7 @@ namespace
 						|| Cell.Coordinate == TowerCell + FIntVector(1, 0, 0))
 					{
 						Cell.Color = ECastleTileColor::Red;
-						Cell.Number = Cell.Coordinate == RoomCell ? RoomCard.Number : TowerCard.Number;
+
 					}
 					Ground.Cells.Add(Cell);
 				}
@@ -837,7 +837,7 @@ namespace
 			const auto& Card = Menu->GetBuildingCard()->GetDescriptor();
 			const auto Actual = Expected.GetBuildingDescriptor();
 			return Test.TestTrue(TEXT("独立卡牌显示同定义同色号的一级回收卡"),
-				Card.Level == 1 && Card.Color == Actual.Color && Card.Number == Actual.Number && Card.Definition == Actual.Definition);
+				Card.Level == 1 && Card.Color == Actual.Color && Card.Rarity == Actual.Rarity && Card.Definition == Actual.Definition);
 		}
 
 		bool ClickDemolish(const ACastlePlayerController& Player) const
@@ -865,7 +865,7 @@ namespace
 			return Test.TestTrue(TEXT("回收后目标格空闲、菜单关闭、背包增加一张一级卡"),
 				!Board->GetBuildingAt(Cell) && !Player.GetBuildingDemolishMenu()
 				&& Board->PrototypeBackpack->GetItemCount() == 10 && Board->PrototypeBackpack->TryGetItemAt(9, Returned)
-				&& Returned.Level == 1 && Returned.Number == Expected.Number
+				&& Returned.Level == 1 && Returned.Rarity == Expected.Rarity
 				&& Returned.Color == Expected.Color && Returned.Definition == Expected.Definition);
 		}
 

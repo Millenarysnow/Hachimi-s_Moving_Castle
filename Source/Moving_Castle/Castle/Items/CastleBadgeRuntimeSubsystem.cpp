@@ -218,14 +218,14 @@ bool UCastleBadgeRuntimeSubsystem::TryDispatchEarnedTemporaryNPCs(UCastleTowerDi
 	return true;
 }
 
-uint64 UCastleBadgeRuntimeSubsystem::ReserveFirstTowerEntry(int64& OutNumberBonus)
+uint64 UCastleBadgeRuntimeSubsystem::ReserveFirstTowerEntry(int64& OutAffixBonus)
 {
-	OutNumberBonus = 0;
+	OutAffixBonus = 0;
 	if (!bWaveActive || bFirstTowerEntryUsed) { return 0; }
 	bFirstTowerEntryUsed = true;
 	if (const UCastleBadgeSubsystem* Badges = UCastleBadgeSubsystem::GetForWorld(GetWorld()))
 	{
-		OutNumberBonus = Badges->GetSpareBowstringBonus();
+		OutAffixBonus = Badges->GetSpareBowstringBonus();
 	}
 	return WaveSerial;
 }
@@ -256,8 +256,7 @@ bool UCastleBadgeRuntimeSubsystem::ShouldChainTower(const ACastleBoard& Board, c
 	const UCastleBadgeSubsystem* Badges = UCastleBadgeSubsystem::GetForWorld(GetWorld());
 	return !bDispatchingChain && BattleBoard.Get() == &Board && Badges && Badges->HasBadge(ECastleBadgeType::ChainReaction)
 		&& &Target != &Source && Target.CanReceiveBuildingTrigger() && IsFunctionTower(Source)
-		&& Target.GetBuildingType() == Source.GetBuildingType() && Target.GetBuildingColor() == Source.GetBuildingColor()
-		&& Target.GetBuildingNumber() == Source.GetBuildingNumber();
+		&& Target.GetBuildingType() == Source.GetBuildingType() && Target.GetBuildingColor() == Source.GetBuildingColor();
 }
 
 void UCastleBadgeRuntimeSubsystem::HandleBuildingTriggered(ACastleBuildingBase* Source, const FCastleBuildingTriggerContext& Context)

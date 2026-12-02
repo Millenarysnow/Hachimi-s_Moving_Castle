@@ -177,12 +177,12 @@ bool FCastleBuildingTriggerRegistrationTest::RunTest(const FString& Parameters)
 		FCastleGroundCell& Cell = Ground.Cells.AddDefaulted_GetRef();
 		Cell.Coordinate = FIntVector(X, 0, 0);
 		Cell.Color = ECastleTileColor::Red;
-		Cell.Number = 3;
+
 	}
 	FText Failure;
 	Board->ApplyGroundGenerationResult(Ground, Failure);
 	FCastleBuildingDescriptor Card;
-	Definition->CreateDescriptor(2, ECastleTileColor::Red, 3, Card, Failure);
+	Definition->CreateDescriptor(2, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Failure);
 	ACastleBuildingBase* Building = Board->PlaceBuilding(FIntVector::ZeroValue, Card, false, Failure);
 	if (!TestNotNull(TEXT("通过棋盘放置双格楼"), Building)) { AddError(Failure.ToString()); return false; }
 	auto Route = MakeShared<FCastleSharedNavigationPath, ESPMode::ThreadSafe>(MakePath({FVector(-20, 0, 1), FVector(40, 0, 1), FVector(-20, 0, 1)}));

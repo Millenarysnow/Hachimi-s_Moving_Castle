@@ -111,7 +111,7 @@ namespace CastleBoardAcceptance
    if (ACastleGroundTileActor** Old=Tiles.Find(Cell.Coordinate))
    {
     const FCastleGroundCell& Before=Cells.FindChecked(Cell.Coordinate);
-    if (!Check(*Old==*It && Before.Color==Cell.Color && Before.Number==Cell.Number
+    if (!Check(*Old==*It && Before.Color==Cell.Color
      && Locations.FindChecked(Cell.Coordinate).Equals(It->GetActorLocation()),TEXT("原地块对象、内容或位置变化"))) { return; }
    }
   }
@@ -144,7 +144,7 @@ namespace CastleBoardAcceptance
   FCastleGroundCell Ground;
   if (!Check(Board->TryGetGroundCell(FIntVector(4,2,0),Ground), TEXT("边缘地块缺失"))) { return; }
   FCastleBuildingDescriptor Card;
-  if (!CheckResult(Definition->CreateDescriptor(1,Ground.Color,Ground.Number,Card,Reason),Reason)) { return; }
+  if (!CheckResult(Definition->CreateDescriptor(1,Ground.Color,ECastleItemRarity::None,Card,Reason),Reason)) { return; }
   ACastleBuildingBase* Building=Board->PlaceBuilding(FIntVector(4,2,0),Card,false,Reason);
   if (!Finish(Building)) { return; }
   // 用真实建筑射线解析侧面，正式背包入口负责校验、扣牌、生成和登记。

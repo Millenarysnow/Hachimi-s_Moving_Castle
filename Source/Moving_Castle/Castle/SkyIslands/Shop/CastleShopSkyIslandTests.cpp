@@ -176,7 +176,7 @@ private:
 		}
 		int32 Slot = INDEX_NONE;
 		if (!Test.TestTrue(TEXT("准备确定的红 6 首牌与余额"),
-			Normal && Pack.TryAddBuilding(Normal, 1, ECastleTileColor::Red, 6, Slot, Reason) && Wallet.TryAddGold(1000, Reason))) { return true; }
+			Normal && Pack.TryAddBuilding(Normal, 1, ECastleTileColor::Red, ECastleItemRarity::None, Slot, Reason) && Wallet.TryAddGold(1000, Reason))) { return true; }
 		const int32 Before = Wallet.GetGold();
 		const FVector Center = (*Offer)->Bounds.Origin;
 		const double TowardAisle = (*Offer)->GetRelativeLocation().Y < 0 ? 160.0 : -160.0;
@@ -192,7 +192,7 @@ private:
 			for (const auto& Result : Pack.GetItems())
 			{
 				Test.TestTrue(TEXT("拆解保持红色且数字为 1，染色则全主栏为绿"), Result.Definition == Normal
-					&& (Level == 3 ? Result.Color == ECastleTileColor::Red && Result.Number == 1 : Result.Color == ECastleTileColor::Green));
+					&& (Level == 3 ? Result.Color == ECastleTileColor::Red && Result.Rarity == ECastleItemRarity::Common : Result.Color == ECastleTileColor::Green));
 			}
 		}
 		Island->OnDepartureRequested.Broadcast();
@@ -563,7 +563,7 @@ private:
 		if (ButtonName == TEXT("ConfirmButton"))
 		{
 			// 通过现有控件的按钮委托选择属性，确保校验和结算顺序与玩家点击一致。
-			for (const FName Panel : {FName(TEXT("DefinitionChoices")), FName(TEXT("ColorChoices")), FName(TEXT("NumberChoices"))})
+			for (const FName Panel : {FName(TEXT("DefinitionChoices")), FName(TEXT("ColorChoices")), FName(TEXT("RarityChoices"))})
 			{
 				const auto* Choices = Cast<UPanelWidget>(Picker->GetWidgetFromName(Panel));
 				auto* Choice = Choices ? Cast<UButton>(Choices->GetChildAt(0)) : nullptr;

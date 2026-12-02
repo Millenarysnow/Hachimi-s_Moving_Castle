@@ -262,7 +262,7 @@ bool FBuildingGameplayConfigurationTest::RunTest(const FString& Parameters)
 	UCastleBuildingDefinition* Definition = CastleBuildingTests::MakeDefinition(ECastleBuildingType::ArcherTower);
 	FCastleBuildingDescriptor Descriptor;
 	FText Reason;
-	if (!TestTrue(TEXT("创建一级建筑描述"), Definition->CreateDescriptor(1, ECastleTileColor::Red, 3, Descriptor, Reason))) { return false; }
+	if (!TestTrue(TEXT("创建一级建筑描述"), Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Rare, Descriptor, Reason))) { return false; }
 	TestTrue(TEXT("初始化建筑占用"), Building->InitializeBuilding(Descriptor, { FIntVector::ZeroValue }));
 	TestFalse(TEXT("仅有功能几何时必须拒绝配置"), Building->ConfigureBuildingVisual(700.0f, 500.0f, Reason));
 	TestTrue(TEXT("缺模型错误明确提示功能分支不算美术"), Reason.ToString().Contains(TEXT("GameplayRoot"))

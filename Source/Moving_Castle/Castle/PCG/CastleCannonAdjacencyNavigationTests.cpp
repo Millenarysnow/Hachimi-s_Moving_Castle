@@ -89,15 +89,15 @@ namespace CastleCannonAdjacencyTests
 			const FIntVector Center = Board->GridOrigin + FIntVector(2,2,0);
 			const FIntVector Neighbor = Center + Offsets[(Case / 3) % 4];
 			FCastleBuildingDescriptor CardA, CardB; FText Error;
-			if (!A->CreateDescriptor(1, ECastleTileColor::Red, 3, CardA, Error)
-				|| !B->CreateDescriptor(1, Mode() == 0 ? ECastleTileColor::Red : ECastleTileColor::Blue, Mode() == 1 ? 3 : 4, CardB, Error))
+			if (!A->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Rare, CardA, Error)
+				|| !B->CreateDescriptor(1, Mode() == 0 ? ECastleTileColor::Red : ECastleTileColor::Blue, Mode() == 1 ? ECastleItemRarity::Rare : ECastleItemRarity::Epic, CardB, Error))
 			{ Test->AddError(Error.ToString()); Cleanup(); return true; }
 			// 只改测试世界的地面属性，使放置合法；属性不同的封闭案例也确实进入 PCG/Recast。
 			auto Ground = OriginalGround;
 			for (auto& Cell : Ground.Cells)
 			{
-				if (Cell.Coordinate == Center) { Cell.Color = CardA.Color; Cell.Number = CardA.Number; }
-				if (Cell.Coordinate == Neighbor) { Cell.Color = CardB.Color; Cell.Number = CardB.Number; }
+				if (Cell.Coordinate == Center) { Cell.Color = CardA.Color; }
+				if (Cell.Coordinate == Neighbor) { Cell.Color = CardB.Color; }
 			}
 			if (!Board->ApplyGroundGenerationResult(Ground, Error)) { Test->AddError(Error.ToString()); Cleanup(); return true; }
 			First = Board->PlaceBuilding(Center, CardA, false, Error);

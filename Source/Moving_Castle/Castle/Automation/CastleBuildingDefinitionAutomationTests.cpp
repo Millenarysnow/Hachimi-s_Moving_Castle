@@ -30,9 +30,9 @@ bool FCastleBuildingDefinitionValidationTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("二级垂直占格解析为垂直类"), Definition->ResolveBuildingClassForDimensions(2, FIntVector(1, 1, 2)) == ACastleArcherTowerLevel2::StaticClass());
 	TestNull(TEXT("非法二级占格尺寸不自动回退到其他类"), Definition->ResolveBuildingClassForDimensions(2, FIntVector(2, 2, 1)));
 	FCastleBuildingDescriptor Card;
-	TestTrue(TEXT("定义工厂创建二级卡牌"), Definition->CreateDescriptor(2, ECastleTileColor::Red, 3, Card, Reason));
+	TestTrue(TEXT("定义工厂创建二级卡牌"), Definition->CreateDescriptor(2, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Reason));
 	TestTrue(TEXT("卡牌保留准确资产身份与等级类"), Card.Definition == Definition && Card.GetBuildingClass() == ACastleArcherTowerLevel2::StaticClass());
-	TestFalse(TEXT("不存在的等级不能以其他等级替代"), Definition->CreateDescriptor(6, ECastleTileColor::Red, 3, Card, Reason));
+	TestFalse(TEXT("不存在的等级不能以其他等级替代"), Definition->CreateDescriptor(6, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Reason));
 	Definition->Levels[1].Level = 3;
 	TestFalse(TEXT("重复和跳号等级会被拒绝"), Definition->ValidateConfiguration(Reason));
 	Definition->Levels[1].Level = 2;
@@ -67,17 +67,17 @@ bool FCastleBuildingDefinitionPlacementTest::RunTest(const FString& Parameters)
 			FCastleGroundCell Cell;
 			Cell.Coordinate = FIntVector(X, Y, 0);
 			Cell.Color = ECastleTileColor::Red;
-			Cell.Number = 3;
+
 			Ground.Cells.Add(Cell);
 		}
 	}
 	FText Reason;
 	if (!TestTrue(TEXT("配置测试地面"), Board->ApplyGroundGenerationResult(Ground, Reason))) { return false; }
 	FCastleBuildingDescriptor Card;
-	Definition->CreateDescriptor(1, ECastleTileColor::Red, 3, Card, Reason);
+	Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Reason);
 	int32 AddedIndex = INDEX_NONE;
 	if (!TestTrue(TEXT("先将待放置卡牌加入背包"), Board->PrototypeBackpack->TryAddBuilding(
-		Definition, 1, ECastleTileColor::Red, 3, AddedIndex, Reason))) { return false; }
+		Definition, 1, ECastleTileColor::Red, ECastleItemRarity::Rare, AddedIndex, Reason))) { return false; }
 	TestNull(TEXT("缺少美术模型时明确拒绝放置"), Board->PlaceBuildingFromBackpack(
 		FIntVector::ZeroValue, Board->PrototypeBackpack, AddedIndex, false, Reason));
 	TestTrue(TEXT("错误指出缺少模型并包含实际类名"), Reason.ToString().Contains(TEXT("缺少可见美术模型"))
@@ -112,7 +112,7 @@ bool FCastleBuildingDefinitionPlacementTest::RunTest(const FString& Parameters)
 	FCastleBuildingDescriptor Recovered;
 	TestTrue(TEXT("回收后的卡牌存在"), Board->PrototypeBackpack->TryGetItemAt(0, Recovered));
 	TestTrue(TEXT("背包保留同一 Data Asset、色号并返还一级"), Recovered.Definition == Definition
-		&& Recovered.Level == 1 && Recovered.Color == Card.Color && Recovered.Number == Card.Number);
+		&& Recovered.Level == 1 && Recovered.Color == Card.Color && Recovered.Rarity == Card.Rarity);
 	ACastleBuildingBase* Replaced = Board->PlaceBuildingFromBackpack(FIntVector(0, 0, 0), Board->PrototypeBackpack, 0, false, Reason);
 	if (!TestNotNull(TEXT("回收的一级卡可放回原格"), Replaced)) { AddError(Reason.ToString()); return false; }
 	TestTrue(TEXT("重新放置仍播放原有 Assembly Flight"), CastleBuildingTests::CompletePlacement(Replaced));
@@ -125,7 +125,7 @@ bool FCastleBuildingDefinitionPlacementTest::RunTest(const FString& Parameters)
 	ACastleBuildingBase* Original = Board->PlaceBuilding(FIntVector(0, 0, 0), Card, false, Reason);
 	CastleBuildingTests::CompletePlacement(Original);
 	UCastleBuildingDefinition* OtherDefinition = CastleBuildingTests::MakeDefinition(ECastleBuildingType::ArcherTower);
-	OtherDefinition->CreateDescriptor(1, ECastleTileColor::Red, 3, Card, Reason);
+	OtherDefinition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Reason);
 	ACastleBuildingBase* Other = Board->PlaceBuilding(FIntVector(1, 0, 0), Card, true, Reason);
 	CastleBuildingTests::CompletePlacement(Other);
 	TestTrue(TEXT("不同定义的同类建筑不会误合成"), Original != nullptr && Other != nullptr && Board->GetPlacedBuildingCount() == 2);
@@ -194,13 +194,13 @@ bool FCastleDirectBuildingBlueprintTest::RunTest(const FString& Parameters)
 			FCastleGroundCell Cell;
 			Cell.Coordinate = FIntVector(X, Y, 0);
 			Cell.Color = ECastleTileColor::Red;
-			Cell.Number = 3;
+
 			Ground.Cells.Add(Cell);
 		}
 	}
 	if (!TestTrue(TEXT("配置正式蓝图测试地面"), Board->ApplyGroundGenerationResult(Ground, Reason))) { return false; }
 	FCastleBuildingDescriptor Card;
-	Definition->CreateDescriptor(1, ECastleTileColor::Red, 3, Card, Reason);
+	Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Reason);
 	ACastleBuildingBase* FirstPlacement = Board->PlaceBuilding(FIntVector(0, 0, 0), Card, false, Reason);
 	if (!TestNotNull(TEXT("放置第一座一级箭塔"), FirstPlacement)) { return false; }
 	if (!CastleBuildingTests::CompletePlacement(FirstPlacement)) { AddError(TEXT("第一座箭塔飞入失败。")); return false; }
@@ -255,14 +255,14 @@ bool FCastleDirectBuildingBlueprintTest::RunTest(const FString& Parameters)
 	Board->RemoveBuilding(MergedAlongY, Reason);
 
 	// 三级已经显式绑定正式蓝图，必须通过与其他等级相同的生成和飞入链路。
-	Definition->CreateDescriptor(3, ECastleTileColor::Red, 3, Card, Reason);
+	Definition->CreateDescriptor(3, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Reason);
 	ACastleBuildingBase* Level3Building = Board->PlaceBuilding(FIntVector(0, 0, 0), Card, false, Reason);
 	if (!TestNotNull(TEXT("三级正式箭塔模型实际放置成功"), Level3Building)) { AddError(Reason.ToString()); return false; }
 	TestTrue(TEXT("三级完成原有飞入"), CastleBuildingTests::CompletePlacement(Level3Building));
 	TestTrue(TEXT("三级绑定匹配 C++ 父类的正式蓝图"), Level3Building->GetClass()->IsChildOf(ACastleArcherTowerLevel3::StaticClass())
 		&& Level3Building->GetClass()->HasAnyClassFlags(CLASS_CompiledFromBlueprint));
 	Board->RemoveBuilding(Level3Building, Reason);
-	Definition->CreateDescriptor(4, ECastleTileColor::Red, 3, Card, Reason);
+	Definition->CreateDescriptor(4, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Reason);
 	ACastleBuildingBase* Level4Building = Board->PlaceBuilding(FIntVector(0, 0, 0), Card, false, Reason);
 	if (!TestNotNull(TEXT("直接放置四级卡"), Level4Building)) { AddError(Reason.ToString()); return false; }
 	CastleBuildingTests::CompletePlacement(Level4Building);
@@ -281,7 +281,7 @@ bool FCastleDirectBuildingBlueprintTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("四级有 V4 作者装配"), Level4Building->HachimisLayout.Get())) { return false; }
 	TestEqual(TEXT("四级清单的作者节点全部保留"), Level4PartCount, Level4Building->HachimisLayout->Parts.Num());
 	Board->RemoveBuilding(Level4Building, Reason);
-	Definition->CreateDescriptor(5, ECastleTileColor::Red, 3, Card, Reason);
+	Definition->CreateDescriptor(5, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Reason);
 	ACastleBuildingBase* Level5Building = Board->PlaceBuilding(FIntVector::ZeroValue, Card, false, Reason);
 	if (!TestNotNull(TEXT("五级正式箭塔模型实际放置成功"), Level5Building)) { AddError(Reason.ToString()); return false; }
 	TestTrue(TEXT("五级完成原有飞入并保留单格占用"), CastleBuildingTests::CompletePlacement(Level5Building)

@@ -15,12 +15,12 @@
 
 UCastleDirectorConfigDataAsset::UCastleDirectorConfigDataAsset()
 {
-	// 等级表与策划给定的数字上限、开放层、容量、气球和赠送项一一对应。
+	// 等级表与策划给定的稀有度上限、开放层、容量、气球和赠送项一一对应。
 	TowerLevels = {
-		{1, 3, 3, 30, 5, 1000.0f, 0, 0, 0},
-		{2, 4, 5, 80, 10, 2000.0f, 1, 2, 2},
-		{3, 5, 7, 150, 20, 4000.0f, 1, 5, 3},
-		{4, 6, 9, 500, 40, 8000.0f, 1, 10, 5}
+		{1, CastleAffixRules::GetMaxRarityForTowerLevel(1), CastleAffixRules::GetDefaultTowerLevelRarityWeights(1), 3, 30, 5, 1000.0f, 0, 0, 0},
+		{2, CastleAffixRules::GetMaxRarityForTowerLevel(2), CastleAffixRules::GetDefaultTowerLevelRarityWeights(2), 5, 80, 10, 2000.0f, 1, 2, 2},
+		{3, CastleAffixRules::GetMaxRarityForTowerLevel(3), CastleAffixRules::GetDefaultTowerLevelRarityWeights(3), 7, 150, 20, 4000.0f, 1, 5, 3},
+		{4, CastleAffixRules::GetMaxRarityForTowerLevel(4), CastleAffixRules::GetDefaultTowerLevelRarityWeights(4), 9, 500, 40, 8000.0f, 1, 10, 5}
 	};
 }
 
@@ -41,16 +41,24 @@ bool UCastleDirectorConfigDataAsset::ValidateTowerLevels(FText& OutFailureReason
 	for (int32 Index = 0; Index < TowerLevels.Num(); ++Index)
 	{
 		const FCastleTowerLevelConfig& Row = TowerLevels[Index];
-		if (Row.Level != Index + 1 || Row.MaxShopNumber < 1 || Row.MaxShopNumber > 9 || Row.UnlockedLayers < 1
+		if (Row.Level != Index + 1 || Row.UnlockedLayers < 1
 			|| Row.UnlockedLayers > 9 || Row.RoomLimit < 1 || Row.BalloonCount < 1 || Row.BalloonCount > 100
 			|| !FMath::IsFinite(Row.BaseMaxHealth) || Row.BaseMaxHealth <= 0.0f
 			|| Row.PathPointReward < 0 || Row.CustomRoomReward < 0 || Row.NPCReward < 0)
 		{
 			return Reject(Index + 1);
 		}
+		FText WeightReason;
+		if (!CastleAffixRules::ValidateRarityWeights(Row.RarityWeights, Row.MaxShopRarity, WeightReason))
+		{
+			OutFailureReason = FText::Format(INVTEXT("成长配置 {0} 的 Lv{1} 稀有度权重无效：{2}"),
+				FText::FromString(GetPathName()), FText::AsNumber(Row.Level), WeightReason);
+			UE_LOG(LogMoving_Castle, Error, TEXT("%s"), *OutFailureReason.ToString());
+			return false;
+		}
 		if (Index == 0) { continue; }
 		const FCastleTowerLevelConfig& Previous = TowerLevels[Index - 1];
-		if (Row.MaxShopNumber <= Previous.MaxShopNumber || Row.UnlockedLayers <= Previous.UnlockedLayers
+		if (Row.MaxShopRarity <= Previous.MaxShopRarity || Row.UnlockedLayers <= Previous.UnlockedLayers
 			|| Row.RoomLimit <= Previous.RoomLimit || Row.BalloonCount <= Previous.BalloonCount
 			|| Row.BaseMaxHealth <= Previous.BaseMaxHealth)
 		{

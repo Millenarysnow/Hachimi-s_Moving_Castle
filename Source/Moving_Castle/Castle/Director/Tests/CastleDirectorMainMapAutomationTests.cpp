@@ -451,11 +451,10 @@ namespace
          && Target.Face == Faces[Side] && Target.Cell == Cell && Target.AdjacentCell == Cell + Offsets[Side])) { return true; }
      const FCastleTowerSideCell* Data = Board->FindTowerSideCell(Cell, Target.Face);
      if (!Test->TestNotNull(TEXT("按塔身坐标及方向取得格子数据"), Data)) { return true; }
-     Test->TestTrue(TEXT("合法玩法色与 1～9 数字"), CastleTileColors::IsPlayable(Data->Color)
-         && Data->Number >= 1 && Data->Number <= 9);
+     Test->TestTrue(TEXT("合法玩法色与 1～9 数字"), CastleTileColors::IsPlayable(Data->Color));
      // 高层同样能直接起建，不要求在塔脚先造一根支撑柱。
      Probe.Color = Data->Color;
-     Probe.Number = Data->Number;
+     Probe.Rarity = ECastleItemRarity::None;
      Test->TestTrue(TEXT("实际命中的每个侧格都可摆放匹配房间"), Board->CanPlaceBuildingAtCursor(Target, Probe, Reason));
      UMaterialInstanceDynamic* PanelMaterial = Cast<UMaterialInstanceDynamic>(Data->Panel->GetMaterial(0));
      FLinearColor ExpectedTint;
@@ -465,7 +464,7 @@ namespace
      if (PanelMaterial)
      {
          Test->TestTrue(TEXT("棋盘贴图数字帧与格子数字一致"), FMath::IsNearlyEqual(
-             PanelMaterial->K2_GetScalarParameterValue(TEXT("Frame (S)")), static_cast<float>(Data->Number - 1)));
+             PanelMaterial->K2_GetScalarParameterValue(TEXT("ShowNumber")), 0.0f));
          Test->TestTrue(TEXT("棋盘贴图颜色与格子颜色一致"), CastleTileColors::TryGetGridTint(Data->Color, ExpectedTint)
              && PanelMaterial->K2_GetVectorParameterValue(TEXT("BackgroundColor")).Equals(ExpectedTint, 0.001f));
      }
@@ -488,9 +487,9 @@ namespace
    const FCastleTowerSideCell* BottomCell = Board->FindTowerSideCell(Base, Faces[0]);
    FCastleBuildingDescriptor OffColor = Starter;
    OffColor.Color = BottomCell->Color == ECastleTileColor::Red ? ECastleTileColor::Blue : ECastleTileColor::Red;
-   OffColor.Number = BottomCell->Number;
+   OffColor.Rarity = ECastleItemRarity::None;
    Test->TestTrue(TEXT("不同色同数字可放"), Board->CanPlaceBuildingAtCursor(BottomTarget, OffColor, Reason));
-   OffColor.Number = BottomCell->Number % 9 + 1;
+   OffColor.Rarity = ECastleItemRarity::None;
    Test->TestFalse(TEXT("颜色和数字都不同拒绝"), Board->CanPlaceBuildingAtCursor(BottomTarget, OffColor, Reason));
    OffColor.Color = BottomCell->Color;
    Test->TestTrue(TEXT("同色不同数字可放"), Board->CanPlaceBuildingAtCursor(BottomTarget, OffColor, Reason));

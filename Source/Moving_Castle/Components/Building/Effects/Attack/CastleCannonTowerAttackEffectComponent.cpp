@@ -9,21 +9,14 @@
 
 bool UCastleCannonTowerAttackEffectComponent::GetAmmunitionBuildings(TArray<ACastleBuildingBase*>& OutBuildings) const
 {
-	return GetAmmunitionBuildingsForTrigger(0, OutBuildings);
-}
-
-bool UCastleCannonTowerAttackEffectComponent::GetAmmunitionBuildingsForTrigger(const int64 NumberBonus,
-	TArray<ACastleBuildingBase*>& OutBuildings) const
-{
 	OutBuildings.Reset();
 	const ACastleBuildingBase* Cannon = Cast<ACastleBuildingBase>(GetOwner());
-	if (!IsValid(Cannon) || Cannon->GetBuildingLevel() < 1 || Cannon->GetBuildingLevel() > 5 || Cannon->GetEffectiveBuildingNumber() <= 0)
+	if (!IsValid(Cannon) || Cannon->GetBuildingLevel() < 1 || Cannon->GetBuildingLevel() > 5 || Cannon->GetEffectiveAffixValue() <= 0)
 	{
-		UE_LOG(LogMoving_Castle, Error, TEXT("炮塔 %s 查询弹药库失败：拥有者、等级或数字无效。"), *GetPathNameSafe(Cannon));
+		UE_LOG(LogMoving_Castle, Error, TEXT("炮塔 %s 查询弹药库失败：拥有者、等级或词条值无效。"), *GetPathNameSafe(Cannon));
 		return false;
 	}
 	const int32 Level = Cannon->GetBuildingLevel();
-	const int64 Number = Cannon->GetEffectiveBuildingNumber() + NumberBonus;
 	// D9 明确一级没有弹药库，独立生成的一级炮塔无需棋盘空间查询。
 	if (Level == 1) { return true; }
 	ACastleBoard* Board = ACastleBoard::FindBoardForBuilding(Cannon);
@@ -37,8 +30,8 @@ bool UCastleCannonTowerAttackEffectComponent::GetAmmunitionBuildingsForTrigger(c
 	if (!Board->GetBuildingsInExpandedBounds(Cannon, Expansion, Candidates)) { return false; }
 	for (ACastleBuildingBase* Other : Candidates)
 	{
-		// D9 允许任意类别，仅用自身排除、建造状态和同数字定义弹药库集合。
-		if (Other != Cannon && Other->GetEffectiveBuildingNumber() == Number) { OutBuildings.Add(Other); }
+		// 同色普通房也可作为触发入口，贡献的词条值为零。
+		if (Other != Cannon && Other->GetBuildingColor() == Cannon->GetBuildingColor()) { OutBuildings.Add(Other); }
 	}
 	return true;
 }
@@ -50,12 +43,22 @@ bool UCastleCannonTowerAttackEffectComponent::ExecuteEffect(const FCastleBuildin
 	if (!ResolveAttackConfiguration(Data, LevelData)) { return false; }
 	const ACastleBuildingBase* Cannon = CastChecked<ACastleBuildingBase>(GetOwner());
 	TArray<ACastleBuildingBase*> Ammunition;
-	if (!GetAmmunitionBuildingsForTrigger(Context.TriggerNumberBonus, Ammunition)) { return false; }
-	int64 Numbers = GetTriggeredBuildingNumber(Context);
-	for (const ACastleBuildingBase* Other : Ammunition) { Numbers += Other->GetEffectiveBuildingNumber() + (Cannon->GetBuildingLevel() == 5 ? 1 : 0); }
+	if (!GetAmmunitionBuildings(Ammunition)) { return false; }
+	int64 AffixTotal = GetTriggeredAffixValue(Context);
+	for (const ACastleBuildingBase* Other : Ammunition)
+	{
+		const int64 Contribution = Other->GetEffectiveAffixValue()
+			+ (Cannon->GetBuildingLevel() == 5 && !Other->IsNormalRoom() ? 1 : 0);
+		if (AffixTotal > MAX_int64 - Contribution)
+		{
+			UE_LOG(LogMoving_Castle, Error, TEXT("炮塔 %s 汇总弹药库 %s 时词条值溢出。"), *Cannon->GetPathName(), *Other->GetPathName());
+			return false;
+		}
+		AffixTotal += Contribution;
+	}
 	float FarmBonus = 0.0f;
 	if (!GetTriggerFarmBonus(Context, FarmBonus)) { return false; }
-	const double Damage = (static_cast<double>(Numbers) + FarmBonus) * LevelData->ProjectileDamage;
+	const double Damage = (static_cast<double>(AffixTotal) + FarmBonus) * LevelData->ProjectileDamage;
 	if (!FMath::IsFinite(Damage) || Damage <= 0.0 || Damage > MAX_flt || PendingShotDamages.Num() == MAX_int32)
 	{
 		UE_LOG(LogMoving_Castle, Error, TEXT("炮塔 %s 炮击伤害或队列溢出，攻击资产=%s。"), *Cannon->GetPathName(), *Data->GetPathName());

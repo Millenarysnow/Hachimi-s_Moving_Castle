@@ -72,7 +72,7 @@ namespace CastleBuildingLevelTests
 					FCastleGroundCell& Cell = Ground.Cells.AddDefaulted_GetRef();
 					Cell.Coordinate = FIntVector(X, Y, 0);
 					Cell.Color = ECastleTileColor::Red;
-					Cell.Number = 1;
+
 				}
 			}
 			FText Reason;
@@ -94,7 +94,7 @@ namespace CastleBuildingLevelTests
 		{
 			FCastleBuildingDescriptor Card;
 			FText Reason;
-			if (!Board->FindBuildingDefinition(Type)->CreateDescriptor(Level, Color, Number, Card, Reason))
+			if (!Board->FindBuildingDefinition(Type)->CreateDescriptor(Level, Color, static_cast<ECastleItemRarity>(Number), Card, Reason))
 			{
 				Test->AddError(Reason.ToString());
 				return nullptr;

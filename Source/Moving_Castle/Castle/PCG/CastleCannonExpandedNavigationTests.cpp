@@ -103,16 +103,16 @@ namespace CastleCannonExpandedTests
 			if (Offset.Y<0) { Minimum.Y=CannonCell.Y-Shape.Y; }
 			ContactCell=CannonCell+Offset;
 			FCastleBuildingDescriptor CardA,CardB; FText Error;
-			if (!CannonDefinition->CreateDescriptor(1,ECastleTileColor::Red,3,CardA,Error)
-				|| !Definition->CreateDescriptor(1,Case%2?ECastleTileColor::Blue:ECastleTileColor::Red,Case%2?3:4,CardB,Error))
+			if (!CannonDefinition->CreateDescriptor(1,ECastleTileColor::Red,ECastleItemRarity::Rare,CardA,Error)
+				|| !Definition->CreateDescriptor(1,Case%2?ECastleTileColor::Blue:ECastleTileColor::Red,Case % 2 ? ECastleItemRarity::Rare : ECastleItemRarity::Epic,CardB,Error))
 			{ Test->AddError(Error.ToString()); Cleanup(); return true; }
 			auto InputGround=Ground;
 			for (auto& Cell:InputGround.Cells)
 			{
-				if (Cell.Coordinate==CannonCell) { Cell.Color=CardA.Color; Cell.Number=CardA.Number; }
+				if (Cell.Coordinate==CannonCell) { Cell.Color=CardA.Color; }
 				if (Cell.Coordinate.X>=Minimum.X && Cell.Coordinate.X<Minimum.X+Shape.X
 					&& Cell.Coordinate.Y>=Minimum.Y && Cell.Coordinate.Y<Minimum.Y+Shape.Y)
-				{ Cell.Color=CardB.Color; Cell.Number=CardB.Number; }
+				{ Cell.Color=CardB.Color; }
 			}
 			if (!Board->ApplyGroundGenerationResult(InputGround,Error)) { Test->AddError(Error.ToString()); Cleanup(); return true; }
 			Cannon=Board->PlaceBuilding(CannonCell,CardA,true,Error);

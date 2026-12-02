@@ -48,7 +48,7 @@ namespace CastleVerticalMergeTests
 				FCastleGroundCell& Cell = Ground.Cells.AddDefaulted_GetRef();
 				Cell.Coordinate = Board->GridOrigin + FIntVector(X, Y, 0);
 				Cell.Color = ECastleTileColor::Red;
-				Cell.Number = 3;
+
 			}
 		}
 		FText Reason;
@@ -104,7 +104,7 @@ bool FCastleVerticalMergeShapesTest::RunTest(const FString& Parameters)
 			const FString Context = FString::Printf(TEXT("类别 %d，%s"), static_cast<int32>(Type), Shape.Name);
 			FText Reason;
 			FCastleBuildingDescriptor Card;
-			if (!Definition->CreateDescriptor(1, ECastleTileColor::Red, 3, Card, Reason)) { AddError(Reason.ToString()); return false; }
+			if (!Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Reason)) { AddError(Reason.ToString()); return false; }
 			for (const FIntVector& Cell : Shape.Cells)
 			{
 				ACastleBuildingBase* Placed = Board->PlaceBuilding(Board->GridOrigin + Cell, Card, true, Reason);
@@ -200,7 +200,7 @@ bool FCastleDemolitionShapeTest::RunTest(const FString& Shape)
 	if (Shape == TEXT("Lv3.Vertical"))
 	{
 		// 用实际垂直飞入合成 XZ 四格，不依赖默认水平的多格直接生成入口。
-		if (!Definition->CreateDescriptor(1, ECastleTileColor::Red, 3, Card, Reason)) { AddError(Reason.ToString()); return false; }
+		if (!Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Reason)) { AddError(Reason.ToString()); return false; }
 		for (const FIntVector& Cell : {FIntVector(0, 0, 0), FIntVector(0, 0, 1), FIntVector(1, 0, 0), FIntVector(1, 0, 1)})
 		{
 			if (!CastleBuildingTests::CompletePlacement(Board->PlaceBuilding(Origin + Cell, Card, true, Reason)))
@@ -241,7 +241,7 @@ bool FCastleDemolitionShapeTest::RunTest(const FString& Shape)
 			AddError(TEXT("未知的拆除形状验收场景。"));
 			return false;
 		}
-		if (!Definition->CreateDescriptor(Level, ECastleTileColor::Red, 3, Card, Reason))
+		if (!Definition->CreateDescriptor(Level, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Reason))
 		{
 			AddError(Reason.ToString());
 			return false;
@@ -275,7 +275,7 @@ bool FCastleDemolitionShapeTest::RunTest(const FString& Shape)
 	TestEqual(TEXT("只回收一张牌"), Board->PrototypeBackpack->GetItemCount(), 1);
 	FCastleBuildingDescriptor Returned;
 	TestTrue(TEXT("回收的是同定义同色同号一级卡"), Board->PrototypeBackpack->TryGetItemAt(0, Returned)
-		&& Returned.Level == 1 && Returned.Definition == Definition && Returned.Color == Card.Color && Returned.Number == Card.Number);
+		&& Returned.Level == 1 && Returned.Definition == Definition && Returned.Color == Card.Color && Returned.Rarity == Card.Rarity);
 	for (const FExpectedBuilding& Building : Expected)
 	{
 		const ACastleBuildingBase* Result = Board->GetBuildingAt(Origin + Building.Cells[0]);
@@ -327,8 +327,8 @@ bool FCastleDemolitionNoBadgeRewardTest::RunTest(const FString&)
 	auto* Board = CastleVerticalMergeTests::MakeBoard(World, Definition);
 	if (!TestNotNull(TEXT("建立合成与外接邻居测试棋盘"), Board)) { return false; }
 	FCastleBuildingDescriptor Level1, Level2;
-	if (!Definition->CreateDescriptor(1, ECastleTileColor::Red, 3, Level1, Reason)
-		|| !Definition->CreateDescriptor(2, ECastleTileColor::Red, 3, Level2, Reason))
+	if (!Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Rare, Level1, Reason)
+		|| !Definition->CreateDescriptor(2, ECastleTileColor::Red, ECastleItemRarity::Rare, Level2, Reason))
 	{
 		AddError(Reason.ToString());
 		return false;
@@ -354,7 +354,7 @@ bool FCastleDemolitionNoBadgeRewardTest::RunTest(const FString&)
 	TestFalse(TEXT("无坐标回收整栋接口拒绝多格建筑"), Board->RemoveBuildingToBackpack(Original, Backpack, Reason));
 	// 刻意用只有一格的五级测试建筑覆盖 D9，验证按格数进入兼容接口也无法退成一级牌。
 	FCastleBuildingDescriptor Level5;
-	if (!Definition->CreateDescriptor(5, ECastleTileColor::Red, 3, Level5, Reason))
+	if (!Definition->CreateDescriptor(5, ECastleTileColor::Red, ECastleItemRarity::Rare, Level5, Reason))
 	{
 		AddError(Reason.ToString());
 		return false;
@@ -421,7 +421,7 @@ bool FCastleVerticalMergeRejectionTest::RunTest(const FString& Parameters)
 	};
 	FText Reason;
 	FCastleBuildingDescriptor Card;
-	if (!Definition->CreateDescriptor(1, ECastleTileColor::Red, 3, Card, Reason)) { return false; }
+	if (!Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Reason)) { return false; }
 	for (const TArray<FIntVector>& Shape : InvalidShapes)
 	{
 		for (const FIntVector& Cell : Shape)
@@ -444,7 +444,7 @@ bool FCastleVerticalMergeRejectionTest::RunTest(const FString& Parameters)
 	Different.Color = ECastleTileColor::Blue;
 	DifferentCards.Add(Different);
 	Different = Card;
-	Different.Number = 4;
+	Different.Rarity = ECastleItemRarity::Epic;
 	DifferentCards.Add(Different);
 	Different = Card;
 	Different.Definition = CastleBuildingTests::MakeDefinition(ECastleBuildingType::Farm);
@@ -479,7 +479,7 @@ bool FCastleVerticalMergeDeferredTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("配置乱序飞入测试棋盘"), Board)) { return false; }
 	FText Reason;
 	FCastleBuildingDescriptor Card;
-	if (!Definition->CreateDescriptor(1, ECastleTileColor::Red, 3, Card, Reason)) { return false; }
+	if (!Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Reason)) { return false; }
 	ACastleBuildingBase* Lower = Board->PlaceBuilding(Board->GridOrigin, Card, false, Reason);
 	ACastleBuildingBase* Upper = Board->PlaceBuilding(Board->GridOrigin + FIntVector(0, 0, 1), Card, true, Reason);
 	if (!TestNotNull(TEXT("底层飞入中"), Lower) || !TestNotNull(TEXT("上层飞入中"), Upper)) { return false; }
@@ -522,7 +522,7 @@ bool FCastleDaoDunMergeBlueprintsTest::RunTest(const FString& Parameters)
 		for (const TArray<FIntVector>& Cells : Shapes)
 		{
 			FCastleBuildingDescriptor Card;
-			if (!Definition->CreateDescriptor(1, ECastleTileColor::Red, 3, Card, Reason)) { AddError(Reason.ToString()); return false; }
+			if (!Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Reason)) { AddError(Reason.ToString()); return false; }
 			FIntVector Max = FIntVector::ZeroValue;
 			for (const FIntVector& Cell : Cells)
 			{

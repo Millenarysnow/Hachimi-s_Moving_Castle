@@ -84,7 +84,7 @@ public:
 	 * 具体逻辑类和模型始终由资产解析，不在背包里复制第二份配置。
 	 */
 	UFUNCTION(BlueprintCallable, Category = "移动城堡|背包")
-	bool TryAddBuilding(UCastleBuildingDefinition* Definition, int32 Level, ECastleTileColor Color, int32 Number, int32& OutIndex, FText& OutFailureReason);
+	bool TryAddBuilding(UCastleBuildingDefinition* Definition, int32 Level, ECastleTileColor Color, ECastleItemRarity Rarity, int32& OutIndex, FText& OutFailureReason);
 
 	/** 从指定槽位取出卡牌，暂不补位或广播。事务失败时可以原索引插回。 */
 	UFUNCTION(BlueprintCallable, Category = "移动城堡|背包")

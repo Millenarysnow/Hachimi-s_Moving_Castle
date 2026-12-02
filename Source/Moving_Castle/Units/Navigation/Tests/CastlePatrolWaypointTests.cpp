@@ -103,10 +103,10 @@ bool FCastlePatrolWaypointRoomFloorTest::RunTest(const FString& Parameters)
 	FCastleGroundCell& Cell = Ground.Cells.AddDefaulted_GetRef();
 	Cell.Coordinate = Board->GridOrigin;
 	Cell.Color = ECastleTileColor::Red;
-	Cell.Number = 3;
+
 	FCastleBuildingDescriptor Card;
 	FText Reason;
-	if (!Board->ApplyGroundGenerationResult(Ground, Reason) || !Definition->CreateDescriptor(1, Cell.Color, Cell.Number, Card, Reason))
+	if (!Board->ApplyGroundGenerationResult(Ground, Reason) || !Definition->CreateDescriptor(1, Cell.Color, ECastleItemRarity::Rare, Card, Reason))
 	{
 		AddError(Reason.ToString());
 		return false;

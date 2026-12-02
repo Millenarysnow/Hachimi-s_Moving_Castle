@@ -30,7 +30,7 @@ bool UCastleWildcardRoomPickerWidget::BindReward(UCastlePendingRoomReward* InRew
 {
 	OutFailureReason = FText::GetEmpty();
 	if (!IsValid(InReward) || InReward->IsClaimed() || Reward || !ClaimButton || !ClaimLabel || !PickerPanel
-		|| !RewardTitle || !StatusText || !DefinitionChoices || !ColorChoices || !NumberChoices
+		|| !RewardTitle || !RarityHeading || !StatusText || !DefinitionChoices || !ColorChoices || !RarityChoices
 		|| !ConfirmButton || !CancelButton || !CloseButton || !PreviewCardSlot || !PreviewPlaceholder
 		|| !ColorStyleTemplate || !OptionStyleTemplate || !OptionTextTemplate || !WidgetTree)
 	{
@@ -83,10 +83,10 @@ bool UCastleWildcardRoomPickerWidget::BeginBoundReward(FText& OutFailureReason)
 	RewardTitle->SetText(Reward->GetDisplayName());
 	DefinitionChoices->ClearChildren();
 	ColorChoices->ClearChildren();
-	NumberChoices->ClearChildren();
+	RarityChoices->ClearChildren();
 	DefinitionIndex = Options.Definitions.Num() == 1 ? 0 : INDEX_NONE;
 	ColorIndex = Options.Colors.Num() == 1 ? 0 : INDEX_NONE;
-	NumberIndex = Options.Numbers.Num() == 1 ? 0 : INDEX_NONE;
+	RarityIndex = Options.Rarities.Num() == 1 ? 0 : INDEX_NONE;
 
 	for (int32 Index = 0; Index < Options.Definitions.Num(); ++Index)
 	{
@@ -114,11 +114,11 @@ bool UCastleWildcardRoomPickerWidget::BeginBoundReward(FText& OutFailureReason)
 			UpdateSelection();
 		}));
 	}
-	for (int32 Index = 0; Index < Options.Numbers.Num(); ++Index)
+	for (int32 Index = 0; Index < Options.Rarities.Num(); ++Index)
 	{
-		AppendChoice(*NumberChoices, FText::AsNumber(Options.Numbers[Index]), FSimpleDelegate::CreateWeakLambda(this, [this, Index]
+		AppendChoice(*RarityChoices, StaticEnum<ECastleItemRarity>()->GetDisplayNameTextByValue(static_cast<int64>(Options.Rarities[Index])), FSimpleDelegate::CreateWeakLambda(this, [this, Index]
 		{
-			NumberIndex = Index;
+			RarityIndex = Index;
 			UpdateSelection();
 		}));
 	}
@@ -155,11 +155,17 @@ void UCastleWildcardRoomPickerWidget::UpdateSelection()
 	};
 	UpdateButtons(*DefinitionChoices, DefinitionIndex);
 	UpdateButtons(*ColorChoices, ColorIndex);
-	UpdateButtons(*NumberChoices, NumberIndex);
+	// 只有已选中的功能房需要稀有度。普通房直接使用 None，折叠整行。
+	const bool bNeedsRarity = Options.Definitions.IsValidIndex(DefinitionIndex)
+		&& Options.Definitions[DefinitionIndex]->BuildingType != ECastleBuildingType::NormalRoom;
+	const ESlateVisibility RarityVisibility = bNeedsRarity ? ESlateVisibility::Visible : ESlateVisibility::Collapsed;
+	RarityChoices->SetVisibility(RarityVisibility);
+	RarityHeading->SetVisibility(RarityVisibility);
+	UpdateButtons(*RarityChoices, RarityIndex);
 	StatusText->SetText(FText::GetEmpty());
 	ConfirmButton->SetIsEnabled(false);
 	if (!Options.Definitions.IsValidIndex(DefinitionIndex) || !Options.Colors.IsValidIndex(ColorIndex)
-		|| !Options.Numbers.IsValidIndex(NumberIndex))
+		|| (bNeedsRarity && !Options.Rarities.IsValidIndex(RarityIndex)))
 	{
 		// 预览线稿对应玩家未填完属性的正常状态，不构造任何候选卡。
 		ClearCardPreview();
@@ -187,10 +193,11 @@ void UCastleWildcardRoomPickerWidget::UpdateSelection()
 
 bool UCastleWildcardRoomPickerWidget::RefreshCardPreview(const ACastleBoard& Board, FText& OutFailureReason)
 {
-	// 摄影和正式领取使用同一描述构造器，预览保留实际定义、色号和数字。
+	// 摄影和正式领取使用同一描述构造器，预览保留实际定义、颜色和稀有度。
 	FCastleBuildingDescriptor Descriptor;
 	if (!Options.TryMakeDescriptor(Options.Definitions[DefinitionIndex], Options.Colors[ColorIndex],
-		Options.Numbers[NumberIndex], Descriptor, OutFailureReason))
+		Options.Definitions[DefinitionIndex]->BuildingType == ECastleBuildingType::NormalRoom
+			? ECastleItemRarity::None : Options.Rarities[RarityIndex], Descriptor, OutFailureReason))
 	{
 		return false;
 	}
@@ -218,7 +225,7 @@ void UCastleWildcardRoomPickerWidget::Confirm()
 {
 	UCastleAudioSubsystem::PlaySFX(GetWorld(), ECastleSFXEvent::Button);
 	if (!Reward || !bChoosing || !Options.Definitions.IsValidIndex(DefinitionIndex) || !Options.Colors.IsValidIndex(ColorIndex)
-		|| !Options.Numbers.IsValidIndex(NumberIndex) || !ConfirmButton->GetIsEnabled())
+		|| !ConfirmButton->GetIsEnabled())
 	{
 		UE_LOG(LogMoving_Castle, Warning, TEXT("万能卡弹窗 %s 必须选定全部属性后才能确认。"), *GetPathName());
 		return;
@@ -227,7 +234,8 @@ void UCastleWildcardRoomPickerWidget::Confirm()
 	int32 ItemIndex;
 	FText Failure;
 	if (!Reward->TryConfirmClaim(Options.Definitions[DefinitionIndex], Options.Colors[ColorIndex],
-		Options.Numbers[NumberIndex], bWentToTempBar, ItemIndex, Failure))
+		Options.Definitions[DefinitionIndex]->BuildingType == ECastleBuildingType::NormalRoom
+			? ECastleItemRarity::None : Options.Rarities[RarityIndex], bWentToTempBar, ItemIndex, Failure))
 	{
 		StatusText->SetText(Failure);
 		return;
@@ -259,7 +267,7 @@ void UCastleWildcardRoomPickerWidget::Finish(const bool bClaimed)
 	Options = {};
 	DefinitionChoices->ClearChildren();
 	ColorChoices->ClearChildren();
-	NumberChoices->ClearChildren();
+	RarityChoices->ClearChildren();
 	ClearCardPreview();
 	PickerPanel->SetVisibility(ESlateVisibility::Collapsed);
 	if (bClaimed)

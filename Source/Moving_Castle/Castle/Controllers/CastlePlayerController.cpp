@@ -457,8 +457,8 @@ void ACastlePlayerController::SelectBackpackSlot(int32 SlotIndex)
 		return;
 	}
 	SelectedBackpackIndex = SlotIndex;
-	ShowGameplayMessage(FString::Printf(TEXT("已选中背包第 %d 格：%s，数字 %d。"), SlotIndex + 1,
-		*Descriptor.Definition->DisplayName.ToString(), Descriptor.Number), true);
+	ShowGameplayMessage(FString::Printf(TEXT("已选中背包第 %d 格：%s。"), SlotIndex + 1,
+		*Descriptor.Definition->DisplayName.ToString()), true);
 }
 
 void ACastlePlayerController::SelectBackpackSlotFromBuildBar(const int32 SlotIndex)

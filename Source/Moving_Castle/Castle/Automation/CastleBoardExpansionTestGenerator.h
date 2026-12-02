@@ -18,7 +18,7 @@ public:
     FCastleGroundCell& Cell = Result.Cells.AddDefaulted_GetRef();
     Cell.Coordinate = Request.Origin + FIntVector(X,Y,0);
     Cell.Color = ECastleTileColor::Red;
-    Cell.Number = Request.GridSize.X;
+
    }
   }
   return Result;

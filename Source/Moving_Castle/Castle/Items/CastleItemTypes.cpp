@@ -1,6 +1,7 @@
 #include "Items/CastleItemTypes.h"
 
 #include "CastleBuildingDefinition.h"
+#include "CastleAffixTypes.h"
 #include "Moving_Castle.h"
 
 #define LOCTEXT_NAMESPACE "CastleItemTypes"
@@ -84,8 +85,8 @@ bool CastleRoomCards::ValidateTrait(const FCastleBuildingDescriptor& Card, FText
 		}
 		break;
 	case ECastleRoomTrait::SelfOrbiting:
-		if (Card.GetBuildingType() == ECastleBuildingType::CannonTower && Card.Level == 1 && Card.Number == 6
-			&& Card.TraitRemainingRounds >= 1 && Card.TraitRemainingRounds <= 6)
+		if (Card.GetBuildingType() == ECastleBuildingType::CannonTower && Card.Level == 1 && Card.Rarity == ECastleItemRarity::Legendary
+			&& Card.TraitRemainingRounds >= 1 && Card.TraitRemainingRounds <= 5)
 		{
 			return true;
 		}
@@ -101,7 +102,7 @@ bool CastleRoomCards::ValidateTrait(const FCastleBuildingDescriptor& Card, FText
 
 bool CastleRoomCards::HaveSameIdentity(const FCastleBuildingDescriptor& A, const FCastleBuildingDescriptor& B)
 {
-	return A.Definition == B.Definition && A.Color == B.Color && A.Number == B.Number && A.Level == B.Level
+	return A.Definition == B.Definition && A.Color == B.Color && A.Rarity == B.Rarity && A.Level == B.Level
 		&& A.RoomTrait == B.RoomTrait && A.TraitRemainingRounds == B.TraitRemainingRounds;
 }
 
@@ -117,9 +118,10 @@ bool FCastleWildcardRoomSpec::TryResolveOptions(
 		UE_LOG(LogMoving_Castle, Error, TEXT("万能卡选项配置无效：%s"), *Reason.ToString());
 		return false;
 	};
-	if (DefaultMinNumber < 1 || DefaultMaxNumber > 9 || DefaultMinNumber > DefaultMaxNumber)
+	const int32 MaxTier = CastleAffixRules::GetAffixValueForRarity(MaxRarity);
+	if (MaxTier == 0)
 	{
-		return Fail(LOCTEXT("WildcardDefaultRange", "默认数字范围必须满足 1 ≤ 最小值 ≤ 最大值 ≤ 9。"));
+		return Fail(LOCTEXT("WildcardMaxRarity", "万能卡稀有度上限必须为普通至传说。"));
 	}
 	if (DefinitionPool.IsEmpty())
 	{
@@ -158,23 +160,33 @@ bool FCastleWildcardRoomSpec::TryResolveOptions(
 		Candidate.Colors.Add(Color);
 	}
 
-	if (AllowedNumbers.IsEmpty())
+	// 仅含普通房的奖励没有稀有度选项。非法显式候选仍报错拒绝。
+	const bool bCanChooseFunction = Candidate.Definitions.ContainsByPredicate([](const UCastleBuildingDefinition* Definition)
 	{
-		for (int32 Number = DefaultMinNumber; Number <= DefaultMaxNumber; ++Number)
+		return Definition->BuildingType != ECastleBuildingType::NormalRoom;
+	});
+	if (!bCanChooseFunction && !AllowedRarities.IsEmpty())
+	{
+		return Fail(LOCTEXT("WildcardNormalRoomRarity", "普通房专用万能卡不得配置稀有度候选。"));
+	}
+	if (bCanChooseFunction && AllowedRarities.IsEmpty())
+	{
+		for (int32 Tier = 1; Tier <= MaxTier; ++Tier)
 		{
-			Candidate.Numbers.Add(Number);
+			Candidate.Rarities.Add(static_cast<ECastleItemRarity>(Tier));
 		}
 	}
 	else
 	{
-		for (const int32 Number : AllowedNumbers)
+		for (const ECastleItemRarity Rarity : AllowedRarities)
 		{
-			if (Number < 1 || Number > 9 || Candidate.Numbers.Contains(Number))
+			const int32 Tier = CastleAffixRules::GetAffixValueForRarity(Rarity);
+			if (Tier == 0 || Tier > MaxTier || Candidate.Rarities.Contains(Rarity))
 			{
-				return Fail(FText::Format(LOCTEXT("WildcardInvalidNumber", "数字 {0} 超出 1 至 9 的范围或重复配置。"),
-					FText::AsNumber(Number)));
+				return Fail(FText::Format(LOCTEXT("WildcardInvalidRarity", "稀有度 {0} 无效、超出上限或重复配置。"),
+					FText::AsNumber(static_cast<int32>(Rarity))));
 			}
-			Candidate.Numbers.Add(Number);
+			Candidate.Rarities.Add(Rarity);
 		}
 	}
 
@@ -183,17 +195,19 @@ bool FCastleWildcardRoomSpec::TryResolveOptions(
 }
 
 bool FCastleWildcardRoomOptions::TryMakeDescriptor(UCastleBuildingDefinition* Definition, const ECastleTileColor Color,
-	const int32 Number, FCastleBuildingDescriptor& OutDescriptor, FText& OutFailureReason) const
+	const ECastleItemRarity Rarity, FCastleBuildingDescriptor& OutDescriptor, FText& OutFailureReason) const
 {
 	OutDescriptor = {};
-	if (!IsValid(Definition) || !Definitions.Contains(Definition) || !Colors.Contains(Color) || !Numbers.Contains(Number))
+	const bool bValidRarity = IsValid(Definition) && (Definition->BuildingType == ECastleBuildingType::NormalRoom
+		? Rarity == ECastleItemRarity::None : Rarities.Contains(Rarity));
+	if (!IsValid(Definition) || !Definitions.Contains(Definition) || !Colors.Contains(Color) || !bValidRarity)
 	{
-		OutFailureReason = LOCTEXT("WildcardInvalidSelection", "请先选定本张万能卡允许的建筑、颜色和数字。");
-		UE_LOG(LogMoving_Castle, Warning, TEXT("万能卡确认失败：定义=%s，色值=%d，数字=%d。%s"),
-			*GetPathNameSafe(Definition), static_cast<int32>(Color), Number, *OutFailureReason.ToString());
+		OutFailureReason = LOCTEXT("WildcardInvalidSelection", "请先选定本张万能卡允许的建筑、颜色和稀有度。");
+		UE_LOG(LogMoving_Castle, Warning, TEXT("万能卡确认失败：定义=%s，色值=%d，稀有度=%d。%s"),
+			*GetPathNameSafe(Definition), static_cast<int32>(Color), static_cast<int32>(Rarity), *OutFailureReason.ToString());
 		return false;
 	}
-	if (!Definition->CreateDescriptor(1, Color, Number, OutDescriptor, OutFailureReason))
+	if (!Definition->CreateDescriptor(1, Color, Rarity, OutDescriptor, OutFailureReason))
 	{
 		UE_LOG(LogMoving_Castle, Error, TEXT("万能卡无法生成建筑定义 %s 的一级描述符：%s"),
 			*Definition->GetPathName(), *OutFailureReason.ToString());

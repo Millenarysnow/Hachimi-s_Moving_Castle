@@ -9,7 +9,6 @@
 
 class UStaticMesh;
 class UStaticMeshComponent;
-class UTextRenderComponent;
 
 /** 单个可独立生成、销毁和检查的棋盘地面格。 */
 UCLASS(Blueprintable)
@@ -18,7 +17,7 @@ class MOVING_CASTLE_API ACastleGroundTileActor : public AActor
 	GENERATED_BODY()
 
 public:
-	/** 创建地块、数字底牌和文字组件；构造时不创建导航几何。 */
+	/** 创建玩法色地块组件；构造时不创建导航几何。 */
 	ACastleGroundTileActor();
 
 	/**
@@ -29,7 +28,7 @@ public:
 	 */
 	bool InitializeGroundCell(const FCastleGroundCell& InGroundCell, float GroundTileSize, float LayerHeight);
 
-	/** 不销毁、不改数据和导航资格，只切换三类表现及地块的 Visibility 响应。 */
+	/** 不销毁、不改数据和导航资格，只切换地块表现及的 Visibility 响应。 */
 	void SetGroundPresentationHidden(bool bInHidden);
 
 	/** 返回该 Actor 对应的格子数据副本。 */
@@ -39,12 +38,6 @@ public:
 	/** 返回地块网格，供鼠标射线命中身份校验。 */
 	UStaticMeshComponent* GetTileMeshComponent() const { return TileMesh; }
 
-	/** 返回无碰撞的数字底牌网格。 */
-	UStaticMeshComponent* GetNumberPlateComponent() const { return NumberPlate; }
-
-	/** 返回格子数字文字组件。 */
-	UTextRenderComponent* GetNumberLabelComponent() const { return NumberLabel; }
-
 protected:
 	/** 地块 Actor 自己拥有的根节点和显示组件，棋盘管理器不再持有这些组件。 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="棋盘格|组件")
@@ -52,12 +45,6 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="棋盘格|组件")
 	TObjectPtr<UStaticMeshComponent> TileMesh;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="棋盘格|组件")
-	TObjectPtr<UStaticMeshComponent> NumberPlate;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="棋盘格|组件")
-	TObjectPtr<UTextRenderComponent> NumberLabel;
 
 	/** 生成器给出的格子属性由这个独立 Actor 保存。 */
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="棋盘格|数据")
@@ -68,12 +55,9 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMesh> PrototypeCubeMesh;
 
-	/** 世界地块响应固定日光，数字底板独立使用不受光的材质。 */
+	/** 地块材质使用棋盘的玩法色并响应固定日光。 */
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInterface> PrototypeMaterial;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInterface> NumberPlateMaterial;
 
 	bool bInitialized = false;
 };

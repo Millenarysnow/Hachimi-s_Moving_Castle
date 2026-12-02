@@ -30,7 +30,7 @@ namespace CastleMergeTests
 				FCastleGroundCell Cell;
 				Cell.Coordinate = FIntVector(X, Y, 0);
 				Cell.Color = ECastleTileColor::Red;
-				Cell.Number = 3;
+
 				Ground.Cells.Add(Cell);
 			}
 		}
@@ -67,7 +67,7 @@ bool FCastleRealBuildingMergeTest::RunTest(const FString& Parameters)
 	ACastleBoard* Board = CastleMergeTests::MakeBoard(World, Definition);
 	FCastleBuildingDescriptor Card;
 	FText Reason;
-	Definition->CreateDescriptor(1, ECastleTileColor::Red, 3, Card, Reason);
+	Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Reason);
 	ACastleBuildingBase* First = Board->PlaceBuilding(FIntVector::ZeroValue, Card, false, Reason);
 	if (!TestNotNull(TEXT("放置真实一级箭塔"), First)) { return false; }
 	if (!CastleBuildingTests::CompletePlacement(First)) { AddError(TEXT("原有一级箭塔飞入失败。")); return false; }
@@ -154,7 +154,7 @@ bool FCastleChainBuildingMergeTest::RunTest(const FString& Parameters)
 	ACastleBoard* Board = CastleMergeTests::MakeBoard(World, Definition);
 	FCastleBuildingDescriptor Card;
 	FText Reason;
-	Definition->CreateDescriptor(2, ECastleTileColor::Red, 3, Card, Reason);
+	Definition->CreateDescriptor(2, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Reason);
 	ACastleBuildingBase* Upper = Board->PlaceBuilding(FIntVector(0, 1, 0), Card, false, Reason);
 	Card.Level = 1;
 	ACastleBuildingBase* Lower = Board->PlaceBuilding(FIntVector::ZeroValue, Card, false, Reason);
@@ -209,7 +209,7 @@ bool FCastleDeferredPlacementMergeTest::RunTest(const FString& Parameters)
 	ACastleBoard* Board = CastleMergeTests::MakeBoard(World, Definition);
 	FCastleBuildingDescriptor Card;
 	FText Reason;
-	Definition->CreateDescriptor(1, ECastleTileColor::Red, 3, Card, Reason);
+	Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Reason);
 	ACastleBuildingBase* Earlier = Board->PlaceBuilding(FIntVector::ZeroValue, Card, false, Reason);
 	ACastleBuildingBase* Later = Board->PlaceBuilding(FIntVector(1, 0, 0), Card, true, Reason);
 	if (!TestNotNull(TEXT("较早放置的建筑存在"), Earlier) || !TestNotNull(TEXT("要求自动合成的新建筑存在"), Later)) { return false; }
@@ -241,7 +241,7 @@ bool FCastleCancelledPlacementMergeTest::RunTest(const FString& Parameters)
 	ACastleBoard* Board = CastleMergeTests::MakeBoard(World, Definition);
 	FCastleBuildingDescriptor Card;
 	FText Reason;
-	Definition->CreateDescriptor(1, ECastleTileColor::Red, 3, Card, Reason);
+	Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Reason);
 	ACastleBuildingBase* First = Board->PlaceBuilding(FIntVector::ZeroValue, Card, false, Reason);
 	CastleBuildingTests::CompletePlacement(First);
 	ACastleBuildingBase* Cancelled = Board->PlaceBuilding(FIntVector(1, 0, 0), Card, true, Reason);

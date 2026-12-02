@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CastleShopBenchSlotWidget.h"
+#include "CastleAffixTypes.h"
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Castle/UI/Common/CastleHUDCardArt.h"
@@ -95,8 +96,18 @@ bool UCastleShopBenchSlotWidget::ConfigureBenchSlot(const int32 InSlotIndex, con
 	CardFrames->SetVisibility(ESlateVisibility::HitTestInvisible);
 	SlotEmptyBg->SetVisibility(ESlateVisibility::Collapsed);
 	CardThumbs->SetVisibility(ESlateVisibility::HitTestInvisible);
-	CardBadgeText->SetText(FText::Format(NSLOCTEXT("CastleShopBench", "CardBadge", "{0}·Lv{1}"),
-		FText::AsNumber(Card->Number), FText::AsNumber(Card->Level)));
+	// 标签色表示稀有度，玩法色卡框仍独立由旧切图提供。
+	FLinearColor RarityColor = FLinearColor::White;
+	const bool bHasAffix = CastleAffixRules::DoesBuildingHaveAffix(Card->GetBuildingType());
+	if (bHasAffix && !CastleAffixRules::TryGetRarityFrameColor(Card->Rarity, RarityColor))
+	{
+		UE_LOG(LogMoving_Castle, Error, TEXT("卡牌 %s 的稀有度配色无效。"), *GetPathNameSafe(Card->Definition.Get()));
+		return false;
+	}
+	CardBadgeText->SetColorAndOpacity(FSlateColor(RarityColor));
+	CardBadgeText->SetText(bHasAffix
+		? FText::Format(INVTEXT("{0} · Lv{1}"), CastleAffixRules::GetAffixValueForRarity(Card->Rarity), Card->Level)
+		: FText::Format(INVTEXT("Lv{0}"), Card->Level));
 	CardBadgeText->SetVisibility(ESlateVisibility::HitTestInvisible);
 
 	if (bCanQuoteSell)

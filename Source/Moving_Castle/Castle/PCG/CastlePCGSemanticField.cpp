@@ -70,8 +70,8 @@ FCastlePCGBoardQuery::FCastlePCGBoardQuery(const ACastleBoard& Board,
 			}
 			Data->Layout = Building.HachimisLayout;
 			Data->BuildingCellCount = Building.GetOccupiedCoordinates().Num();
-			Data->Color = static_cast<uint8>(Building.GetBuildingColor());
-			Data->Number = Building.GetBuildingNumber();
+			Data->Color = Building.GetBuildingColor();
+			Data->BuildingType = Building.GetBuildingType();
 			Data->bRoom = Data->Layout && Building.IsNormalRoom();
 			Data->BoardYaw = (Board.GetActorQuat().Inverse() * Building.GetActorQuat()).Rotator().Yaw;
 		}

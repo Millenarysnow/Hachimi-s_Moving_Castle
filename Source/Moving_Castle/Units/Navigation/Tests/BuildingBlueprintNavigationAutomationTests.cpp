@@ -70,8 +70,7 @@ namespace BuildingBlueprintNavigationTests
 						FCastleGroundCell Ground;
 						Test->TestTrue(TEXT("真实关卡所有地面均为合法颜色与 1～9 数字"),
 							Board->TryGetGroundCell(Board->GridOrigin + FIntVector(X, Y, 0), Ground)
-							&& CastleTileColors::IsPlayable(Ground.Color)
-							&& Ground.Number >= 1 && Ground.Number <= 9);
+							&& CastleTileColors::IsPlayable(Ground.Color));
 					}
 				}
 				if (!Test->TestTrue(TEXT("开局第一种卡牌是已初始化普通房间"), Board->PrototypePalette.IsValidIndex(0)
@@ -80,7 +79,7 @@ namespace BuildingBlueprintNavigationTests
 				FCastleGroundCell OriginGround;
 				if (!Test->TestTrue(TEXT("真实关卡包含原点地面"), Board->TryGetGroundCell(Board->GridOrigin, OriginGround))) { return true; }
 				Test->TestTrue(TEXT("开局普通房间卡直接采用原点地面属性且固定一级"),
-					Board->PrototypePalette[0].Color == OriginGround.Color && Board->PrototypePalette[0].Number == OriginGround.Number
+					Board->PrototypePalette[0].Color == OriginGround.Color
 					&& Board->PrototypePalette[0].Level == 1);
 
 				UCastleBuildingDefinition* Definition = LoadObject<UCastleBuildingDefinition>(nullptr,
@@ -98,7 +97,7 @@ namespace BuildingBlueprintNavigationTests
 
 					FCastleBuildingDescriptor Card;
 					FText Failure;
-					if (!Definition->CreateDescriptor(1, Cell.Color, Cell.Number, Card, Failure))
+					if (!Definition->CreateDescriptor(1, Cell.Color, ECastleItemRarity::Rare, Card, Failure))
 					{
 						Test->AddError(Failure.ToString());
 						return true;

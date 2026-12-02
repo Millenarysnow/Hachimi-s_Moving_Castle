@@ -94,7 +94,7 @@ namespace
 				Center - Board.GetActorForwardVector() * Board.CellSize * 2.0, Center, Target))) { return; }
 			const auto* Side = Board.FindTowerSideCell(Target.Cell, Target.Face);
 			if (!Test.TestTrue(TEXT("一级房牌面匹配实际塔格"), Side && Normal && Normal->CreateDescriptor(
-				1, ECastleTileColor::Red, Side->Number, OneCell, Reason))) { return; }
+				1, ECastleTileColor::Red, ECastleItemRarity::None, OneCell, Reason))) { return; }
 			auto* Placed = Board.PlaceBuildingAtCursor(Target, OneCell, false, Reason);
 			if (!Test.TestTrue(TEXT("正式建造面登记一格"), CastleBuildingTests::CompletePlacement(Placed))) { return; }
 			Test.TestEqual(TEXT("只统计棋盘上已建造的一格"), Director.GetOwnedRoomCount(), 1);
@@ -186,7 +186,7 @@ namespace
 			const auto* ExtraSide = Board.FindTowerSideCell(Extra.Cell, Extra.Face);
 			if (!Test.TestNotNull(TEXT("满级顶层侧格"), ExtraSide)) { return; }
 			FCastleBuildingDescriptor ExtraCard = OneCell;
-			ExtraCard.Number = ExtraSide->Number;
+			ExtraCard.Rarity = ECastleItemRarity::None;
 			if (!Test.TestTrue(TEXT("通过真实建造达到500格"), CastleBuildingTests::FillRoomCells(
 				Board, *Placed, OneCell, 500, Reason, Extra.AdjacentCell)))
 			{

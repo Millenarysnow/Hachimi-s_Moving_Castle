@@ -82,13 +82,13 @@ bool FCastleShopTest::RunTest(const FString& Parameters)
 	FCastleBuildingDescriptor Purchased;
 	TestTrue(TEXT("购买所得卡牌进入背包"), Board->PrototypeBackpack->TryGetItemAt(0, Purchased));
 	TestTrue(TEXT("购买的卡牌和商品完全相同"), Purchased.Definition == FirstOffers[0].Descriptor.Definition
-		&& Purchased.Number == FirstOffers[0].Descriptor.Number && Purchased.Color == FirstOffers[0].Descriptor.Color);
+		&& Purchased.Rarity == FirstOffers[0].Descriptor.Rarity && Purchased.Color == FirstOffers[0].Descriptor.Color);
 
 	Shop->CloseShop();
 	TestFalse(TEXT("商店关闭时拒绝交易"), Shop->TryBuyOffer(1, Reason));
 	TestTrue(TEXT("可以重新打开商店"), Shop->TryOpenShop(Reason));
 	TestTrue(TEXT("重开保留售罄槽位"), Shop->GetOffers()[0].bSold);
-	TestEqual(TEXT("重开不修改商品"), Shop->GetOffers()[1].Descriptor.Number, FirstOffers[1].Descriptor.Number);
+	TestEqual(TEXT("重开不修改商品"), Shop->GetOffers()[1].Descriptor.Rarity, FirstOffers[1].Descriptor.Rarity);
 
 	Board->PrototypeBackpack->TrySetCapacity(1, Reason);
 	const int32 GoldBeforeFull = Economy->GetGold();
@@ -108,7 +108,7 @@ bool FCastleShopTest::RunTest(const FString& Parameters)
 	for (int32 Index = 0; Index < 2; ++Index)
 	{
 		TestTrue(TEXT("向建筑栏添加一张一级卡"), Board->PrototypeBackpack->TryAddBuilding(
-			Board->FindBuildingDefinition(ECastleBuildingType::ArcherTower), 1, ECastleTileColor::Red, 3, AddedIndex, Reason));
+			Board->FindBuildingDefinition(ECastleBuildingType::ArcherTower), 1, ECastleTileColor::Red, ECastleItemRarity::Rare, AddedIndex, Reason));
 	}
 	Shop->RoomLimit = 2;
 	TestEqual(TEXT("库存卡不计入场内房间总量"), Shop->GetOwnedRoomCount(), 0);
@@ -122,8 +122,8 @@ bool FCastleShopTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("刷新后全部可购买"), Offer.bSold);
 		TestTrue(TEXT("所有商品使用一级类"), Offer.Descriptor.Level == 1);
 		TestTrue(TEXT("所有房间均为合法颜色与 1～9 数字"), CastleTileColors::IsPlayable(Offer.Descriptor.Color)
-			&& Offer.Descriptor.Number >= 1 && Offer.Descriptor.Number <= 9);
-		TestEqual(TEXT("所有一级房间使用统一买价"), Offer.Price, 5 + Offer.Descriptor.Number * 2);
+			&& Offer.Descriptor.Rarity <= ECastleItemRarity::Uncommon);
+		TestEqual(TEXT("所有一级房间使用统一买价"), Offer.Price, 5 + static_cast<int32>(Offer.Descriptor.Rarity) * 2);
 	}
 	// 即使卖出能释放容量，也必须先保证收款不会溢出，不能先删除卡牌再发现无法入账。
 	Economy->TryAddGold(MAX_int32 - Economy->GetGold(), Reason);
@@ -169,7 +169,7 @@ bool FCastleShopConstructionTest::RunTest(const FString& Parameters)
 	const FCastleBuildingDescriptor Card = Shop->GetOffers()[0].Descriptor;
 	FCastleGroundCell Cell;
 	Cell.Color = Card.Color;
-	Cell.Number = Card.Number;
+
 	FCastleGroundGenerationResult Ground;
 	Ground.Cells.Add(Cell);
 	TestTrue(TEXT("棋盘接收与商品匹配的测试地面"), Board->ApplyGroundGenerationResult(Ground, Reason));
@@ -192,7 +192,7 @@ bool FCastleShopConstructionTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("放置消耗背包卡牌"), Board->PrototypeBackpack->GetItemCount(), 0);
 	TestEqual(TEXT("场上新增一个占用格"), Board->GetOccupiedRoomCellCount(), 1);
-	TestTrue(TEXT("Actor 保留购买的随机属性"), Placed->GetBuildingColor() == Card.Color && Placed->GetBuildingNumber() == Card.Number);
+	TestTrue(TEXT("Actor 保留购买的随机属性"), Placed->GetBuildingColor() == Card.Color && Placed->GetHighestCellRarity() == Card.Rarity);
 	TestEqual(TEXT("建成后增加场内总量"), Shop->GetOwnedRoomCount(), 1);
 	return true;
 }
@@ -227,7 +227,7 @@ bool FCastleShopGenerationTest::RunTest(const FString& Parameters)
 	{
 		TestTrue(TEXT("相同种子可复现完整商品"), Offers[Index].Descriptor.Definition == TwinOffers[Index].Descriptor.Definition
 			&& Offers[Index].Descriptor.Color == TwinOffers[Index].Descriptor.Color
-			&& Offers[Index].Descriptor.Number == TwinOffers[Index].Descriptor.Number
+			&& Offers[Index].Descriptor.Rarity == TwinOffers[Index].Descriptor.Rarity
 			&& Offers[Index].Price == TwinOffers[Index].Price);
 	}
 	Economy->TryAddGold(100, Reason);
@@ -240,7 +240,7 @@ bool FCastleShopGenerationTest::RunTest(const FString& Parameters)
 	Board->BuildingDefinitions = OriginalDefinitions;
 	TestTrue(TEXT("修复商品池后刷新可成功"), Shop->TryRefreshOffers(Reason));
 	Twin->TryRefreshOffers(Reason);
-	TestEqual(TEXT("失败刷新不消耗随机流"), Shop->GetOffers()[0].Descriptor.Number, Twin->GetOffers()[0].Descriptor.Number);
+	TestEqual(TEXT("失败刷新不消耗随机流"), Shop->GetOffers()[0].Descriptor.Rarity, Twin->GetOffers()[0].Descriptor.Rarity);
 
 	UCastleSimpleCardPricing* Pricing = NewObject<UCastleSimpleCardPricing>();
 	FCastleBuildingDescriptor InvalidCard = Offers[0].Descriptor;
@@ -250,7 +250,7 @@ bool FCastleShopGenerationTest::RunTest(const FString& Parameters)
 	FCastleBuildingDescriptor Archer;
 	Archer.Definition = Board->FindBuildingDefinition(ECastleBuildingType::ArcherTower);
 	Archer.Color = ECastleTileColor::Blue;
-	Archer.Number = 3;
+	Archer.Rarity = ECastleItemRarity::Rare;
 	Archer.Level = 2;
 	TestTrue(TEXT("有效卡牌可通过接口报价"), ICastleCardPricing::Execute_TryCalculatePrice(Pricing, Archer, ECastleCardPriceKind::Buy, Price, Reason));
 	TestEqual(TEXT("数字和等级参与测试买价"), Price, 21);
@@ -294,7 +294,7 @@ bool FCastleDirectorFoundationTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("失败仍保留完整旧商品"), Shop->GetOffers().Num(), PreviousOffers.Num());
 	for (int32 Index = 0; Index < PreviousOffers.Num(); ++Index)
 	{
-		TestEqual(TEXT("失败保留每槽数字"), Shop->GetOffers()[Index].Descriptor.Number, PreviousOffers[Index].Descriptor.Number);
+		TestEqual(TEXT("失败保留每槽数字"), Shop->GetOffers()[Index].Descriptor.Rarity, PreviousOffers[Index].Descriptor.Rarity);
 		TestEqual(TEXT("失败保留每槽颜色"), Shop->GetOffers()[Index].Descriptor.Color, PreviousOffers[Index].Descriptor.Color);
 		TestEqual(TEXT("失败保留每槽报价"), Shop->GetOffers()[Index].Price, PreviousOffers[Index].Price);
 	}
@@ -303,7 +303,7 @@ bool FCastleDirectorFoundationTest::RunTest(const FString& Parameters)
 	Twin->TryRefreshOffersForReward(Reason);
 	for (int32 Index = 0; Index < 6; ++Index)
 	{
-		TestEqual(TEXT("失败不消耗正式随机流数字"), Shop->GetOffers()[Index].Descriptor.Number, Twin->GetOffers()[Index].Descriptor.Number);
+		TestEqual(TEXT("失败不消耗正式随机流数字"), Shop->GetOffers()[Index].Descriptor.Rarity, Twin->GetOffers()[Index].Descriptor.Rarity);
 		TestEqual(TEXT("失败不消耗正式随机流颜色"), Shop->GetOffers()[Index].Descriptor.Color, Twin->GetOffers()[Index].Descriptor.Color);
 	}
 	TestFalse(TEXT("非正房间上限被拒绝"), Shop->TrySetRoomLimit(0, Reason));

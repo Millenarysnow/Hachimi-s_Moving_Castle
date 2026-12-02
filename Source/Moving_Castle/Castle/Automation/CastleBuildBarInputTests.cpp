@@ -270,7 +270,9 @@ namespace
 				Test.TestTrue(TEXT("切角框使用真实卡牌色"), Frame && ExpectedFrame
 					&& GetNameSafe(Frame->GetBrush().GetResourceObject()) == *ExpectedFrame);
 				Test.TestTrue(TEXT("数字与等级保持可见且与卡牌一致"), Area->IsVisible() && Stats->IsVisible()
-					&& Stats->GetText().EqualTo(FText::Format(NSLOCTEXT("CastleBuildBar", "CardStats", "{0} · Lv{1}"), Card.Number, Card.Level)));
+					&& Stats->GetText().EqualTo((Card.Rarity == ECastleItemRarity::None
+						? FText::Format(INVTEXT("Lv{0}"), Card.Level)
+						: FText::Format(INVTEXT("{0} · Lv{1}"), static_cast<int32>(Card.Rarity), Card.Level))));
 			}
 			return true;
 		}

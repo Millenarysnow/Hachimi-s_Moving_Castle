@@ -33,23 +33,22 @@ namespace
 }
 
 bool UCastleSupportTowerSubsystem::LaunchBalloon(ACastleBuildingBase& Source, ACastleBoard& Board,
-	const UCastleSupportTowerData& Data, const int64 Number)
+	const UCastleSupportTowerData& Data, const int64 AffixValue)
 {
 	FBalloon Flight;
 	Flight.Source = &Source;
 	Flight.Board = &Board;
 	Flight.Level = Source.GetBuildingLevel();
 	// 落地减速直接使用有效数字百分比，先拒绝会产生零或负速度的配置。
-	if (Number < 1 || Number >= 100)
+	if (AffixValue < 1 || AffixValue >= 100)
 	{
-		UE_LOG(LogMoving_Castle, Error, TEXT("空投塔 %s 的有效数字 %lld 会产生无效减速倍率。"), *Source.GetPathName(), Number);
+		UE_LOG(LogMoving_Castle, Error, TEXT("空投塔 %s 的有效词条值 %lld 会产生无效减速倍率。"), *Source.GetPathName(), AffixValue);
 		return false;
 	}
-	Flight.Number = static_cast<int32>(Number);
+	Flight.AffixValue = static_cast<int32>(AffixValue);
 	Flight.Color = Source.GetBuildingColor();
 	Flight.Health = Data.BalloonHealth;
 	const TArray<FIntVector> Cells = Source.GetOccupiedCoordinates();
-	Flight.Sum = Flight.Number * Cells.Num();
 	// 从最高层字典序最前的占格上方起飞，不从大模型中心的缝隙起飞。
 	FIntVector AnchorCell = Cells[0];
 	for (const FIntVector& Cell : Cells)
@@ -227,8 +226,8 @@ bool UCastleSupportTowerSubsystem::ApplyLanding(const FBalloon& Flight, FMassEnt
 	const double ImpactRadius = Data.LandingRadius + Flight.ExtraImpactRadius;
 	const double ImpactRadiusSquared = FMath::Square(ImpactRadius);
 	const double Now = GetWorld()->GetTimeSeconds();
-	const float Damage = Flight.Number * GetTowerDamageMultiplier(Source);
-	const float SpeedAfterSlow = 1.0f - Flight.Number * 0.01f;
+	const float Damage = Flight.AffixValue * GetTowerDamageMultiplier(Source);
+	const float SpeedAfterSlow = 1.0f - Flight.AffixValue * 0.01f;
 	int32 EnemiesHit = 0;
 	for (FCastleSupportUnit& Enemy : Enemies)
 	{
@@ -240,7 +239,7 @@ bool UCastleSupportTowerSubsystem::ApplyLanding(const FBalloon& Flight, FMassEnt
 		if (Enemy.Health > 0.0f) { MovementModifiers.Add({Enemy.Handle.Entity, SpeedAfterSlow, Now + SlowSeconds}); }
 	}
 	UE_LOG(LogMoving_Castle, Display, TEXT("空投塔 Lv%d %s 落地：命中 %d 个敌人，单体伤害 %.2f、减速 %d%%，数字和 %d。"),
-		Flight.Level, *Source.GetName(), EnemiesHit, Damage, Flight.Number, Flight.Sum);
+		Flight.Level, *Source.GetName(), EnemiesHit, Damage, Flight.AffixValue, Flight.AffixValue);
 	// 地面圆与柱体共用颜色和显示时长。柱体上下各画一个半径，仅示意范围。
 	const FColor DebugColor = FlightTint(Flight.Color).ToFColor(true);
 	const FVector DebugVerticalExtent = FVector::UpVector * ImpactRadius;
@@ -249,7 +248,7 @@ bool UCastleSupportTowerSubsystem::ApplyLanding(const FBalloon& Flight, FMassEnt
 	DrawDebugCylinder(GetWorld(), Flight.Landing - DebugVerticalExtent, Flight.Landing + DebugVerticalExtent,
 		ImpactRadius, 40, DebugColor, false, 2.0f, 0, 12.0f);
 	if (Flight.Level == 1) { return true; }
-	const float PercentMultiplier = 1.0f + Flight.Sum * 0.01f;
+	const float PercentMultiplier = 1.0f + Flight.AffixValue * 0.01f;
 	if (Flight.Color == ECastleTileColor::Red || Flight.Color == ECastleTileColor::Yellow)
 	{
 		int32 Towers = 0;
@@ -272,7 +271,7 @@ bool UCastleSupportTowerSubsystem::ApplyLanding(const FBalloon& Flight, FMassEnt
 			++Towers;
 		}
 		if (Flight.Color == ECastleTileColor::Yellow) { FlightModifiers.Add({PercentMultiplier, Now + BuffSeconds}); }
-		UE_LOG(LogMoving_Castle, Display, TEXT("空投塔 %s：%d 座塔获得 %d%% 的 10 秒增益。"), *Source.GetName(), Towers, Flight.Sum);
+		UE_LOG(LogMoving_Castle, Display, TEXT("空投塔 %s：%d 座塔获得 %d%% 的 10 秒增益。"), *Source.GetName(), Towers, Flight.AffixValue);
 	}
 	if (Flight.Level >= 3 && !FireAdjacentAttacks(Flight, Enemies)) { return false; }
 	TArray<FCastleSupportUnit> NPCs;
@@ -288,11 +287,11 @@ bool UCastleSupportTowerSubsystem::ApplyLanding(const FBalloon& Flight, FMassEnt
 				++People;
 			}
 		}
-		UE_LOG(LogMoving_Castle, Display, TEXT("空投塔 %s：%d 名人员获得 %d%% 的 10 秒移速增益。"), *Source.GetName(), People, Flight.Sum);
+		UE_LOG(LogMoving_Castle, Display, TEXT("空投塔 %s：%d 名人员获得 %d%% 的 10 秒移速增益。"), *Source.GetName(), People, Flight.AffixValue);
 	}
 	// 先观察原本在途的人员再招募，不能把刚落地的新兵算作应离开原路线的一员。
 	if (Flight.Level == 4 && !RallyNPCs(Manager, Source, Flight.Landing, NPCs)) { return false; }
-	return Flight.Color != ECastleTileColor::Blue || RecruitNPCs(Manager, Source, Flight.Landing, Flight.Sum % 10);
+	return Flight.Color != ECastleTileColor::Blue || RecruitNPCs(Manager, Source, Flight.Landing, Flight.AffixValue);
 }
 
 bool UCastleSupportTowerSubsystem::FireAdjacentAttacks(const FBalloon& Flight, const TArray<FCastleSupportUnit>& Enemies) const
@@ -334,6 +333,14 @@ bool UCastleSupportTowerSubsystem::FireAdjacentAttacks(const FBalloon& Flight, c
 		ACastleBuildingBase* Weapon = Type == ECastleBuildingType::ArcherTower || Type == ECastleBuildingType::CannonTower
 			? Neighbor : CannonByAmmo.FindRef(Neighbor);
 		if (!Weapon) { continue; }
+		// 词条值整除后为零时只记录提示，禁止向投射物系统提交零伤害。
+		const int64 HalfAffix = Neighbor->GetEffectiveAffixValue() / 2;
+		if (HalfAffix == 0)
+		{
+			UE_LOG(LogMoving_Castle, Warning, TEXT("空投塔 %s 的邻居 %s 词条值折半为 0，跳过落点协击。"),
+				*Source->GetPathName(), *Neighbor->GetPathName());
+			continue;
+		}
 		const auto* Data = Weapon->GetBuildingDefinition()->AttackData.Get();
 		const FCastleTowerAttackLevelData* Level = Data ? Data->FindLevel(Weapon->GetBuildingLevel()) : nullptr;
 		if (!Level || !Data->ProjectileConfiguration)
@@ -358,8 +365,8 @@ bool UCastleSupportTowerSubsystem::FireAdjacentAttacks(const FBalloon& Flight, c
 		FCastleMassHomingProjectileSpawn Shot;
 		Shot.Target = Target->Handle;
 		Shot.Origin = Muzzle;
-		// 不走原建筑触发或弹药库联动，避免连锁及总伤害串入；伤害精确取本邻居卡面的一半。
-		Shot.Damage = static_cast<float>((Neighbor->GetEffectiveBuildingNumber() / 2) * Firepower);
+		// 不走原建筑触发或弹药库联动，避免连锁及总伤害串入；伤害按本邻居有效词条值折半取整。
+		Shot.Damage = static_cast<float>(HalfAffix * Firepower);
 		TArray<FCastleMassUnitHandle> Projectiles;
 		FText Reason;
 		if (!Units->SpawnHomingProjectiles(Data->ProjectileConfiguration, {Shot}, Projectiles, Reason))

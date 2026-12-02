@@ -3,6 +3,7 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "CastleAffixTypes.h"
 #include "Castle/Director/CastleDirectorTypes.h"
 #include "Castle/Combat/CastleCombatTypes.h"
 #include "CastleDirectorSubsystem.generated.h"
@@ -59,7 +60,8 @@ public:
 	/** 阶段门控保证上场战斗的受击增益不会泄漏到下一场。 */
 	bool IsFirstTowerDamageTriggeredInBattle() const { return Phase == ECastleDirectorPhase::Battle && bFirstTowerDamageInBattle; }
 	/** 本局已解锁的出牌数字上限，供功能塔领奖及万能卡共用。 */
-	int32 GetCurrentMaxShopNumber() const;
+	ECastleItemRarity GetCurrentMaxShopRarity() const;
+	const FCastleShopRarityWeights& GetCurrentShopRarityWeights() const;
 	int32 GetRunNPCCount() const { return RunNPCCount; }
 	bool AddRunNPCCount(int32 Delta, FText& OutReason);
 	void ClaimTowerUpgradeReward(int32 Index);

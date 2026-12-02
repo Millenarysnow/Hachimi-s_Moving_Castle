@@ -41,7 +41,7 @@ struct MOVING_CASTLE_API FCastleBuildingLevelDefinition
 
 /**
  * 一种建筑唯一的共享定义。
- * 放置、合成、背包和商店均保存此资产的引用以及卡牌等级、颜色、数字。
+ * 放置、合成、背包和商店均保存此资产的引用以及卡牌等级、颜色、稀有度。
  * 修改某级生成类或对应等级蓝图后，场上建筑与卡片预览都在下次生成时使用相同配置。
  */
 UCLASS(BlueprintType)
@@ -90,7 +90,7 @@ public:
 
 	/** 创建携带本资产引用的卡牌，所有入口使用同一份描述校验。 */
 	UFUNCTION(BlueprintCallable, Category = "移动城堡|建筑定义")
-	bool CreateDescriptor(int32 InLevel, ECastleTileColor Color, int32 Number,
+	bool CreateDescriptor(int32 InLevel, ECastleTileColor Color, ECastleItemRarity Rarity,
 		FCastleBuildingDescriptor& OutDescriptor, FText& OutFailureReason) const;
 
 #if WITH_EDITOR

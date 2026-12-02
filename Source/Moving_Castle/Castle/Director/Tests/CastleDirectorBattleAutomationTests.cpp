@@ -133,7 +133,7 @@ public:
 				Card.Definition = Board->FindBuildingDefinition(Types[Index]);
 				Card.Level = Index == 2 ? 4 : 1;
 				Card.Color = Cell->Color;
-				Card.Number = Cell->Number;
+				Card.Rarity = ECastleItemRarity::None;
 				ACastleBuildingBase* Placed = Board->PlaceBuildingAtCursor(Target, Card, false, Reason);
 				if (!Test->TestNotNull(TEXT("在塔侧放置正式导航建筑"), Placed)) { Test->AddError(Reason.ToString()); return true; }
 				if (Index == 0)
@@ -150,8 +150,7 @@ public:
 				if (!Test->TestNotNull(TEXT("双门外各有站立房间"), DoorRoom)) { return true; }
 				// 西南角是第二个可点击的弓箭塔，与门外箭塔分格且不同卡，避免合并或与隐式门点重合。
 				BridgeCard.Definition = Board->FindBuildingDefinition(Side == -1 ? ECastleBuildingType::ArcherTower : ECastleBuildingType::NormalRoom);
-				BridgeCard.Number = DoorRoom->GetBuildingNumber();
-				if (Side == -1 && BridgeCard.Color == DoorRoom->GetBuildingColor()) { BridgeCard.Number = BridgeCard.Number % 9 + 1; }
+				BridgeCard.Rarity = ECastleItemRarity::None;
 				FCastleGridCursorTarget Corner;
 				Corner.bValid = true;
 				Corner.Surface = ECastleGridCursorSurface::Building;

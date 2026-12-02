@@ -117,15 +117,15 @@ void ACastleBuildingTriggerDemo::BeginPlay()
 		FCastleGroundCell& Cell = Ground.Cells.AddDefaulted_GetRef();
 		Cell.Coordinate = FIntVector(X, 0, 0);
 		Cell.Color = ECastleTileColor::Red;
-		Cell.Number = 3;
+
 	}
 	FText Failure;
 	if (!Board->ApplyGroundGenerationResult(Ground, Failure)) { Fail(Failure); return; }
 	FCastleBuildingDescriptor Card;
-	if (!A->CreateDescriptor(2, ECastleTileColor::Red, 3, Card, Failure)) { Fail(Failure); return; }
+	if (!A->CreateDescriptor(2, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Failure)) { Fail(Failure); return; }
 	Buildings.Add(Board->PlaceBuilding(FIntVector::ZeroValue, Card, false, Failure));
 	if (!Buildings.Last()) { Fail(Failure); return; }
-	if (!B->CreateDescriptor(1, ECastleTileColor::Red, 3, Card, Failure)) { Fail(Failure); return; }
+	if (!B->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Failure)) { Fail(Failure); return; }
 	Buildings.Add(Board->PlaceBuilding(FIntVector(2, 0, 0), Card, false, Failure));
 	if (!Buildings.Last()) { Fail(Failure); return; }
 	UCastleFarmEffectComponent* FarmEffect = Cast<UCastleFarmEffectComponent>(Buildings.Last()->BuildingEffect);

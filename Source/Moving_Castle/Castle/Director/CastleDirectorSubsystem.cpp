@@ -141,17 +141,6 @@ bool UCastleDirectorSubsystem::StartDirector(FText& OutReason)
 	}
 	// MainMap 的开局依赖主塔侧格；旧地图仍可以显式使用地面格。
 	if (!Board->ValidatePlacementSurface(OutReason)) { return false; }
-	// 棋盘先生成开局侧格和手牌，导演在发布节点前核对完整四档配置。
-	for (int32 Tier = 0; Tier < Config->TowerLevels.Num(); ++Tier)
-	{
-		if (Board->TowerMaxNumberByTier.Num() != 4 || Board->TowerMaxNumberByTier[Tier] != Config->TowerLevels[Tier].MaxShopNumber)
-		{
-			OutReason = FText::FromString(FString::Printf(TEXT("棋盘 %s 的 Lv%d 数字上限与导演资产 %s 不一致。"),
-				*Board->GetPathName(), Tier + 1, *Config->GetPathName()));
-			UE_LOG(LogMoving_Castle, Error, TEXT("%s"), *OutReason.ToString());
-			return false;
-		}
-	}
 	Tower = GetWorld()->GetSubsystem<UCastleMainTowerSubsystem>()->GetRegisteredMainTower();
 	Controller = Cast<ACastlePlayerController>(GetWorld()->GetFirstPlayerController());
 	if (!IsValid(Tower) || !IsValid(Controller) || !Controller->IsLocalController())
@@ -180,7 +169,7 @@ bool UCastleDirectorSubsystem::StartDirector(FText& OutReason)
 	TArray<TObjectPtr<ACastleDirectorNodeActor>> Candidates;
 	if (!PrepareNodes(1, Candidates, OutReason)) { return false; }
 	if (!Controller->GetShop()->TrySetRoomLimit(Initial.RoomLimit, OutReason)
-		|| !Controller->GetShop()->TrySetOfferNumberRange(1, Initial.MaxShopNumber, OutReason)
+		|| !Controller->GetShop()->TrySetOfferRarityWeights(Initial.RarityWeights, OutReason)
 		|| !Tower->SetTowerBalloonTier(Initial.BalloonCount, Initial.BaseMaxHealth, true, OutReason)
 		|| !Controller->MountDirectorItemHUD(Board->PrototypeBackpack, true, OutReason))
 	{
@@ -1049,9 +1038,9 @@ bool UCastleDirectorSubsystem::PrepareCopyRewardCards(TArray<ACastleBuildingBase
 		const ACastleBuildingBase* Source = Buildings[Random.RandRange(0, Buildings.Num() - 1)];
 		const UCastleBuildingDefinition* Definition = Source->GetBuildingDefinition();
 		FCastleBuildingDescriptor Card;
-		// 用原资产重新创建一级描述，保留色号。CreateDescriptor 校验牌面，新描述的特质及轮数均为空。
+		// 用原资产重新创建一级描述，保留颜色及最高占格稀有度。CreateDescriptor 校验牌面，新描述的特质及轮数均为空。
 		if (!IsValid(Definition) || Definition->BuildingType != Source->GetBuildingType()
-			|| !Definition->CreateDescriptor(1, Source->GetBuildingColor(), Source->GetBuildingNumber(), Card, OutReason))
+			|| !Definition->CreateDescriptor(1, Source->GetBuildingColor(), Source->GetHighestCellRarity(), Card, OutReason))
 		{
 			OutReason = FText::Format(INVTEXT("无法复制建筑 {0}（定义 {1}）：{2}"),
 				FText::FromString(Source->GetPathName()), FText::FromString(GetPathNameSafe(Definition)),
@@ -1250,9 +1239,9 @@ bool UCastleDirectorSubsystem::TryCommitRewards(const bool bGold, const bool bHe
 		{
 			const FText& Name = Card.Definition->DisplayName;
 			const FString Color = UEnum::GetDisplayValueAsText(Card.Color).ToString();
-			CardNames.Add(FString::Printf(TEXT("%s（%s %d 号）"), *Name.ToString(), *Color, Card.Number));
-			UE_LOG(LogMoving_Castle, Display, TEXT("导演第 %d 关复制奖励入包：%s（%s %d 号，资产 %s）。"),
-				RewardStage, *Name.ToString(), *Color, Card.Number, *Card.Definition->GetPathName());
+			CardNames.Add(FString::Printf(TEXT("%s（%s 稀有度 %d）"), *Name.ToString(), *Color, static_cast<int32>(Card.Rarity)));
+			UE_LOG(LogMoving_Castle, Display, TEXT("导演第 %d 关复制奖励入包：%s（%s 稀有度 %d，资产 %s）。"),
+				RewardStage, *Name.ToString(), *Color, static_cast<int32>(Card.Rarity), *Card.Definition->GetPathName());
 		}
 		const FText Cards = FText::FromString(FString::Join(CardNames, TEXT("、")));
 		const FText GrantedMessage = bEliteClear
@@ -1343,7 +1332,7 @@ bool UCastleDirectorSubsystem::TryCheckTowerUpgrade(FText& OutReason)
 	const FCastleTowerLevelConfig Target = Config->TowerLevels[NewLevel - 1];
 	TArray<FCastleTowerUpgradeRewardEntry> PendingRows;
 	TArray<TStrongObjectPtr<UCastlePendingRoomReward>> PendingRooms;
-	// 跨级时逐级累积奖励，所有万能卡均使用最终等级的商品数字范围。
+	// 跨级时逐级累积奖励，所有万能卡均使用最终等级的稀有度上限。
 	for (int32 Tier = PreviousLevel + 1; Tier <= NewLevel; ++Tier)
 	{
 		const FCastleTowerLevelConfig& Row = Config->TowerLevels[Tier - 1];
@@ -1360,7 +1349,7 @@ bool UCastleDirectorSubsystem::TryCheckTowerUpgrade(FText& OutReason)
 		for (int32 Card = 0; Card < Row.CustomRoomReward; ++Card)
 		{
 			FCastleWildcardRoomSpec Spec;
-			Spec.DefaultMaxNumber = Target.MaxShopNumber;
+			Spec.MaxRarity = Target.MaxShopRarity;
 			UCastlePendingRoomReward* Pending = nullptr;
 			if (!UCastleItemGrantLibrary::TryCreateWildcardReward(INVTEXT("完全自定义房间"), Spec,
 				Board->PrototypeBackpack, Board->BuildingDefinitions, Pending, OutReason))
@@ -1372,7 +1361,7 @@ bool UCastleDirectorSubsystem::TryCheckTowerUpgrade(FText& OutReason)
 		}
 	}
 	if (!Tower->PrepareTowerBalloonTier(Target.BalloonCount, Target.BaseMaxHealth, true, OutReason)
-		|| !Board->ExpandMainTowerLayers(Target.UnlockedLayers, OutReason, Target.MaxShopNumber))
+		|| !Board->ExpandMainTowerLayers(Target.UnlockedLayers, OutReason))
 	{
 		Tower->DiscardPreparedBalloonTier();
 		return Reject(OutReason);
@@ -1380,7 +1369,7 @@ bool UCastleDirectorSubsystem::TryCheckTowerUpgrade(FText& OutReason)
 
 	// 扩层成功后只执行已验证的提交操作。生命事件的观察者能同时看到新等级、上限和待领列表。
 	Level = NewLevel;
-	Controller->GetShop()->CommitValidatedTowerGrowth(Target.RoomLimit, Target.MaxShopNumber);
+	Controller->GetShop()->CommitValidatedTowerGrowth(Target.RoomLimit, Target.RarityWeights);
 	UpgradeRewards = MoveTemp(PendingRows);
 	for (const auto& Pending : PendingRooms) { UpgradeRoomRewards.Add(Pending.Get()); }
 	Tower->CommitPreparedBalloonTier(Target.BalloonCount, Target.BaseMaxHealth, true);
@@ -1543,9 +1532,14 @@ void UCastleDirectorSubsystem::HandleBadgesChanged()
 	HandleTowerHealthChanged(Tower->CurrentHealth, Tower->CurrentHealth, 0.0f);
 }
 
-int32 UCastleDirectorSubsystem::GetCurrentMaxShopNumber() const
+ECastleItemRarity UCastleDirectorSubsystem::GetCurrentMaxShopRarity() const
 {
-	return Controller->GetShop()->GetMaxOfferNumber();
+	return Config->TowerLevels[Level - 1].MaxShopRarity;
+}
+
+const FCastleShopRarityWeights& UCastleDirectorSubsystem::GetCurrentShopRarityWeights() const
+{
+	return Controller->GetShop()->GetOfferRarityWeights();
 }
 
 void UCastleDirectorSubsystem::EnterGameOver(const FText& Failure)
@@ -1880,7 +1874,7 @@ void UCastleDirectorSubsystem::ConfigureForAutomation(UCastleDirectorConfigDataA
 	RunNPCCount = Config->InitialNPCCount;
 	PatrolRoute = Cast<ACastlePatrolRoute>(UGameplayStatics::GetActorOfClass(GetWorld(), ACastlePatrolRoute::StaticClass()));
 	Controller->GetShop()->TrySetRoomLimit(Config->TowerLevels[0].RoomLimit, StatusMessage);
-	Controller->GetShop()->TrySetOfferNumberRange(1, Config->TowerLevels[0].MaxShopNumber, StatusMessage);
+	Controller->GetShop()->TrySetOfferRarityWeights(Config->TowerLevels[0].RarityWeights, StatusMessage);
 	SetPhase(ECastleDirectorPhase::Editing);
 }
 

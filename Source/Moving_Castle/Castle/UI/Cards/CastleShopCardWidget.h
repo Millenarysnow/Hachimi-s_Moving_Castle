@@ -135,10 +135,10 @@ private:
 	TObjectPtr<UImage> FaceImage;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UTextBlock> LeadingNumber;
+	TObjectPtr<UTextBlock> LeadingAffix;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UTextBlock> TrailingNumber;
+	TObjectPtr<UTextBlock> TrailingAffix;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> Title;

@@ -48,7 +48,7 @@ bool UCastleBuildingEffectComponent::Trigger(const FCastleBuildingTriggerContext
 	}
 	const FCastleBuildingTriggerContext PreviousContext = LastTriggerContext;
 	FCastleBuildingTriggerContext ResolvedContext = Context;
-	ResolvedContext.TriggerNumberBonus = 0;
+	ResolvedContext.TriggerAffixBonus = 0;
 	UCastleBadgeRuntimeSubsystem* Runtime = nullptr;
 	uint64 FirstTowerEntry = 0;
 	if (Context.Source == ECastleBuildingTriggerSource::NPCEntry && !bIndirectTrigger && !Context.bChainReactionChild
@@ -61,7 +61,7 @@ bool UCastleBuildingEffectComponent::Trigger(const FCastleBuildingTriggerContext
 			UE_LOG(LogMoving_Castle, Error, TEXT("功能塔 %s 缺少本局徽章子系统，无法结算 NPC 进入。"), *Building->GetPathName());
 			return false;
 		}
-		FirstTowerEntry = Runtime->ReserveFirstTowerEntry(ResolvedContext.TriggerNumberBonus);
+		FirstTowerEntry = Runtime->ReserveFirstTowerEntry(ResolvedContext.TriggerAffixBonus);
 	}
 	++TriggerCount;
 	LastTriggerContext = ResolvedContext;
@@ -73,10 +73,10 @@ bool UCastleBuildingEffectComponent::Trigger(const FCastleBuildingTriggerContext
 		if (Runtime) { Runtime->CancelFirstTowerEntry(FirstTowerEntry); }
 		return false;
 	}
-	if (ResolvedContext.TriggerNumberBonus > 0)
+	if (ResolvedContext.TriggerAffixBonus > 0)
 	{
-		UE_LOG(LogMoving_Castle, Display, TEXT("门后备用弦：%s 本波首次进塔，触发数字额外 +%lld。"),
-			*Building->GetName(), ResolvedContext.TriggerNumberBonus);
+		UE_LOG(LogMoving_Castle, Display, TEXT("门后备用弦：%s 本波首次进塔，触发词条值额外 +%lld。"),
+			*Building->GetName(), ResolvedContext.TriggerAffixBonus);
 	}
 	OnEffectTriggered.Broadcast(ResolvedContext);
 	UE_LOG(LogMoving_Castle, Verbose, TEXT("建筑效果：%s，第 %lld 次触发，来源=%s。"),
@@ -84,9 +84,9 @@ bool UCastleBuildingEffectComponent::Trigger(const FCastleBuildingTriggerContext
 	return true;
 }
 
-int64 UCastleBuildingEffectComponent::GetTriggeredBuildingNumber(const FCastleBuildingTriggerContext& Context) const
+int64 UCastleBuildingEffectComponent::GetTriggeredAffixValue(const FCastleBuildingTriggerContext& Context) const
 {
-	return CastChecked<ACastleBuildingBase>(GetOwner())->GetEffectiveBuildingNumber() + Context.TriggerNumberBonus;
+	return CastChecked<ACastleBuildingBase>(GetOwner())->GetEffectiveAffixValue() + Context.TriggerAffixBonus;
 }
 
 bool UCastleBuildingEffectComponent::ExecuteEffect(const FCastleBuildingTriggerContext& Context)

@@ -11,7 +11,7 @@ class UCastleBuildingDefinition;
 /**
  * 地面和房间共用的颜色枚举。
  *
- * 普通房间、功能建筑和可放置格统一使用红、黄、蓝、绿及 1～9 数字。
+ * 普通房间、功能建筑和可放置格统一使用红、黄、蓝、绿。
  * 枚举显式保留既有资产的序号。灰色仅表示未初始化，在编辑器选单中隐藏。
  */
 UENUM(BlueprintType)
@@ -169,10 +169,6 @@ struct MOVING_CASTLE_API FCastleGroundCell
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "地面")
 	ECastleTileColor Color = ECastleTileColor::Gray;
 
-	/** 该格子的固定数字；正式地面均使用 1 到 9，0 只表示未初始化。 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "地面")
-	int32 Number = 0;
-
 };
 
 /**
@@ -255,9 +251,9 @@ struct MOVING_CASTLE_API FCastleBuildingDescriptor
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "建筑")
 	ECastleTileColor Color = ECastleTileColor::Gray;
 
-	/** 建筑数字。所有类别均要求 1～9，0 只表示未初始化。 */
+	/** 功能卡的稀有度决定每格词条值。普通房间必须为 None。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "建筑")
-	int32 Number = 0;
+	ECastleItemRarity Rarity = ECastleItemRarity::None;
 
 	/** 当前卡牌等级。普通房间固定为 1，升级读取同一资产的下一级配置。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "建筑")

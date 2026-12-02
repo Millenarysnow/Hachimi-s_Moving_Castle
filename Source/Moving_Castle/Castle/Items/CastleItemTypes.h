@@ -37,10 +37,10 @@ struct MOVING_CASTLE_API FCastleWildcardRoomOptions
 {
 	TArray<TObjectPtr<UCastleBuildingDefinition>> Definitions;
 	TArray<ECastleTileColor> Colors;
-	TArray<int32> Numbers;
+	TArray<ECastleItemRarity> Rarities;
 
 	/** 确认参数必须属于同一份已解析候选值，且仍需通过正式一级描述符工厂。 */
-	bool TryMakeDescriptor(UCastleBuildingDefinition* Definition, ECastleTileColor Color, int32 Number,
+	bool TryMakeDescriptor(UCastleBuildingDefinition* Definition, ECastleTileColor Color, ECastleItemRarity Rarity,
 		FCastleBuildingDescriptor& OutDescriptor, FText& OutFailureReason) const;
 };
 
@@ -58,15 +58,12 @@ struct MOVING_CASTLE_API FCastleWildcardRoomSpec
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "万能卡")
 	TArray<ECastleTileColor> AllowedColors;
 
-	/** 空数组使用下方闭区间。显式集合可以包含区间外的合法数字。 */
+	/** 空数组开放从普通到上限的五档候选子集。普通房无稀有度，界面不显示这些选项。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "万能卡")
-	TArray<int32> AllowedNumbers;
+	TArray<ECastleItemRarity> AllowedRarities;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "万能卡")
-	int32 DefaultMinNumber = 1;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "万能卡")
-	int32 DefaultMaxNumber = 6;
+	ECastleItemRarity MaxRarity = ECastleItemRarity::Legendary;
 
 	/** 在显示界面以前一次校验全部正式候选值，配置非法时整项奖励失败。 */
 	bool TryResolveOptions(TConstArrayView<TObjectPtr<UCastleBuildingDefinition>> DefinitionPool,
@@ -95,33 +92,34 @@ enum class ECastleRoomRuleColor : uint8
 	RandomPlayable UMETA(DisplayName = "随机玩法色"),
 	MainBarFirst UMETA(DisplayName = "主栏首卡同色"),
 	PreviousCard UMETA(DisplayName = "上一张同色"),
-	DifferentFromPreviousCard UMETA(DisplayName = "与上一张异色")
+	DifferentFromPreviousCard UMETA(DisplayName = "与上一张异色"),
+	EachPlayable UMETA(DisplayName = "每种玩法色")
 };
 
-/** 一条发牌规则的数字来源；显式数字集合也可表达区间或固定序列。 */
+/** 一条发牌规则的稀有度来源；显式稀有度集合也可表达区间或固定序列。 */
 UENUM(BlueprintType)
-enum class ECastleRoomRuleNumber : uint8
+enum class ECastleRoomRuleRarity : uint8
 {
 	None UMETA(DisplayName = "未配置"),
-	Fixed UMETA(DisplayName = "指定数字"),
-	RandomChoice UMETA(DisplayName = "从数字集合抽取"),
-	Sequence UMETA(DisplayName = "按数字集合顺序发放"),
-	MainBarFirst UMETA(DisplayName = "主栏首卡同号"),
-	PreviousCard UMETA(DisplayName = "上一张同号")
+	Fixed UMETA(DisplayName = "指定稀有度"),
+	RandomChoice UMETA(DisplayName = "从稀有度集合抽取"),
+	Sequence UMETA(DisplayName = "按稀有度集合顺序发放"),
+	MainBarFirst UMETA(DisplayName = "主栏首卡同稀有度"),
+	PreviousCard UMETA(DisplayName = "上一张同稀有度")
 };
 
-/** 组合建筑、颜色、数字和特质，发出一张或一批一级建筑卡。 */
+/** 组合建筑、颜色、稀有度和特质，发出一张或一批一级建筑卡。 */
 USTRUCT(BlueprintType)
 struct MOVING_CASTLE_API FCastleRoomCardRule
 {
 	GENERATED_BODY()
 
-	/** 每种选定建筑发放的张数；主栏首卡张数模式以该卡的牌面数字计算。 */
+	/** 每种选定建筑发放的张数；主栏首卡张数模式以该卡的单格词条值计算。 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "发牌规则")
 	int32 Count = 0;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "发牌规则")
-	bool bCountFromMainBarFirstNumber = false;
+	bool bCountFromMainBarFirstAffix = false;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "发牌规则")
 	ECastleRoomRuleBuilding BuildingSource = ECastleRoomRuleBuilding::None;
@@ -137,14 +135,14 @@ struct MOVING_CASTLE_API FCastleRoomCardRule
 	ECastleTileColor FixedColor = ECastleTileColor::Gray;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "发牌规则")
-	ECastleRoomRuleNumber NumberSource = ECastleRoomRuleNumber::None;
+	ECastleRoomRuleRarity RaritySource = ECastleRoomRuleRarity::None;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "发牌规则")
-	int32 FixedNumber = 0;
+	ECastleItemRarity FixedRarity = ECastleItemRarity::None;
 
-	/** 随机抽取时视为候选集合，顺序发放时保留资产中的数字顺序。 */
+	/** 随机抽取时视为候选集合，顺序发放时保留资产中的稀有度顺序。 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "发牌规则")
-	TArray<int32> NumberChoices;
+	TArray<ECastleItemRarity> RarityChoices;
 
 	/** 各个维度可独立共享本条规则的首次抽样，例如同色的顺序 1、2、3。 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "发牌规则")
@@ -154,7 +152,7 @@ struct MOVING_CASTLE_API FCastleRoomCardRule
 	bool bShareColorDraw = false;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "发牌规则")
-	bool bShareNumberDraw = false;
+	bool bShareRarityDraw = false;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "发牌规则|特质")
 	ECastleRoomTrait RoomTrait = ECastleRoomTrait::None;

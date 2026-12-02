@@ -34,7 +34,7 @@ public:
 	bool TryCancelClaim(FText& OutFailureReason);
 
 	/** 校验全部选项并向指定背包提交，失败时允许用户留在领取界面修正。 */
-	bool TryConfirmClaim(UCastleBuildingDefinition* Definition, ECastleTileColor Color, int32 Number,
+	bool TryConfirmClaim(UCastleBuildingDefinition* Definition, ECastleTileColor Color, ECastleItemRarity Rarity,
 		bool& bOutWentToTempBar, int32& OutIndex, FText& OutFailureReason);
 
 private:
@@ -56,7 +56,7 @@ private:
 	FText DisplayName;
 
 	TArray<ECastleTileColor> Colors;
-	TArray<int32> Numbers;
+	TArray<ECastleItemRarity> Rarities;
 	/** 此模板第一次点击「获取」时才抽取并锁定一个功能塔。 */
 	TOptional<FRandomStream> DefinitionDraw;
 	TWeakObjectPtr<UCastleBackpackComponent> Backpack;

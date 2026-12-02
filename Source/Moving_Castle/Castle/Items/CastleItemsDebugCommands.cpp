@@ -379,7 +379,7 @@ namespace CastleItemsDebug
 		{
 			FText Reason;
 			int32 Index;
-			if (!Backpack.TryAddBuilding(Room, 1, ECastleTileColor::Red, 4, Index, Reason))
+			if (!Backpack.TryAddBuilding(Room, 1, ECastleTileColor::Red, ECastleItemRarity::None, Index, Reason))
 			{
 				UE_LOG(LogMoving_Castle, Error, TEXT("填充验收背包失败：%s"), *Reason.ToString());
 				return;

@@ -5,6 +5,7 @@
 #include "CastleBoard.h"
 #include "CastleBuildingBase.h"
 #include "CastleBuildingDefinition.h"
+#include "CastleAffixTypes.h"
 #include "Items/CastleBadgeDataAsset.h"
 #include "Items/CastleBadgeSubsystem.h"
 #include "Items/CastlePendingRoomReward.h"
@@ -101,45 +102,46 @@ namespace
 		}
 	}
 
-	bool TryResolveRuleNumbers(const FCastleRoomCardRule& Rule, const int32 Count,
+	bool TryResolveRuleRarities(const FCastleRoomCardRule& Rule, const int32 Count,
 		const FCastleBuildingDescriptor* First, const FCastleBuildingDescriptor* Previous,
-		TArray<int32, TInlineAllocator<9>>& OutNumbers, FText& OutReason)
+		TArray<ECastleItemRarity, TInlineAllocator<5>>& OutRarities, FText& OutReason)
 	{
-		switch (Rule.NumberSource)
+		switch (Rule.RaritySource)
 		{
-		case ECastleRoomRuleNumber::Fixed:
-			OutNumbers.Add(Rule.FixedNumber);
+		case ECastleRoomRuleRarity::Fixed:
+			OutRarities.Add(Rule.FixedRarity);
 			break;
-		case ECastleRoomRuleNumber::RandomChoice:
-		case ECastleRoomRuleNumber::Sequence:
-			if (Rule.NumberSource == ECastleRoomRuleNumber::Sequence
-				&& (Rule.NumberChoices.Num() != Count || Rule.bShareNumberDraw))
+		case ECastleRoomRuleRarity::RandomChoice:
+		case ECastleRoomRuleRarity::Sequence:
+			if (Rule.RaritySource == ECastleRoomRuleRarity::Sequence
+				&& (Rule.RarityChoices.Num() != Count || Rule.bShareRarityDraw))
 			{
-				OutReason = INVTEXT("顺序发牌的数字数目必须等于规则张数，且不能共享数字抽样。");
+				OutReason = INVTEXT("顺序发牌的稀有度数目必须等于规则张数，且不能共享稀有度抽样。");
 				return false;
 			}
-			for (const int32 Number : Rule.NumberChoices)
+			for (const ECastleItemRarity Rarity : Rule.RarityChoices)
 			{
-				if (Rule.NumberSource == ECastleRoomRuleNumber::RandomChoice && OutNumbers.Contains(Number))
+				if (Rule.RaritySource == ECastleRoomRuleRarity::RandomChoice && OutRarities.Contains(Rarity))
 				{
-					OutReason = INVTEXT("随机数字集合不能重复配置相同数字。");
+					OutReason = INVTEXT("随机稀有度集合不能配置重复项。");
 					return false;
 				}
-				OutNumbers.Add(Number);
+				OutRarities.Add(Rarity);
 			}
 			break;
-		case ECastleRoomRuleNumber::MainBarFirst:
-			if (First) { OutNumbers.Add(First->Number); }
+		case ECastleRoomRuleRarity::MainBarFirst:
+			if (First) { OutRarities.Add(First->Rarity); }
 			break;
-		case ECastleRoomRuleNumber::PreviousCard:
-			if (Previous) { OutNumbers.Add(Previous->Number); }
+		case ECastleRoomRuleRarity::PreviousCard:
+			if (Previous) { OutRarities.Add(Previous->Rarity); }
 			break;
 		default:
 			break;
 		}
-		if (OutNumbers.IsEmpty() || OutNumbers.ContainsByPredicate([](int32 Number) { return Number < 1 || Number > 9; }))
+		if (OutRarities.IsEmpty() || OutRarities.ContainsByPredicate([](ECastleItemRarity Rarity)
+			{ return Rarity != ECastleItemRarity::None && CastleAffixRules::GetAffixValueForRarity(Rarity) == 0; }))
 		{
-			OutReason = INVTEXT("没有可用的数字来源；数字必须在 1 至 9，且引用的卡牌必须存在。");
+			OutReason = INVTEXT("没有可用的稀有度来源或配置无效。");
 			return false;
 		}
 		return true;
@@ -149,22 +151,23 @@ namespace
 		const FCastleBuildingDescriptor* First, const ACastleBoard* Board, FRandomStream& Random,
 		TArray<FCastleBuildingDescriptor>& Cards, FText& OutReason)
 	{
-		const int32 Count = Rule.bCountFromMainBarFirstNumber && First ? First->Number : Rule.Count;
-		if (Count < 1 || (Rule.bCountFromMainBarFirstNumber && !First))
+		const int32 Count = Rule.bCountFromMainBarFirstAffix ? (First ? CastleAffixRules::GetAffixValueForRarity(First->Rarity) : 0) : Rule.Count;
+		if (Count < 1 || (Rule.bCountFromMainBarFirstAffix && !First))
 		{
-			OutReason = INVTEXT("发牌张数必须为正数；按主栏首卡数字发牌时需要有效首卡。");
+			OutReason = INVTEXT("发牌张数必须为正数；按首卡词条值发牌时需要有效功能房首卡。");
 			return false;
 		}
 		const FCastleBuildingDescriptor* Previous = Cards.IsEmpty() ? nullptr : &Cards.Last();
 		TArray<TObjectPtr<UCastleBuildingDefinition>> Definitions;
-		TArray<int32, TInlineAllocator<9>> Numbers;
+		TArray<ECastleItemRarity, TInlineAllocator<5>> Rarities;
 		if (!TryResolveRuleBuildings(Rule, Pool, First, Board, Definitions, OutReason)
-			|| !TryResolveRuleNumbers(Rule, Count, First, Previous, Numbers, OutReason)) { return false; }
+			|| !TryResolveRuleRarities(Rule, Count, First, Previous, Rarities, OutReason)) { return false; }
 
 		const bool bEachFunction = Rule.BuildingSource == ECastleRoomRuleBuilding::EachFunction;
 		const bool bShareBuilding = Rule.bShareBuildingDraw || Rule.BuildingSource == ECastleRoomRuleBuilding::MostPlacedFunction;
 		const int32 BuildingCount = bEachFunction ? Definitions.Num() : 1;
-		if (static_cast<int64>(Count) * BuildingCount > MAX_int32 - Cards.Num())
+		const int32 ColorCount = Rule.ColorSource == ECastleRoomRuleColor::EachPlayable ? CastleTileColors::GetPlayable().Num() : 1;
+		if (static_cast<int64>(Count) * BuildingCount * ColorCount > MAX_int32 - Cards.Num())
 		{
 			OutReason = INVTEXT("房间组发牌总数超出数组容量。");
 			return false;
@@ -177,6 +180,7 @@ namespace
 		case ECastleRoomRuleColor::Fixed:
 			if (Playable.Contains(Rule.FixedColor)) { Colors.Add(Rule.FixedColor); }
 			break;
+		case ECastleRoomRuleColor::EachPlayable:
 		case ECastleRoomRuleColor::RandomPlayable:
 			Colors.Append(Playable);
 			break;
@@ -202,14 +206,24 @@ namespace
 		}
 		for (UCastleBuildingDefinition* Definition : Definitions)
 		{
-			// 校验所有可能抽到的建筑与数字。配置错误不得因刚好抽到其他选项而被掩盖。
+			// 校验所有可能抽到的建筑与稀有度。配置错误不得因刚好抽到其他选项而被掩盖。
 			FCastleBuildingDescriptor Candidate;
 			Candidate.Definition = Definition;
 			Candidate.RoomTrait = Rule.RoomTrait;
 			Candidate.TraitRemainingRounds = Rule.TraitRemainingRounds;
-			for (const int32 Number : Numbers)
+			for (const ECastleItemRarity Rarity : Rarities)
 			{
-				Candidate.Number = Number;
+				// 同一条随机房间规则中的稀有度候选仅用于功能房。
+				const bool bNormal = Definition->BuildingType == ECastleBuildingType::NormalRoom;
+				const bool bCanChooseNormal = Rule.BuildingSource == ECastleRoomRuleBuilding::RandomStandard
+					|| (Rule.BuildingSource == ECastleRoomRuleBuilding::MainBarFirst && !Rule.bCountFromMainBarFirstAffix);
+				if ((!bNormal && CastleAffixRules::GetAffixValueForRarity(Rarity) == 0)
+					|| (bNormal && !bCanChooseNormal && Rarity != ECastleItemRarity::None))
+				{
+					OutReason = FText::Format(INVTEXT("建筑 {0} 的稀有度来源与房间功能不符。"), FText::FromString(Definition->GetPathName()));
+					return false;
+				}
+				Candidate.Rarity = bNormal ? ECastleItemRarity::None : Rarity;
 				if (!CastleRoomCards::ValidateTrait(Candidate, OutReason)) { return false; }
 			}
 		}
@@ -217,6 +231,7 @@ namespace
 		const int32 RuleStart = Cards.Num();
 		for (int32 BuildingIndex = 0; BuildingIndex < BuildingCount; ++BuildingIndex)
 		{
+			for (int32 ColorIndex = 0; ColorIndex < ColorCount; ++ColorIndex)
 			for (int32 CardIndex = 0; CardIndex < Count; ++CardIndex)
 			{
 				// 各维度独立共享首张牌。指定或唯一候选不消费随机流。
@@ -232,13 +247,15 @@ namespace
 						if (Color != Cards.Last().Color) { Colors.Add(Color); }
 					}
 				}
-				const ECastleTileColor Color = bHaveShared && Rule.bShareColorDraw ? Cards[RuleStart].Color
+				const ECastleTileColor Color = ColorCount > 1 ? Colors[ColorIndex]
+					: bHaveShared && Rule.bShareColorDraw ? Cards[RuleStart].Color
 					: Colors[Colors.Num() == 1 ? 0 : Random.RandRange(0, Colors.Num() - 1)];
-				const int32 Number = Rule.NumberSource == ECastleRoomRuleNumber::Sequence ? Numbers[CardIndex]
-					: (bHaveShared && Rule.bShareNumberDraw ? Cards[RuleStart].Number
-						: Numbers[Numbers.Num() == 1 ? 0 : Random.RandRange(0, Numbers.Num() - 1)]);
+				const ECastleItemRarity Rarity = Definition->BuildingType == ECastleBuildingType::NormalRoom ? ECastleItemRarity::None
+					: Rule.RaritySource == ECastleRoomRuleRarity::Sequence ? Rarities[CardIndex]
+					: (bHaveShared && Rule.bShareRarityDraw ? Cards[RuleStart].Rarity
+						: Rarities[Rarities.Num() == 1 ? 0 : Random.RandRange(0, Rarities.Num() - 1)]);
 				FCastleBuildingDescriptor Card;
-				if (!Definition->CreateDescriptor(1, Color, Number, Card, OutReason)) { return false; }
+				if (!Definition->CreateDescriptor(1, Color, Rarity, Card, OutReason)) { return false; }
 				Card.RoomTrait = Rule.RoomTrait;
 				Card.TraitRemainingRounds = Rule.TraitRemainingRounds;
 				Cards.Add(MoveTemp(Card));
@@ -256,7 +273,7 @@ UCastlePendingRoomReward* UCastleItemGrantLibrary::CreateReward(FText DisplayNam
 	Reward->Backpack = &Backpack;
 	Reward->Definitions = MoveTemp(Options.Definitions);
 	Reward->Colors = MoveTemp(Options.Colors);
-	Reward->Numbers = MoveTemp(Options.Numbers);
+	Reward->Rarities = MoveTemp(Options.Rarities);
 	return Reward;
 }
 

@@ -58,7 +58,7 @@ void ABuildingMergeDemo::BeginPlay()
 			FCastleGroundCell Cell;
 			Cell.Coordinate = FIntVector(X, Y, 0);
 			Cell.Color = ECastleTileColor::Red;
-			Cell.Number = 3 + Y;
+
 			Ground.Cells.Add(Cell);
 		}
 	}
@@ -126,7 +126,7 @@ bool ABuildingMergeDemo::PlaceFirstBuilding()
 {
 	FCastleBuildingDescriptor Card;
 	FText Reason;
-	if (!BuildingDefinition->CreateDescriptor(1, ECastleTileColor::Red, 3, Card, Reason))
+	if (!BuildingDefinition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Reason))
 	{
 		StopWithError(Reason.ToString());
 		return false;
@@ -139,7 +139,7 @@ bool ABuildingMergeDemo::PlaceFirstBuilding()
 	}
 	if (bShowAdjacentChanges)
 	{
-		Card.Number = 4;
+		Card.Rarity = ECastleItemRarity::Epic;
 		AdjacentBuilding = DemoBoard->PlaceBuilding(FIntVector(0, 1, 0), Card, false, Reason);
 		if (!AdjacentBuilding)
 		{
@@ -162,7 +162,7 @@ bool ABuildingMergeDemo::PlaceMergeCards()
 {
 	FCastleBuildingDescriptor Card;
 	FText Reason;
-	if (!BuildingDefinition->CreateDescriptor(1, ECastleTileColor::Red, 3, Card, Reason))
+	if (!BuildingDefinition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Reason))
 	{
 		StopWithError(Reason.ToString());
 		return false;
@@ -176,7 +176,7 @@ bool ABuildingMergeDemo::PlaceMergeCards()
 	}
 	if (bShowAdjacentChanges)
 	{
-		Card.Number = 4;
+		Card.Rarity = ECastleItemRarity::Epic;
 		if (!DemoBoard->PlaceBuilding(FIntVector(1, 1, 0), Card, true, Reason))
 		{
 			StopWithError(Reason.ToString());

@@ -2,6 +2,7 @@
 #include "Audio/CastleAudioSubsystem.h"
 
 #include "CastleBoard.h"
+#include "Algo/MinElement.h"
 #include "CastleBuildingBase.h"
 #include "CastleBuildingDefinition.h"
 #include "CastleMassUnitSubsystem.h"
@@ -28,47 +29,43 @@ namespace
 	}
 }
 
-bool UCastleSupportTowerSubsystem::BuildHiveSchedule(const ACastleBoard& Board, const ACastleBuildingBase& Source,
-	const int64 SourceNumber, FBeeSchedule& OutSchedule) const
+bool UCastleSupportTowerSubsystem::BuildHiveSchedule(const ACastleBoard& Board,
+	const ACastleBuildingBase& Source, FBeeSchedule& OutSchedule) const
 {
-	struct FVisit { const ACastleBuildingBase* Building; int32 Step; };
-	TArray<FVisit> Queue{{ &Source, 0 }};
-	// 一个房间可从两条支路进入（一次递增、一次递减）。保留两种搜索状态，否则可能错过后续分支。
-	TSet<const ACastleBuildingBase*> Ascending;
-	TSet<const ACastleBuildingBase*> Descending;
-	TSet<const ACastleBuildingBase*> Emitted;
-	Emitted.Add(&Source);
+	struct FVisit { ACastleBuildingBase* Building; int32 Distance; };
+	TArray<FVisit> Queue{{const_cast<ACastleBuildingBase*>(&Source), 0}};
+	TSet<const ACastleBuildingBase*> Visited;
+	Visited.Add(&Source);
+	TArray<FVisit> Backups;
+	// BFS 允许同色普通房及其他功能塔传导，每座建筑第一次到达的距离最短。
 	for (int32 Head = 0; Head < Queue.Num(); ++Head)
 	{
 		const FVisit Visit = Queue[Head];
 		TArray<ACastleBuildingBase*> Neighbors;
-		if (!Board.GetFaceAdjacentBuildings(Visit.Building, true, Neighbors)) { return false; }
+		if (!Board.GetFaceAdjacentBuildings(Visit.Building, false, Neighbors)) { return false; }
 		for (ACastleBuildingBase* Neighbor : Neighbors)
 		{
-			if (Neighbor == &Source) { continue; }
-			const int64 CurrentNumber = Visit.Building == &Source ? SourceNumber : Visit.Building->GetEffectiveBuildingNumber();
-			const int64 Difference = Neighbor->GetEffectiveBuildingNumber() - CurrentNumber;
-			// 只有主巢接出口允许同号；进入备用链后不能再经过同号或改变递增/递减方向。
-			if (Visit.Building == &Source ? FMath::Abs(Difference) > 1
-				: (FMath::Abs(Difference) != 1 || (Visit.Step != 0 && Difference != Visit.Step))) { continue; }
-			if (Difference == 0)
-			{
-				Queue.Add({Neighbor, 0});
-			}
-			else
-			{
-				TSet<const ACastleBuildingBase*>& Seen = Difference > 0 ? Ascending : Descending;
-				if (Seen.Contains(Neighbor)) { continue; }
-				Seen.Add(Neighbor);
-				Queue.Add({Neighbor, static_cast<int32>(Difference)});
-			}
-			if (!Emitted.Contains(Neighbor))
-			{
-				Emitted.Add(Neighbor);
-				OutSchedule.Backups.Add(Neighbor);
-			}
+			if (Neighbor->GetBuildingColor() != Source.GetBuildingColor() || Visited.Contains(Neighbor)) { continue; }
+			Visited.Add(Neighbor);
+			const FVisit Next{Neighbor, Visit.Distance + 1};
+			Queue.Add(Next);
+			if (Neighbor->GetBuildingType() == ECastleBuildingType::BeeHive) { Backups.Add(Next); }
 		}
 	}
+
+	// 同一距离按建筑最小占格排序，避免搜索父节点或合成顺序改变出巢次序。
+	const auto CellLess = [](const FIntVector& A, const FIntVector& B)
+	{
+		return A.X != B.X ? A.X < B.X : A.Y != B.Y ? A.Y < B.Y : A.Z < B.Z;
+	};
+	Backups.Sort([&](const FVisit& A, const FVisit& B)
+	{
+		if (A.Distance != B.Distance) { return A.Distance < B.Distance; }
+		const TArray<FIntVector> ACells = A.Building->GetOccupiedCoordinates();
+		const TArray<FIntVector> BCells = B.Building->GetOccupiedCoordinates();
+		return CellLess(*Algo::MinElement(ACells, CellLess), *Algo::MinElement(BCells, CellLess));
+	});
+	for (const FVisit& Visit : Backups) { OutSchedule.Backups.Add(Visit.Building); }
 	return true;
 }
 
@@ -162,8 +159,8 @@ void UCastleSupportTowerSubsystem::TickSwarms(const float DeltaTime, TArray<FCas
 						*GetPathNameSafe(Batch.Source.Get()), Batch.Schedule->Next + 1);
 					continue;
 				}
-				const int64 Count = Next->GetEffectiveBuildingNumber();
-				if (Count > MAX_int32)
+				const int64 Count = Next->GetEffectiveAffixValue();
+				if (Count < 1 || Count > MAX_int32)
 				{
 					UE_LOG(LogMoving_Castle, Error, TEXT("蜂巢备用房 %s 的结算蜂数 %lld 超出批次容量，终止本次备用链。"),
 						*Next->GetPathName(), Count);

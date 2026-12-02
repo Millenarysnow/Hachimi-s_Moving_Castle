@@ -60,7 +60,7 @@ namespace
 	/** 本文件的整卡比较与建造栏使用不同的符号，供 Unity 编译合并时区分。 */
 	bool IsSameGambleCard(const FCastleBuildingDescriptor& A, const FCastleBuildingDescriptor& B)
 	{
-		return A.Definition == B.Definition && A.Level == B.Level && A.Color == B.Color && A.Number == B.Number;
+		return A.Definition == B.Definition && A.Level == B.Level && A.Color == B.Color && A.Rarity == B.Rarity;
 	}
 
 	/** 用公开权重入口查找能抽出指定颜色的种子，实际发奖仍必须由机台执行。 */
@@ -125,14 +125,14 @@ bool FCastleGambleIslandAutomationTest::RunTest(const FString& Parameters)
 	UCastleBackpackComponent& Backpack = *Island->Backpack;
 	FCastleBuildingDescriptor RedOne, RedTwo, BlueOne, GreenThree;
 	if (!TestTrue(TEXT("生成正式测试房间"),
-		Definition->CreateDescriptor(1, ECastleTileColor::Red, 1, RedOne, Reason)
-		&& Definition->CreateDescriptor(1, ECastleTileColor::Red, 2, RedTwo, Reason)
-		&& Definition->CreateDescriptor(1, ECastleTileColor::Blue, 1, BlueOne, Reason)
-		&& Definition->CreateDescriptor(1, ECastleTileColor::Green, 3, GreenThree, Reason))) { return false; }
+		Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Common, RedOne, Reason)
+		&& Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Uncommon, RedTwo, Reason)
+		&& Definition->CreateDescriptor(1, ECastleTileColor::Blue, ECastleItemRarity::Common, BlueOne, Reason)
+		&& Definition->CreateDescriptor(1, ECastleTileColor::Green, ECastleItemRarity::Rare, GreenThree, Reason))) { return false; }
 	const FCastleBuildingDescriptor Initial[] = {RedOne, GreenThree, RedTwo, BlueOne};
 	// 第二格与原点不同色号，用它区分地面匹配和已放房间的相邻匹配。
 	const FCastleGroundCell Ground[] = {
-		{FIntVector::ZeroValue, ECastleTileColor::Red, 9}, {FIntVector(1, 0, 0), ECastleTileColor::Yellow, 8}
+		{FIntVector::ZeroValue, ECastleTileColor::Red}, {FIntVector(1, 0, 0), ECastleTileColor::Yellow}
 	};
 	if (!TestTrue(TEXT("初始化带色号的测试地面"), Island->MiniBoard.InitializeGround(Ground, FIntPoint(2, 1), Reason))) { return false; }
 	// 放置真实微缩地块，验证地面目标按 Adjacent=Cell 的格心生成 98% 三维盒。
@@ -261,7 +261,7 @@ bool FCastleGambleIslandAutomationTest::RunTest(const FString& Parameters)
 		TEXT("/Game/MovingCastle/Data/Items/RoomGroups/DA_RoomGroup_20_Normalize.DA_RoomGroup_20_Normalize"));
 	if (!TestNotNull(TEXT("正式归一化奖品"), Normalize)) { return false; }
 	int32 SourceSlot = INDEX_NONE;
-	if (!TestTrue(TEXT("准备归一化首牌"), Island->Backpack->TryAddBuilding(Definition, 1, ECastleTileColor::Blue, 6, SourceSlot, Reason))) { return false; }
+	if (!TestTrue(TEXT("准备归一化首牌"), Island->Backpack->TryAddBuilding(Definition, 1, ECastleTileColor::Blue, ECastleItemRarity::Legendary, SourceSlot, Reason))) { return false; }
 	Island->Config->RoomGroups = {Normalize};
 	Island->Config->SlotWeights = {0, 0, 0, 1, 0};
 	if (!TestTrue(TEXT("正式老虎机房间组触发背包变换"), Island->TryPlaySlot(Reason))) { return false; }
@@ -272,7 +272,7 @@ bool FCastleGambleIslandAutomationTest::RunTest(const FString& Parameters)
 	for (const auto& Card : Normalized)
 	{
 		TestTrue(TEXT("归一化保留定义和蓝色，数字变为 1"),
-			Card.Definition == Definition && Card.Color == ECastleTileColor::Blue && Card.Number == 1);
+			Card.Definition == Definition && Card.Color == ECastleTileColor::Blue && Card.Rarity == ECastleItemRarity::Common);
 	}
 	// 模拟已初始化的机台奖品失效，验证拒绝时不会提交投币与随机流。
 	Island->Config->RoomGroups = {nullptr};
@@ -345,7 +345,7 @@ bool FCastleGambleCatalogTest::RunTest(const FString& Parameters)
 			TestTrue(Group->GetName() + TEXT(" 的 RoomSpec 可从正式池解析"),
 				Group->RoomSpec.TryResolveOptions(Gamble->RoomDefinitions, Options, Reason));
 			TestEqual(Group->GetName() + TEXT(" 有四种玩法色"), Options.Colors.Num(), 4);
-			TestTrue(Group->GetName() + TEXT(" 数字候选是 1 至 6"), Options.Numbers == TArray<int32>{1, 2, 3, 4, 5, 6});
+			TestTrue(Group->GetName() + TEXT(" 候选按建筑功能开放"), Options.Rarities.Num() == (Options.Definitions.Num() == 1 && Options.Definitions[0]->BuildingType == ECastleBuildingType::NormalRoom ? 0 : 5));
 		}
 	}
 	return true;
@@ -483,7 +483,7 @@ public:
 				Center.X - HalfTile >= -385.0 && Center.X + HalfTile <= 25.0 &&
 				Center.Y - HalfTile >= -1100.0 && Center.Y + HalfTile <= -695.0);
 			const FCastleGroundCell Cell = Entry.Value->GetGroundCell();
-			if (Cell.Color == Card.Color || Cell.Number == Card.Number) { Match = Entry.Value.Get(); }
+			if (Cell.Color == Card.Color) { Match = Entry.Value.Get(); }
 			else { Mismatch = Entry.Value.Get(); }
 		}
 		FText Reason;
@@ -611,7 +611,7 @@ public:
 		const int32 BeforePick = Backpack->GetItemCount() + Backpack->GetTempItemCount();
 		const int32 BeforePickGold = Island->Economy->GetGold();
 		if (!Test.TestTrue(TEXT("再次投币打开选牌"), Island->TryPlaySlot(Reason) && Island->Picker)) { return true; }
-		for (const FName Panel : {FName(TEXT("DefinitionChoices")), FName(TEXT("ColorChoices")), FName(TEXT("NumberChoices"))})
+		for (const FName Panel : {FName(TEXT("DefinitionChoices")), FName(TEXT("ColorChoices")), FName(TEXT("RarityChoices"))})
 		{
 			const auto* Choices = Cast<UPanelWidget>(Island->Picker->GetWidgetFromName(Panel));
 			auto* Choice = Choices ? Cast<UButton>(Choices->GetChildAt(0)) : nullptr;

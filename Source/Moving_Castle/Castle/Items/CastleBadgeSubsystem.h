@@ -41,7 +41,7 @@ public:
 	bool TryGetPendingBadge(FCastleBadgeDefinition& OutBadge) const;
 
 	UFUNCTION(BlueprintPure, Category = "移动城堡|徽章")
-	int64 GetBlueRoomNumberBonus() const;
+	int64 GetBlueRoomAffixBonus() const;
 
 	UFUNCTION(BlueprintPure, Category = "移动城堡|徽章")
 	int64 GetUpgradeBonusRoomCards() const;

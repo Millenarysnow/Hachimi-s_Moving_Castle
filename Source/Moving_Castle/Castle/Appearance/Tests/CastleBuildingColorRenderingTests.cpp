@@ -57,14 +57,14 @@ namespace CastleBuildingColorTests
 				if (!Test.TestNotNull(Path,Definition)) { return true; }
 				// 枚举正式定义提供的每个等级。普通房仅一级；功能塔各自配置可用的最高等级。
 				LevelCount = Definition->Levels.Num();
-				if (!Definition->Levels.IsValidIndex(LevelIndex) || !Definition->CreateDescriptor(Definition->Levels[LevelIndex].Level,Color,3,Card,Reason))
+				if (!Definition->Levels.IsValidIndex(LevelIndex) || !Definition->CreateDescriptor(Definition->Levels[LevelIndex].Level,Color,ECastleItemRarity::Rare,Card,Reason))
 				{
 					Test.AddError(Family + Reason.ToString());
 					return true;
 				}
 				Current = Studio->RequestPortrait(Card,Board,Reason);
 				if (!Test.TestNotNull(Family + Reason.ToString(),Current)) { return true; }
-				Card.Number = 7;
+				Card.Rarity = ECastleItemRarity::Legendary;
 				Test.TestTrue(Family + TEXT(" 同色异号仍共享卡图"), Studio->RequestPortrait(Card,Board,Reason) == Current);
 				if (!Test.TestFalse(Family + TEXT(" 同模型异色不能命中旧卡图"),Portraits.Contains(Current))) { return true; }
 				Portraits.Add(Current);

@@ -42,7 +42,7 @@ namespace
 		for (const FCastleBuildingDescriptor& Item : BackpackItems)
 		{
 			if (Item.Definition == Target.Definition && Item.Level == 1
-				&& Item.Color == Target.Color && Item.Number == Target.Number)
+				&& Item.Color == Target.Color && Item.Level == 1 && Target.Level == 1)
 			{
 				++Count;
 			}
@@ -653,7 +653,7 @@ void UCastleShopWidget::HandleBenchDragStarted(const int32 BackpackSlotIndex,
 	const FString CardName = IsValid(Descriptor.Definition)
 		? Descriptor.Definition->DisplayName.ToString()
 		: TEXT("建筑卡牌");
-	SellDropTitleText->SetText(FText::FromString(FString::Printf(TEXT("松手出售 · %s %d"), *CardName, Descriptor.Number)));
+	SellDropTitleText->SetText(FText::FromString(FString::Printf(TEXT("松手出售 · %s"), *CardName)));
 	SellDropPriceText->SetText(FText::Format(NSLOCTEXT("CastleShop", "SellDropGain", "+{0} 金币"),
 		FText::AsNumber(SellPrice)));
 	SellDropOverlay->SetVisibility(ESlateVisibility::Visible);

@@ -59,7 +59,7 @@ namespace CastleSupportDemo
 		const auto Color = Colors.FindChecked(Args[2]);
 		const int32 Digit = bHive ? 8 : 4;
 		FCastleBuildingDescriptor Card;
-		if (!Definition || !Definition->CreateDescriptor(Level, Color, Digit, Card, Reason))
+		if (!Definition || !Definition->CreateDescriptor(Level, Color, static_cast<ECastleItemRarity>(Digit), Card, Reason))
 		{
 			Feedback(FString::Printf(TEXT("地图商店池缺少有效的 %s 定义。%s"), *Args[0], *Reason.ToString()), false);
 			return;
@@ -78,7 +78,7 @@ namespace CastleSupportDemo
 			const FCastleTowerSideCell* Cell = Board->FindTowerSideCell(Base, ECastleGridFace::PositiveY);
 			UCastleBuildingDefinition* Room = Board->FindBuildingDefinition(ECastleBuildingType::NormalRoom);
 			FCastleBuildingDescriptor AnchorCard;
-			if (!Cell || !Room || !Room->CreateDescriptor(1, Cell->Color, Digit, AnchorCard, Reason))
+			if (!Cell || !Room || !Room->CreateDescriptor(1, Cell->Color, static_cast<ECastleItemRarity>(Digit), AnchorCard, Reason))
 			{
 				Feedback(TEXT("验收需要主塔 +Y 首层格和有效普通房定义：") + Reason.ToString(), false);
 				return;
@@ -107,7 +107,7 @@ namespace CastleSupportDemo
 			FCastleGroundGenerationResult TestGround;
 			for (int32 X = Min.X; X <= Max.X; ++X) for (int32 Y = Min.Y; Y <= Max.Y; ++Y)
 			{
-				TestGround.Cells.Add({FIntVector(X, Y, Origin.Z), Color, Digit});
+				TestGround.Cells.Add({FIntVector(X, Y, Origin.Z), Color});
 			}
 			if (!Board->ApplyGroundGenerationResult(TestGround, Reason)) { Feedback(Reason.ToString(), false); return; }
 			Tower = Board->PlaceBuilding(Origin, Card, false, Reason);
@@ -122,7 +122,7 @@ namespace CastleSupportDemo
 			for (int32 Index = 0; Index < (bHive ? 4 : 1); ++Index)
 			{
 				FCastleBuildingDescriptor NeighborCard;
-				if (!Neighbor || !Neighbor->CreateDescriptor(1, Color, Digit - Index, NeighborCard, Reason))
+				if (!Neighbor || !Neighbor->CreateDescriptor(1, Color, static_cast<ECastleItemRarity>(Digit - Index), NeighborCard, Reason))
 				{
 					Feedback(TEXT("无法创建验收邻居卡：") + Reason.ToString(), false);
 					return;

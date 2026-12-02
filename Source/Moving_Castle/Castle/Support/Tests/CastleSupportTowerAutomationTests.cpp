@@ -69,7 +69,7 @@ namespace CastleSupportTests
 				FCastleGroundCell& Cell = Result.Cells.AddDefaulted_GetRef();
 				Cell.Coordinate = FIntVector(X, Y, 0);
 				Cell.Color = Color;
-				Cell.Number = 4;
+
 			}
 			return Board->ApplyGroundGenerationResult(Result, Reason);
 		}
@@ -77,7 +77,7 @@ namespace CastleSupportTests
 			const ECastleTileColor Color, const int32 Number, FText& Reason, const bool bMerge = false)
 		{
 			FCastleBuildingDescriptor Card;
-			if (!Definition || !Definition->CreateDescriptor(Level, Color, Number, Card, Reason)) { return nullptr; }
+			if (!Definition || !Definition->CreateDescriptor(Level, Color, static_cast<ECastleItemRarity>(Number), Card, Reason)) { return nullptr; }
 			ACastleBuildingBase* Building = Board->PlaceBuilding(Cell, Card, bMerge, Reason);
 			return CastleBuildingTests::CompletePlacement(Building) ? Building : nullptr;
 		}

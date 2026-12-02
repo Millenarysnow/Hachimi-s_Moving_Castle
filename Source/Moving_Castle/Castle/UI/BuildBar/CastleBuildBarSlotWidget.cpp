@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CastleBuildBarSlotWidget.h"
+#include "CastleAffixTypes.h"
+#include "CastleBuildingDefinition.h"
 
 #include "Castle/UI/Common/CastleHUDCardArt.h"
 #include "Castle/UI/Common/CastleHUDControls.h"
@@ -18,7 +20,7 @@ bool UCastleBuildBarSlotWidget::ValidatePresentation() const
 		|| !CastleHUDControls::HasHUDKitBrush(SelectedFrame, TEXT("Card_Selected"))
 		|| !CastleHUDControls::HasHUDFont(CardStats))
 	{
-		UE_LOG(LogMoving_Castle, Error, TEXT("建造槽位 WBP %s 的卡框、Thumb 切图或数字字体无效。"), *GetClass()->GetPathName());
+		UE_LOG(LogMoving_Castle, Error, TEXT("建造槽位 WBP %s 的卡框、Thumb 切图或标签字体无效。"), *GetClass()->GetPathName());
 		return false;
 	}
 	return true;
@@ -47,10 +49,22 @@ bool UCastleBuildBarSlotWidget::SetCard(const FCastleBuildingDescriptor* Card)
 				*GetClass()->GetPathName(), static_cast<int32>(Card->GetBuildingType()), static_cast<int32>(Card->Color));
 			return false;
 		}
-		// 选框、卡牌数字、房间图与卡框分别绘制，选中不会覆盖玩法色。
+		// 选框、卡牌标签、房间图与卡框分别绘制，选中不会覆盖玩法色。
 		CardFrames->SetActiveWidgetIndex(Frame);
 		CardThumbs->SetActiveWidgetIndex(Thumb);
-		CardStats->SetText(FText::Format(NSLOCTEXT("CastleBuildBar", "CardStats", "{0} · Lv{1}"), Card->Number, Card->Level));
+		// 标签色表示稀有度，玩法色卡框仍独立由旧切图提供。
+	FLinearColor RarityColor = FLinearColor::White;
+	const bool bHasAffix = CastleAffixRules::DoesBuildingHaveAffix(Card->GetBuildingType());
+	if (bHasAffix && !CastleAffixRules::TryGetRarityFrameColor(Card->Rarity, RarityColor))
+	{
+		UE_LOG(LogMoving_Castle, Error, TEXT("卡牌 %s 的稀有度配色无效。"), *GetPathNameSafe(Card->Definition.Get()));
+		return false;
+	}
+	CardStats->SetColorAndOpacity(FSlateColor(RarityColor));
+	CardStats->SetText(bHasAffix
+		? FText::Format(INVTEXT("{0} · Lv{1}"), CastleAffixRules::GetAffixValueForRarity(Card->Rarity), Card->Level)
+		: FText::Format(INVTEXT("Lv{0}"), Card->Level));
+
 	}
 
 	bHasCard = Card != nullptr;

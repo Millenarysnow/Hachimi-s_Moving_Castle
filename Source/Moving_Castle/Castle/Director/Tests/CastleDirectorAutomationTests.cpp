@@ -144,7 +144,7 @@ bool FCastleDirectorStateTest::RunTest(const FString& Parameters)
 	for (int32 Index = 0; Index < 2; ++Index)
 	{
 		TestTrue(TEXT("为 HUD 计数配置一张一级卡"), Board->PrototypeBackpack->TryAddBuilding(
-			Board->FindBuildingDefinition(ECastleBuildingType::ArcherTower), 1, ECastleTileColor::Red, 3, AddedIndex, Reason));
+			Board->FindBuildingDefinition(ECastleBuildingType::ArcherTower), 1, ECastleTileColor::Red, ECastleItemRarity::Rare, AddedIndex, Reason));
 	}
 	TestFalse(TEXT("HUD读取不提前初始化商店"), Controller->GetShop()->IsInitialized());
 	TestTrue(TEXT("商店未初始化时 HUD 只计场内，库存两张仍显示零格"), Director->GetHUDSummary().Contains(TEXT("房间 0/30")));
@@ -184,7 +184,7 @@ bool FCastleDirectorStateTest::RunTest(const FString& Parameters)
 		&& Board->TryGetGroundCell(TowerCell, TowerGround))) { return false; }
 	FCastleBuildingDescriptor NormalCard;
 	if (!TestTrue(TEXT("准备普通房测试牌"), Board->FindBuildingDefinition(ECastleBuildingType::NormalRoom)
-		->CreateDescriptor(1, NormalGround.Color, NormalGround.Number, NormalCard, Reason))
+		->CreateDescriptor(1, NormalGround.Color, ECastleItemRarity::None, NormalCard, Reason))
 		|| !TestTrue(TEXT("完成普通房放置"), CastleBuildingTests::CompletePlacement(
 			Board->PlaceBuilding(NormalCell, NormalCard, false, Reason)))) { AddError(Reason.ToString()); return false; }
 	auto* Backpack = Board->PrototypeBackpack.Get();
@@ -201,7 +201,7 @@ bool FCastleDirectorStateTest::RunTest(const FString& Parameters)
 	Director->SetPhaseForAutomation(ECastleDirectorPhase::Editing);
 	FCastleBuildingDescriptor TowerCard;
 	if (!TestTrue(TEXT("准备二级箭塔测试牌"), Board->FindBuildingDefinition(ECastleBuildingType::ArcherTower)
-		->CreateDescriptor(2, TowerGround.Color, TowerGround.Number, TowerCard, Reason))) { AddError(Reason.ToString()); return false; }
+		->CreateDescriptor(2, TowerGround.Color, ECastleItemRarity::Rare, TowerCard, Reason))) { AddError(Reason.ToString()); return false; }
 	auto* Placed = Board->PlaceBuilding(TowerCell, TowerCard, false, Reason);
 	if (!TestNotNull(TEXT("成功放置二级功能塔"), Placed)) { AddError(Reason.ToString()); return false; }
 	Placed->SetPlacementComplete(false);
@@ -246,7 +246,7 @@ bool FCastleDirectorStateTest::RunTest(const FString& Parameters)
 		const auto VerifyCopy = [&](const FCastleBuildingDescriptor& Card)
 		{
 			TestTrue(TEXT("复制保留建筑定义、颜色、数字且生成无特质一级牌"), Card.Definition == TowerCard.Definition
-				&& Card.Color == TowerCard.Color && Card.Number == TowerCard.Number && Card.Level == 1
+				&& Card.Color == TowerCard.Color && Card.Rarity == TowerCard.Rarity && Card.Level == 1
 				&& Card.RoomTrait == ECastleRoomTrait::None && Card.TraitRemainingRounds == 0);
 		};
 		const auto Main = Backpack->GetItems();

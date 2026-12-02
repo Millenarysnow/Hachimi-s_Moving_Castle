@@ -472,7 +472,7 @@ namespace CastleFortressUI
 		Placeholder->SetVisibility(ESlateVisibility::HitTestInvisible);
 		L.Place(Canvas, *Placeholder, {0, 0}, {1060, 700});
 		L.WorkshopArt(*Placeholder, TEXT("Workshop/T_PreviewDiagram"), {100, 168.27});
-		L.Place(*Placeholder, *L.Centered(NAME_None, 20, TEXT("选齐建筑、颜色和数字后预览卡牌")), {77, 530}, {486, 35});
+		L.Place(*Placeholder, *L.Centered(NAME_None, 20, TEXT("选齐房间属性后预览卡牌")), {77, 530}, {486, 35});
 		L.Place(Canvas, *L.Centered(NAME_None, 20, TEXT("卡牌预览"), Gold), {77, 181}, {486, 35});
 
 		auto* CardScale = L.Add<UScaleBox>();
@@ -485,9 +485,9 @@ namespace CastleFortressUI
 		L.Place(Canvas, *CardScale, {188, 222}, {268, 312});
 
 		L.Place(Canvas, *L.Text(NAME_None, 27, TEXT("配置房间"), DarkInk), {647, 177}, {280, 39});
-		const auto Choices = [&](FName Name, const TCHAR* Caption, double Top, double Height)
+		const auto Choices = [&](FName Name, const TCHAR* Caption, double Top, double Height, FName HeadingName = NAME_None)
 		{
-			L.Place(Canvas, *L.Text(NAME_None, 18, Caption, DarkInk), {647, Top}, {340, 27});
+			L.Place(Canvas, *L.Text(HeadingName, 18, Caption, DarkInk), {647, Top}, {340, 27});
 			auto* Wrap = L.Add<UWrapBox>(Name);
 			Wrap->SetInnerSlotPadding({4, 4});
 			auto* Scroll = L.Add<UScrollBox>();
@@ -496,7 +496,7 @@ namespace CastleFortressUI
 		};
 		Choices(TEXT("DefinitionChoices"), TEXT("建筑类型"), 226, 108);
 		Choices(TEXT("ColorChoices"), TEXT("颜色"), 369, 54);
-		Choices(TEXT("NumberChoices"), TEXT("数字"), 460, 76);
+		Choices(TEXT("RarityChoices"), TEXT("稀有度"), 460, 76, TEXT("RarityHeading"));
 		L.Place(Canvas, *L.Text(TEXT("StatusText"), 18), {56, 613}, {682, 52});
 		L.Place(Canvas, *L.Footer(TEXT("CancelButton"), TEXT("取消"), false), {744, 606}, {119, 54});
 		L.Place(Canvas, *L.Footer(TEXT("ConfirmButton"), TEXT("确认"), true), {863, 606}, {157, 54});
@@ -1487,6 +1487,18 @@ bool UCastleFortressUIPublisherLibrary::PublishDialogueWidget()
 	return PublishCastleFortressTutorialPopup(TEXT("WBP_CastleDialogue")) != nullptr;
 #else
 	UE_LOG(LogMoving_Castle, Error, TEXT("对话 WBP 发布须在编辑器中执行。"));
+	return false;
+#endif
+}
+
+bool UCastleFortressUIPublisherLibrary::PublishWildcardRoomPicker()
+{
+#if WITH_EDITOR
+	using namespace CastleFortressUI;
+	const FTarget Target[] = {{TEXT("Items/WBP_WildcardRoomPicker"), BuildWorkshop}};
+	return Publish(Target);
+#else
+	UE_LOG(LogMoving_Castle, Error, TEXT("万能卡选择器发布须在编辑器中执行。"));
 	return false;
 #endif
 }

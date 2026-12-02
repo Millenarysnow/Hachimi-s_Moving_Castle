@@ -50,12 +50,6 @@ FCastleGroundGenerationResult UCastleRandomGroundGenerator::GenerateGround_Imple
 		}
 	}
 
-	if (MinNumber < 1 || MaxNumber > 9 || MinNumber > MaxNumber)
-	{
-		UE_LOG(LogMoving_Castle, Error, TEXT("随机地面生成失败：数字范围无效，MinNumber=%d，MaxNumber=%d。"), MinNumber, MaxNumber);
-		return Result;
-	}
-
 	// 每格独立采样，固定通道字符串只参与稳定字符哈希，不依赖棋盘宽度或遍历顺序。
 	Result.Cells.Reserve(Request.GridSize.X * Request.GridSize.Y);
 
@@ -66,13 +60,11 @@ FCastleGroundGenerationResult UCastleRandomGroundGenerator::GenerateGround_Imple
 			FCastleGroundCell Cell;
 			Cell.Coordinate = Request.Origin + FIntVector(X, Y, 0);
 
-			// 颜色与数字分别采样，缩减颜色集合时数字通道仍可独立复现。
+			// 保留颜色噪声通道与坐标，使固定种子的玩法色布局可复现。
 			const FIntVector SampleCell(Cell.Coordinate.X, Cell.Coordinate.Y, 0);
 			const int32 ColorIndex = FMath::FloorToInt(UCastleDeterministicPCGNoise::SampleNoiseValue(
 				Request.Seed, SampleCell, TEXT("GroundColor")) * FunctionalColors.Num());
 			Cell.Color = FunctionalColors[ColorIndex];
-			Cell.Number = MinNumber + FMath::FloorToInt(UCastleDeterministicPCGNoise::SampleNoiseValue(
-				Request.Seed, SampleCell, TEXT("GroundNumber")) * (MaxNumber - MinNumber + 1));
 
 			Result.Cells.Add(Cell);
 		}

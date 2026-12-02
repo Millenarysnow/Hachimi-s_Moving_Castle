@@ -23,7 +23,7 @@ bool FCastleBuildingEffectEntryTest::RunTest(const FString& Parameters)
 	UCastleBuildingDefinition* Definition = CastleBuildingTests::MakeDefinition(ECastleBuildingType::ArcherTower);
 	FCastleBuildingDescriptor Card;
 	FText Reason;
-	if (!Definition->CreateDescriptor(1, ECastleTileColor::Red, 1, Card, Reason)
+	if (!Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Common, Card, Reason)
 		|| !Tower->InitializeBuilding(Card, {FIntVector::ZeroValue})) { AddError(Reason.ToString()); World->DestroyWorld(false); return false; }
 	TestNotNull(TEXT("箭塔自带效果组件"), Tower->BuildingEffect.Get());
 	TestNotNull(TEXT("普通房间同样自带效果组件"), NormalRoom->BuildingEffect.Get());

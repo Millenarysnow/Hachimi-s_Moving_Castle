@@ -34,7 +34,7 @@ bool UCastlePendingRoomReward::TryBeginClaim(FCastleWildcardRoomOptions& OutOpti
 	OutOptions = {};
 	OutFailureReason = FText::GetEmpty();
 	if (!IsInGameThread() || State != EClaimState::Available || !Backpack.IsValid()
-		|| Definitions.IsEmpty() || Colors.IsEmpty() || Numbers.IsEmpty())
+		|| Definitions.IsEmpty() || Colors.IsEmpty())
 	{
 		return RejectClaim(*this, INVTEXT("奖励未处于可获取状态，或缺少有效背包与候选属性。"), OutFailureReason);
 	}
@@ -48,7 +48,7 @@ bool UCastlePendingRoomReward::TryBeginClaim(FCastleWildcardRoomOptions& OutOpti
 	}
 	OutOptions.Definitions = Definitions;
 	OutOptions.Colors = Colors;
-	OutOptions.Numbers = Numbers;
+	OutOptions.Rarities = Rarities;
 	State = EClaimState::Choosing;
 	UE_LOG(LogMoving_Castle, Display, TEXT("开始选择房间奖励 %s 的属性。"), *DisplayName.ToString());
 	return true;
@@ -73,7 +73,7 @@ bool UCastlePendingRoomReward::TryCancelClaim(FText& OutFailureReason)
 }
 
 bool UCastlePendingRoomReward::TryConfirmClaim(UCastleBuildingDefinition* Definition, const ECastleTileColor Color,
-	const int32 Number, bool& bOutWentToTempBar, int32& OutIndex, FText& OutFailureReason)
+	const ECastleItemRarity Rarity, bool& bOutWentToTempBar, int32& OutIndex, FText& OutFailureReason)
 {
 	bOutWentToTempBar = false;
 	OutIndex = INDEX_NONE;
@@ -85,8 +85,8 @@ bool UCastlePendingRoomReward::TryConfirmClaim(UCastleBuildingDefinition* Defini
 	}
 
 	FCastleBuildingDescriptor Descriptor;
-	const FCastleWildcardRoomOptions Options{ Definitions, Colors, Numbers };
-	if (!Options.TryMakeDescriptor(Definition, Color, Number, Descriptor, OutFailureReason))
+	const FCastleWildcardRoomOptions Options{ Definitions, Colors, Rarities };
+	if (!Options.TryMakeDescriptor(Definition, Color, Rarity, Descriptor, OutFailureReason))
 	{
 		return false;
 	}
@@ -108,7 +108,7 @@ bool UCastlePendingRoomReward::TryConfirmClaim(UCastleBuildingDefinition* Defini
 	State = EClaimState::Claimed;
 	UCastleAudioSubsystem::PlaySFX(Target->GetWorld(), ECastleSFXEvent::Reward);
 	if (OnClaimCompleted) { OnClaimCompleted(EClaimResult::Granted); }
-	UE_LOG(LogMoving_Castle, Display, TEXT("已领取房间奖励 %s，建筑 %s，色值 %d，数字 %d。"),
-		*DisplayName.ToString(), *Definition->GetPathName(), static_cast<int32>(Color), Number);
+	UE_LOG(LogMoving_Castle, Display, TEXT("已领取房间奖励 %s，建筑 %s，色值 %d，稀有度 %d。"),
+		*DisplayName.ToString(), *Definition->GetPathName(), static_cast<int32>(Color), static_cast<int32>(Rarity));
 	return true;
 }

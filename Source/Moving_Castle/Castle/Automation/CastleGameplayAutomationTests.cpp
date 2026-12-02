@@ -81,7 +81,6 @@ bool FCastleRandomGroundGeneratorAutomationTest::RunTest(const FString& Paramete
 		{
 			TestTrue(TEXT("相同种子生成的坐标应一致"), FirstResult.Cells[Index].Coordinate == SecondResult.Cells[Index].Coordinate);
 			TestTrue(TEXT("相同种子生成的颜色应一致"), FirstResult.Cells[Index].Color == SecondResult.Cells[Index].Color);
-			TestEqual(TEXT("相同种子生成的数字应一致"), FirstResult.Cells[Index].Number, SecondResult.Cells[Index].Number);
 		}
 	}
 
@@ -89,13 +88,11 @@ bool FCastleRandomGroundGeneratorAutomationTest::RunTest(const FString& Paramete
 	TestTrue(TEXT("原点同样参与完整地面生成"), FirstResult.FindCell(Request.Origin, StartCell));
 	if (FirstResult.FindCell(Request.Origin, StartCell))
 	{
-		TestTrue(TEXT("原点必须为合法色的 1～9 号格"), CastleTileColors::IsPlayable(StartCell.Color)
-			&& StartCell.Number >= 1 && StartCell.Number <= 9);
+		TestTrue(TEXT("原点必须为合法色的 1～9 号格"), CastleTileColors::IsPlayable(StartCell.Color));
 	}
 	for (const FCastleGroundCell& Cell : FirstResult.Cells)
 	{
-		TestTrue(TEXT("整个棋盘使用合法色和 1～9 数字"), CastleTileColors::IsPlayable(Cell.Color)
-			&& Cell.Number >= 1 && Cell.Number <= 9);
+		TestTrue(TEXT("整个棋盘使用合法色和 1～9 数字"), CastleTileColors::IsPlayable(Cell.Color));
 	}
 
 	FCastleGroundGenerationRequest InvalidRequest = Request;
@@ -174,7 +171,7 @@ bool FCastleBoardGroundActorAutomationTest::RunTest(const FString& Parameters)
 			FCastleGroundCell& Cell = Ground.Cells.AddDefaulted_GetRef();
 			Cell.Coordinate = FIntVector(X, Y, 0);
 			Cell.Color = ECastleTileColor::Red;
-			Cell.Number = 1;
+
 		}
 	}
 	FText FailureReason;
@@ -216,8 +213,6 @@ bool FCastleBoardGroundActorAutomationTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("格子地块不响应 Pawn 碰撞"),
 			Tile->GetTileMeshComponent()->GetCollisionResponseToChannel(ECC_Pawn), ECR_Ignore);
 		TestFalse(TEXT("棋盘格始终不参与导航网格"), Tile->GetTileMeshComponent()->CanEverAffectNavigation());
-		TestEqual(TEXT("数字底牌没有碰撞"), Tile->GetNumberPlateComponent()->GetCollisionEnabled(), ECollisionEnabled::NoCollision);
-		TestFalse(TEXT("数字底牌不参与导航"), Tile->GetNumberPlateComponent()->CanEverAffectNavigation());
 	}
 	return true;
 }
@@ -239,18 +234,18 @@ bool FCastleBackpackAutomationTest::RunTest(const FString& Parameters)
 
 	FText FailureReason;
 	int32 AddedIndex = INDEX_NONE;
-	TestTrue(TEXT("合法箭塔卡牌应能加入背包"), Backpack->TryAddBuilding(CastleBuildingTests::MakeDefinition(ECastleBuildingType::ArcherTower), 1, ECastleTileColor::Red, 3, AddedIndex, FailureReason));
+	TestTrue(TEXT("合法箭塔卡牌应能加入背包"), Backpack->TryAddBuilding(CastleBuildingTests::MakeDefinition(ECastleBuildingType::ArcherTower), 1, ECastleTileColor::Red, ECastleItemRarity::Rare, AddedIndex, FailureReason));
 	TestEqual(TEXT("加入第一张卡牌后数量应为 1"), Backpack->GetItemCount(), 1);
 
-	TestFalse(TEXT("普通房间拒绝灰色 0 号属性"), Backpack->TryAddBuilding(CastleBuildingTests::MakeDefinition(ECastleBuildingType::NormalRoom), 1, ECastleTileColor::Gray, 0, AddedIndex, FailureReason));
-	TestTrue(TEXT("普通房间接受合法颜色与数字"), Backpack->TryAddBuilding(CastleBuildingTests::MakeDefinition(ECastleBuildingType::NormalRoom), 1, ECastleTileColor::Red, 3, AddedIndex, FailureReason));
+	TestFalse(TEXT("普通房间拒绝灰色 0 号属性"), Backpack->TryAddBuilding(CastleBuildingTests::MakeDefinition(ECastleBuildingType::NormalRoom), 1, ECastleTileColor::Gray, ECastleItemRarity::None, AddedIndex, FailureReason));
+	TestTrue(TEXT("普通房间接受合法颜色与数字"), Backpack->TryAddBuilding(CastleBuildingTests::MakeDefinition(ECastleBuildingType::NormalRoom), 1, ECastleTileColor::Red, ECastleItemRarity::None, AddedIndex, FailureReason));
 
 	for (int32 Index = Backpack->GetItemCount(); Index < Backpack->Capacity; ++Index)
 	{
-		TestTrue(TEXT("容量未满时应能继续加入合法卡牌"), Backpack->TryAddBuilding(CastleBuildingTests::MakeDefinition(ECastleBuildingType::Farm), 1, ECastleTileColor::Blue, 2, AddedIndex, FailureReason));
+		TestTrue(TEXT("容量未满时应能继续加入合法卡牌"), Backpack->TryAddBuilding(CastleBuildingTests::MakeDefinition(ECastleBuildingType::Farm), 1, ECastleTileColor::Blue, ECastleItemRarity::Uncommon, AddedIndex, FailureReason));
 	}
 	TestEqual(TEXT("背包应达到策划案规定的 10 格上限"), Backpack->GetItemCount(), 10);
-	TestFalse(TEXT("背包满后不能继续加入卡牌"), Backpack->TryAddBuilding(CastleBuildingTests::MakeDefinition(ECastleBuildingType::CannonTower), 1, ECastleTileColor::Green, 4, AddedIndex, FailureReason));
+	TestFalse(TEXT("背包满后不能继续加入卡牌"), Backpack->TryAddBuilding(CastleBuildingTests::MakeDefinition(ECastleBuildingType::CannonTower), 1, ECastleTileColor::Green, ECastleItemRarity::Epic, AddedIndex, FailureReason));
 
 	FCastleBuildingDescriptor RemovedDescriptor;
 	TestTrue(TEXT("应能取出第一个槽位"), Backpack->TryRemoveItemAt(0, RemovedDescriptor, FailureReason));

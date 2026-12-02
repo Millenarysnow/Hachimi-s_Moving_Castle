@@ -124,7 +124,7 @@ namespace CastleBadgesFullTests
 					auto& Cell = Result.Cells.AddDefaulted_GetRef();
 					Cell.Coordinate = Board->GridOrigin + FIntVector(X, Y, 0);
 					Cell.Color = ECastleTileColor::Red;
-					Cell.Number = 4;
+
 				}
 			}
 			FText Reason;
@@ -137,7 +137,7 @@ namespace CastleBadgesFullTests
 			FText Reason;
 			const auto* Definition = Board->FindBuildingDefinition(Type);
 			FCastleBuildingDescriptor Card;
-			if (!Definition || !Definition->CreateDescriptor(Level, Color, Number, Card, Reason))
+			if (!Definition || !Definition->CreateDescriptor(Level, Color, static_cast<ECastleItemRarity>(Number), Card, Reason))
 			{
 				Test.AddError(FString::Printf(TEXT("测试塔定义 %s 无法创建描述：%s。"), *GetPathNameSafe(Definition), *Reason.ToString()));
 				return nullptr;
@@ -302,7 +302,7 @@ bool FCastleBadgesFullCatalogueTest::RunTest(const FString&)
 				Equal(Game.Badges->CalculateLateAdvantageSpeedMultiplier(2), 1.4);
 				break;
 			case EBadge::SiphonArrow: Equal(Game.Badges->GetSiphonArrowFraction(), 0.1 * Count); break;
-			case EBadge::BlueAbacus: Equal(Game.Badges->GetBlueRoomNumberBonus(), Count); break;
+			case EBadge::BlueAbacus: Equal(Game.Badges->GetBlueRoomAffixBonus(), Count); break;
 			case EBadge::WorkshopRefund: Equal(Game.Badges->GetUpgradeBonusRoomCards(), 2 * Count); break;
 			case EBadge::EmergencyBallast:
 				Equal(Game.Badges->GetEnemyAttackSpeedMultiplier(0.20f), 0.5);
@@ -424,7 +424,7 @@ bool FCastleBadgesFullShopTest::RunTest(const FString&)
 	auto* Shop = Game.Player->GetShop();
 	auto* Backpack = Game.Board->PrototypeBackpack.Get();
 	if (!TestTrue(TEXT("开启普通商店"), Game.Economy->TryAddGold(10000, Reason)
-		&& Shop->InitializeShop(Game.Economy, Game.Board, Reason) && Shop->TrySetOfferNumberRange(1, 3, Reason)
+		&& Shop->InitializeShop(Game.Economy, Game.Board, Reason) && Shop->TrySetOfferRarityWeights(CastleAffixRules::GetDefaultTowerLevelRarityWeights(1), Reason)
 		&& Shop->TryOpenShop(Reason))) { return false; }
 	const int32 Original = Shop->GetOffers()[0].Price;
 	if (!Game.Equip(EBadge::ShopDiscount) || !Game.Equip(EBadge::ShopDiscount)
@@ -454,7 +454,7 @@ bool FCastleBadgesFullShopTest::RunTest(const FString&)
 	int32 Slot = INDEX_NONE;
 	const auto* Definition = Game.Board->BuildingDefinitions[0].Get();
 	FCastleBuildingDescriptor Card;
-	if (!TestTrue(TEXT("第一张卡用超出商店等级范围的数字 9"), Definition->CreateDescriptor(1, ECastleTileColor::Red, 9, Card, Reason)
+	if (!TestTrue(TEXT("第一张卡用超出商店等级范围的数字 9"), Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Legendary, Card, Reason)
 		&& Backpack->TryAddItem(Card, Slot, Reason))) { return false; }
 	const auto Definitions = Game.Board->BuildingDefinitions;
 	Game.Board->BuildingDefinitions.Reset();
@@ -475,10 +475,10 @@ bool FCastleBadgesFullShopTest::RunTest(const FString&)
 	TestEqual(TEXT("重复开店和奖励不恢复免费配额"), Game.Runtime->GetRemainingFreeShopRefreshes(), 0);
 	TestTrue(TEXT("奖励自动开店不推进采购签次数"), Game.Runtime->IsMatchingShopRefreshDue());
 	TestTrue(TEXT("第十次手动刷新"), Shop->TryRefreshOffers(Reason));
-	TestEqual(TEXT("仅首格锁定数字 9"), Shop->GetOffers()[0].Descriptor.Number, 9);
+	TestEqual(TEXT("仅首格锁定数字 9"), Shop->GetOffers()[0].Descriptor.Rarity, ECastleItemRarity::Legendary);
 	for (int32 Index = 1; Index < Shop->GetOffers().Num(); ++Index)
 	{
-		TestTrue(TEXT("其余货位依旧按普通等级范围"), Shop->GetOffers()[Index].Descriptor.Number <= 3);
+		TestTrue(TEXT("其余货位依旧按普通等级范围"), Shop->GetOffers()[Index].Descriptor.Rarity <= ECastleItemRarity::Rare);
 	}
 	TestTrue(TEXT("清空建筑栏"), Backpack->TryRemoveItemAt(0, Card, Reason));
 	Game.Director->OnEditingPhaseEntered.Broadcast();
@@ -488,7 +488,7 @@ bool FCastleBadgesFullShopTest::RunTest(const FString&)
 		if (Refresh == 10) { AddExpectedMessagePlain(TEXT("主建筑栏为空，本次首格"), ELogVerbosity::Warning); }
 		TestTrue(TEXT("空栏也可以正常刷新"), Shop->TryRefreshOffers(Reason));
 	}
-	TestTrue(TEXT("空栏首格仍在正常范围"), Shop->GetOffers()[0].Descriptor.Number <= 3);
+	TestTrue(TEXT("空栏首格仍在正常范围"), Shop->GetOffers()[0].Descriptor.Rarity <= ECastleItemRarity::Rare);
 
 	TestTrue(TEXT("缩小主栏到一张以观察返利溢出"), Backpack->TrySetCapacity(1, Reason));
 	for (int32 Purchase = 1; Purchase <= 9; ++Purchase)
@@ -507,13 +507,13 @@ bool FCastleBadgesFullShopTest::RunTest(const FString&)
 	TestFalse(TEXT("失败货位保持可购买"), Shop->GetOffers()[0].bSold);
 	Game.Board->BuildingDefinitions = Definitions;
 	// 将当前数字区间切换到明确的单点，验证赠牌同时读取下界与上界。
-	TestTrue(TEXT("设置当前商店数字区间"), Shop->TrySetOfferNumberRange(4, 4, Reason));
+	TestTrue(TEXT("设置当前商店数字区间"), Shop->TrySetOfferRarityWeights({0, 0, 0, 100, 0}, Reason));
 	TestTrue(TEXT("修复同一笔可重试"), Shop->TryBuyOffer(0, Reason));
 	TestEqual(TEXT("购买卡进入主栏"), Backpack->GetItemCount(), 1);
 	TestEqual(TEXT("两枚返利共发两张临时栏卡"), Backpack->GetTempItemCount(), 2);
 	for (const auto& Reward : Backpack->GetTempItems())
 	{
-		TestTrue(TEXT("返利是当前数字区间的一级四色卡"), Reward.Level == 1 && Reward.Number == 4 && CastleTileColors::IsPlayable(Reward.Color) && Definitions.Contains(Reward.Definition));
+		TestTrue(TEXT("返利是当前数字区间的一级四色卡"), Reward.Level == 1 && Reward.Rarity == ECastleItemRarity::Epic && CastleTileColors::IsPlayable(Reward.Color) && Definitions.Contains(Reward.Definition));
 	}
 
 	// 纯数据商店可以脱离游戏世界做配置校验和交易，不能误用上述玩家徽章或取消已有购买能力。
@@ -562,8 +562,8 @@ bool FCastleBadgesFullBuildingEntryTest::RunTest(const FString&)
 	const int32 InitialGold = Game.Economy->GetGold();
 	if (!TestTrue(TEXT("正式建筑入口接受首名 NPC"), Source->TriggerBuildingEffect(Entry))) { return false; }
 	TestEqual(TEXT("本次本塔加二，连锁塔以正常数字结算"), Game.Economy->GetGold() - InitialGold, 10);
-	TestEqual(TEXT("首进数字只放在当次上下文"), Source->BuildingEffect->LastTriggerContext.TriggerNumberBonus, int64{2});
-	TestEqual(TEXT("卡面原样保留"), Source->GetBuildingNumber(), 4);
+	TestEqual(TEXT("首进数字只放在当次上下文"), Source->BuildingEffect->LastTriggerContext.TriggerAffixBonus, int64{2});
+	TestEqual(TEXT("卡面原样保留"), Source->GetHighestCellRarity(), ECastleItemRarity::Epic);
 	TestEqual(TEXT("来源只触发一次"), Source->BuildingEffect->TriggerCount, int64{1});
 	TestEqual(TEXT("不同等级同组塔只触发一次"), Peer->BuildingEffect->TriggerCount, int64{1});
 	TestTrue(TEXT("同组塔确为子触发"), Peer->BuildingEffect->LastTriggerContext.bChainReactionChild);
@@ -571,7 +571,7 @@ bool FCastleBadgesFullBuildingEntryTest::RunTest(const FString&)
 	TestEqual(TEXT("异色不连锁"), OtherColor->BuildingEffect->TriggerCount, int64{0});
 	TestEqual(TEXT("异类型不连锁"), OtherType->BuildingEffect->TriggerCount, int64{0});
 	if (!TestTrue(TEXT("同士兵可再次触发塔本身"), Source->TriggerBuildingEffect(Entry))) { return false; }
-	TestEqual(TEXT("同波第二次数字恢复"), Source->BuildingEffect->LastTriggerContext.TriggerNumberBonus, int64{0});
+	TestEqual(TEXT("同波第二次数字恢复"), Source->BuildingEffect->LastTriggerContext.TriggerAffixBonus, int64{0});
 	for (int32 Index = 1; Index < NPCs.Num(); ++Index)
 	{
 		Entry.NPC = NPCs[Index];
@@ -588,7 +588,7 @@ bool FCastleBadgesFullBuildingEntryTest::RunTest(const FString&)
 	TestNull(TEXT("第四人不获得固定三人名额"), Game.Runtime->FindNPCMovement(NPCs[3].Entity));
 	Game.StartWave(2);
 	TestTrue(TEXT("下一波第四人可以成为首进"), OtherNumber->TriggerBuildingEffect(Entry));
-	TestEqual(TEXT("第二波重置全局首进数字"), OtherNumber->BuildingEffect->LastTriggerContext.TriggerNumberBonus, int64{2});
+	TestEqual(TEXT("第二波重置全局首进数字"), OtherNumber->BuildingEffect->LastTriggerContext.TriggerAffixBonus, int64{2});
 	TestNotNull(TEXT("下一波重置汽笛人数"), Game.Runtime->FindNPCMovement(NPCs[3].Entity));
 
 	// 在不同等级上实际触发，验证较小倍率只刷新较大的已生效行军，两个移速来源各自过期。
@@ -633,8 +633,8 @@ bool FCastleBadgesFullTowerEffectsTest::RunTest(const FString&)
 	auto* Blue = Game.Place(ECastleBuildingType::ArcherTower, {0, 0, 0}, 1, 4, ECastleTileColor::Blue);
 	auto* Red = Game.Place(ECastleBuildingType::CannonTower, {2, 0, 0});
 	if (!Blue || !Red) { return false; }
-	TestEqual(TEXT("蓝房有效数字 +2"), Blue->GetEffectiveBuildingNumber(), int64{6});
-	TestEqual(TEXT("非蓝色使用原数字"), Red->GetEffectiveBuildingNumber(), int64{4});
+	TestEqual(TEXT("蓝房有效数字 +2"), Blue->GetEffectiveAffixValue(), int64{6});
+	TestEqual(TEXT("非蓝色使用原数字"), Red->GetEffectiveAffixValue(), int64{4});
 	auto* Backpack = Game.Board->PrototypeBackpack.Get();
 	TestTrue(TEXT("把主栏余量压到一格"), Backpack->TrySetCapacity(1, Reason));
 	if (!Game.Place(ECastleBuildingType::Farm, {5, 0, 0}, 1, 4, ECastleTileColor::Red, true)

@@ -147,6 +147,14 @@ bool ACastleBoard::DemolishBuildingCellToBackpack(ACastleBuildingBase* Building,
 	const FVector ChangeOrigin = GetGridWorldLocation(TargetCell);
 	FCastleBuildingDescriptor Recovered = Building->GetBuildingDescriptor();
 	Recovered.Level = 1;
+	// 退回目标格的原始卡面。多格建筑的最高稀有度仅供预览或导演复制奖励使用。
+	if (!Building->IsNormalRoom() && !Building->TryGetCellRarity(TargetCell, Recovered.Rarity))
+	{
+		OutFailureReason = INVTEXT("拆除格缺少原始稀有度。");
+		UE_LOG(LogMoving_Castle, Error, TEXT("建筑 %s，占格 %s：%s"),
+			*BuildingPath, *TargetCell.ToString(), *OutFailureReason.ToString());
+		return false;
+	}
 	TArray<FIntVector> Remaining = Building->GetOccupiedCoordinates();
 	if (Remaining.Num() != ACastleBuildingBase::GetExpectedFootprintCellCount(OriginalLevel)
 		|| Remaining.Remove(TargetCell) != 1 || !Recovered.Validate(OutFailureReason))
@@ -200,11 +208,30 @@ bool ACastleBoard::DemolishBuildingCellToBackpack(ACastleBuildingBase* Building,
 				*GetPathName(), *BuildingPath, *OutFailureReason.ToString());
 		}
 	};
-	const auto StageActor = [&](const int32 Level, const TArray<FIntVector>& Cells)
+	const auto StageActor = [&](const int32 Level, const TArray<FIntVector>& Cells,
+		const ACastleBuildingBase& Primary, const ACastleBuildingBase* Partner = nullptr) -> ACastleBuildingBase*
 	{
 		FCastleBuildingDescriptor Descriptor = Recovered;
 		Descriptor.Level = Level;
-		ACastleBuildingBase* Actor = SpawnBuildingActor(Descriptor, Cells, OutFailureReason);
+		Descriptor.RoomTrait = ECastleRoomTrait::None;
+		Descriptor.TraitRemainingRounds = 0;
+		TMap<FIntVector, ECastleItemRarity> Rarities;
+		// 重组先从原建筑摘取形状对应的子集。与外部邻居再合并时，从两个当前参与者分别取值。
+		for (const FIntVector& Cell : Cells)
+		{
+			const ACastleBuildingBase* Source = Partner && Partner->GetCellRarities().Contains(Cell) ? Partner : &Primary;
+			ECastleItemRarity Rarity;
+			if (!Source->TryGetCellRarity(Cell, Rarity))
+			{
+				OutFailureReason = INVTEXT("重组占格缺少原始稀有度。");
+				UE_LOG(LogMoving_Castle, Error, TEXT("建筑 %s，占格 %s：%s"),
+					*Source->GetPathName(), *Cell.ToString(), *OutFailureReason.ToString());
+				return nullptr;
+			}
+			Rarities.Add(Cell, Rarity);
+			Descriptor.Rarity = FMath::Max(Descriptor.Rarity, Rarity);
+		}
+		ACastleBuildingBase* Actor = SpawnBuildingActor(Descriptor, Cells, OutFailureReason, &Rarities);
 		if (Actor)
 		{
 			Actor->SetPlacementComplete(true);
@@ -227,7 +254,7 @@ bool ACastleBoard::DemolishBuildingCellToBackpack(ACastleBuildingBase* Building,
 					++Index;
 					continue;
 				}
-				ACastleBuildingBase* Actor = StageActor(Level, Shape);
+				ACastleBuildingBase* Actor = StageActor(Level, Shape, *Building);
 				if (!Actor) { return false; }
 				Replacements.Add({Actor, Anchor, {Building}});
 				for (const FIntVector& Cell : Shape) { Remaining.RemoveSingle(Cell); }
@@ -236,7 +263,7 @@ bool ACastleBoard::DemolishBuildingCellToBackpack(ACastleBuildingBase* Building,
 	}
 	for (const FIntVector& Cell : Remaining)
 	{
-		ACastleBuildingBase* Actor = StageActor(1, {Cell});
+		ACastleBuildingBase* Actor = StageActor(1, {Cell}, *Building);
 		if (!Actor) { return false; }
 		Replacements.Add({Actor, Cell, {Building}});
 	}
@@ -282,7 +309,7 @@ bool ACastleBoard::DemolishBuildingCellToBackpack(ACastleBuildingBase* Building,
 				}
 			}
 			if (!Partner) { break; }
-			ACastleBuildingBase* Merged = StageActor(Replacement.Actor->GetBuildingLevel() + 1, Shape);
+			ACastleBuildingBase* Merged = StageActor(Replacement.Actor->GetBuildingLevel() + 1, Shape, *Replacement.Actor, Partner);
 			if (!Merged) { return false; }
 			RemovedActors.Add(Partner);
 			Replacement.VisualSources.Add(Partner);

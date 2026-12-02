@@ -46,8 +46,8 @@ bool UCastleTowerAttackEffectComponent::ExecuteEffect(const FCastleBuildingTrigg
 	const FCastleTowerAttackLevelData* LevelData = nullptr;
 	if (!ResolveAttackConfiguration(Data, LevelData)) { return false; }
 	const int32 Level = Building->GetBuildingLevel();
-	int64 NumberSum = GetTriggeredBuildingNumber(Context);
-	if (Level < 1 || Level > 5 || NumberSum <= 0)
+	int64 AffixSum = GetTriggeredAffixValue(Context);
+	if (Level < 1 || Level > 5 || AffixSum <= 0)
 	{
 		UE_LOG(LogMoving_Castle, Error, TEXT("箭塔 %s 装填失败：等级或自身数字无效，定义=%s。"), *Building->GetPathName(), *GetPathNameSafe(Building->GetBuildingDefinition()));
 		return false;
@@ -61,12 +61,12 @@ bool UCastleTowerAttackEffectComponent::ExecuteEffect(const FCastleBuildingTrigg
 			return false;
 		}
 		TArray<ACastleBuildingBase*> Below;
-		if (!Board->GetBuildingsBelow(Building, Level == 5 ? -1 : Level - 1, Below)) { return false; }
-		for (const ACastleBuildingBase* Other : Below) { NumberSum += Other->GetEffectiveBuildingNumber(); }
+		if (!Board->GetBuildingsBelow(Building, Level >= 4 ? -1 : Level - 1, Below)) { return false; }
+		for (const ACastleBuildingBase* Other : Below) { AffixSum += Other->GetEffectiveAffixValue(); }
 	}
 	float Bonus = 0.0f;
 	if (!GetTriggerFarmBonus(Context, Bonus)) { return false; }
-	const double Total = static_cast<double>(NumberSum) + static_cast<double>(Bonus);
+	const double Total = static_cast<double>(AffixSum) + static_cast<double>(Bonus);
 	if (!FMath::IsFinite(Total) || Total <= 0.0 || Total >= static_cast<double>(MAX_int64))
 	{
 		UE_LOG(LogMoving_Castle, Error, TEXT("箭塔 %s 装填数字溢出或无效，定义=%s。"), *Building->GetPathName(), *GetPathNameSafe(Building->GetBuildingDefinition()));

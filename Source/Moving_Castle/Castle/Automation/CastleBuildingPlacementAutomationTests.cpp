@@ -54,7 +54,7 @@ bool FCastleBuildingBottomCenterPlacementTest::RunTest(const FString& Parameters
 			FCastleGroundCell& Cell = Ground.Cells.AddDefaulted_GetRef();
 			Cell.Coordinate = Board->GridOrigin + FIntVector(X, Y, 0);
 			Cell.Color = ECastleTileColor::Red;
-			Cell.Number = 3;
+
 		}
 	}
 	FText Reason;
@@ -90,7 +90,7 @@ bool FCastleBuildingBottomCenterPlacementTest::RunTest(const FString& Parameters
 	for (int32 Level = 1; Level <= 5; ++Level)
 	{
 		FCastleBuildingDescriptor Card;
-		if (!Definition->CreateDescriptor(Level, ECastleTileColor::Red, 3, Card, Reason)) { AddError(Reason.ToString()); return false; }
+		if (!Definition->CreateDescriptor(Level, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Reason)) { AddError(Reason.ToString()); return false; }
 		ACastleBuildingBase* Building = Board->PlaceBuilding(Board->GridOrigin, Card, false, Reason);
 		if (!TestNotNull(TEXT("按等级直接放置成功"), Building)) { AddError(Reason.ToString()); return false; }
 		if (!TestTrue(TEXT("放置飞入正常结束"), CastleBuildingTests::CompletePlacement(Building))) { return false; }
@@ -100,7 +100,7 @@ bool FCastleBuildingBottomCenterPlacementTest::RunTest(const FString& Parameters
 
 	// 两座平面四格三级塔上下堆叠后合成四级，最终锚点应回到联合占用范围的最低底面。
 	FCastleBuildingDescriptor Level3Card;
-	if (!Definition->CreateDescriptor(3, ECastleTileColor::Red, 3, Level3Card, Reason)) { AddError(Reason.ToString()); return false; }
+	if (!Definition->CreateDescriptor(3, ECastleTileColor::Red, ECastleItemRarity::Rare, Level3Card, Reason)) { AddError(Reason.ToString()); return false; }
 	ACastleBuildingBase* Lower = Board->PlaceBuilding(Board->GridOrigin, Level3Card, false, Reason);
 	if (!TestNotNull(TEXT("放置下层三级塔"), Lower)) { AddError(Reason.ToString()); return false; }
 	if (!TestTrue(TEXT("下层放置完成"), CastleBuildingTests::CompletePlacement(Lower))) { return false; }
@@ -147,16 +147,16 @@ bool FCastleDirectedPlacementTest::RunTest(const FString& Parameters)
 			FCastleGroundCell& Cell = Ground.Cells.AddDefaulted_GetRef();
 			Cell.Coordinate = FIntVector(X, Y, 0);
 			Cell.Color = X == 0 ? ECastleTileColor::Red : X == 1 ? ECastleTileColor::Blue : ECastleTileColor::Yellow;
-			Cell.Number = X == 0 ? 1 : X == 1 ? 5 : 7;
-			if (X == 1 && Y == 2) { Cell.Color = ECastleTileColor::Red; Cell.Number = 3; }
+
+			if (X == 1 && Y == 2) { Cell.Color = ECastleTileColor::Red; }
 		}
 	}
 	if (!TestTrue(TEXT("配置包含匹配邻地块的异色棋盘"), Board->ApplyGroundGenerationResult(Ground, Reason))) { return false; }
 	FCastleBuildingDescriptor RedCard, LeftCard, RightCard, NormalRoomCard;
-	if (!Definition->CreateDescriptor(1, ECastleTileColor::Red, 3, RedCard, Reason)
-		|| !Definition->CreateDescriptor(1, ECastleTileColor::Red, 1, LeftCard, Reason)
-		|| !Definition->CreateDescriptor(1, ECastleTileColor::Yellow, 7, RightCard, Reason)
-		|| !NormalRoomDefinition->CreateDescriptor(1, ECastleTileColor::Red, 3, NormalRoomCard, Reason)) { return false; }
+	if (!Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Rare, RedCard, Reason)
+		|| !Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Common, LeftCard, Reason)
+		|| !Definition->CreateDescriptor(1, ECastleTileColor::Yellow, ECastleItemRarity::Legendary, RightCard, Reason)
+		|| !NormalRoomDefinition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::None, NormalRoomCard, Reason)) { return false; }
 	ACastleBuildingBase* Left = Board->PlaceBuilding(FIntVector(0, 1, 0), LeftCard, false, Reason);
 	ACastleBuildingBase* Right = Board->PlaceBuilding(FIntVector(2, 1, 0), RightCard, false, Reason);
 	if (!TestNotNull(TEXT("放置左侧匹配建筑"), Left) || !TestNotNull(TEXT("放置右侧不匹配建筑"), Right)) { return false; }
@@ -202,13 +202,13 @@ bool FCastleDirectedPlacementTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("同一落点指向红色建筑面则可放置"), Board->CanPlaceBuildingAtCursor(LeftTarget, RedCard, Reason));
 
 	FCastleBuildingDescriptor ColorOnly, NumberOnly;
-	Definition->CreateDescriptor(1, ECastleTileColor::Blue, 9, ColorOnly, Reason);
-	Definition->CreateDescriptor(1, ECastleTileColor::Green, 5, NumberOnly, Reason);
+	Definition->CreateDescriptor(1, ECastleTileColor::Blue, ECastleItemRarity::Legendary, ColorOnly, Reason);
+	Definition->CreateDescriptor(1, ECastleTileColor::Green, ECastleItemRarity::Legendary, NumberOnly, Reason);
 	TestTrue(TEXT("高亮面仅颜色相同即可"), Board->CanPlaceBuildingAtCursor(FloorTarget, ColorOnly, Reason));
 	TestTrue(TEXT("高亮面仅数字相同即可"), Board->CanPlaceBuildingAtCursor(FloorTarget, NumberOnly, Reason));
 	TestTrue(TEXT("普通房间可依靠同色功能建筑面放置"), Board->CanPlaceBuildingAtCursor(LeftTarget, NormalRoomCard, Reason));
 	FCastleBuildingDescriptor NumberMatchedRoom;
-	NormalRoomDefinition->CreateDescriptor(1, ECastleTileColor::Green, 1, NumberMatchedRoom, Reason);
+	NormalRoomDefinition->CreateDescriptor(1, ECastleTileColor::Green, ECastleItemRarity::None, NumberMatchedRoom, Reason);
 	TestTrue(TEXT("普通房间也可只依靠功能建筑的同数字面放置"), Board->CanPlaceBuildingAtCursor(LeftTarget, NumberMatchedRoom, Reason));
 	TestFalse(TEXT("普通房间不能借未高亮的匹配邻居放置"), Board->CanPlaceBuildingAtCursor(RightTarget, NormalRoomCard, Reason));
 
@@ -238,7 +238,7 @@ bool FCastleDirectedPlacementTest::RunTest(const FString& Parameters)
 	TopTarget.AdjacentCell = TopTarget.Cell + FIntVector(0, 0, 1);
 	TestTrue(TEXT("匹配的建筑顶面可放置上层单格"), Board->CanPlaceBuildingAtCursor(TopTarget, RedCard, Reason));
 	FCastleBuildingDescriptor WideCard;
-	if (!Definition->CreateDescriptor(2, ECastleTileColor::Red, 3, WideCard, Reason)) { return false; }
+	if (!Definition->CreateDescriptor(2, ECastleTileColor::Red, ECastleItemRarity::Rare, WideCard, Reason)) { return false; }
 	TestTrue(TEXT("有匹配面允许双格建筑部分悬空"), Board->CanPlaceBuildingAtCursor(TopTarget, WideCard, Reason));
 	TestTrue(TEXT("坐标入口只需锚点下方匹配，不要求完整底面支撑"), Board->CanPlaceBuilding(TopTarget.AdjacentCell, WideCard, Reason));
 	// 多格描述仍可按光标高亮面直接生成。本用例验证该几何行为，背包只接收一级。
@@ -316,7 +316,7 @@ bool FCastleDirectedPlacementTest::RunTest(const FString& Parameters)
 	NormalRoomTarget.AdjacentCell = FIntVector(0, 1, 0);
 	TestTrue(TEXT("功能建筑可依靠普通房间同色面匹配"), Board->CanPlaceBuildingAtCursor(NormalRoomTarget, RedCard, Reason));
 	FCastleBuildingDescriptor NumberMatchedTower;
-	Definition->CreateDescriptor(1, ECastleTileColor::Green, 3, NumberMatchedTower, Reason);
+	Definition->CreateDescriptor(1, ECastleTileColor::Green, ECastleItemRarity::Rare, NumberMatchedTower, Reason);
 	TestTrue(TEXT("功能建筑可只依靠普通房间同数字面匹配"), Board->CanPlaceBuildingAtCursor(NormalRoomTarget, NumberMatchedTower, Reason));
 	if (!Board->PrototypeBackpack->TryAddItem(NumberMatchedTower, CardIndex, Reason)) { return false; }
 	ACastleBuildingBase* TowerOnRoomFace = Board->PlaceBackpackBuildingAtCursor(NormalRoomTarget, CardIndex, Reason);

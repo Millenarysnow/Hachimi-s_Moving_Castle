@@ -209,7 +209,7 @@ bool FCastleMainTowerSideGrowthTest::RunTest(const FString& Parameters)
 	UCastleTowerSideGridComponent* Grid = NewObject<UCastleTowerSideGridComponent>(Tower);
 	Grid->RegisterComponent();
 	FText Reason;
-	if (!TestTrue(TEXT("生成开局三层"), Grid->Initialize(FIntVector::ZeroValue, 3, 500.0f, 515.0f, 560.0f, 290.0f, 17, 3, Reason)))
+	if (!TestTrue(TEXT("生成开局三层"), Grid->Initialize(FIntVector::ZeroValue, 3, 500.0f, 515.0f, 560.0f, 290.0f, 17, Reason)))
 	{
 		AddError(Reason.ToString());
 		return false;
@@ -218,7 +218,7 @@ bool FCastleMainTowerSideGrowthTest::RunTest(const FString& Parameters)
 	// 初始四面都使用 Lv1 数字上限。
 	for (const auto& Cell : Grid->GetCells())
 	{
-		TestTrue(TEXT("初始侧格数字在 1 至 3"), Cell.Number >= 1 && Cell.Number <= 3);
+		TestTrue(TEXT("初始侧格使用玩法色"), CastleTileColors::IsPlayable(Cell.Color));
 	}
 	const FCastleTowerSideCell& FirstSideCell = Grid->GetCells()[0];
 	TestTrue(TEXT("塔侧格使用没有窄边的 Plane 网格"), IsValid(FirstSideCell.Panel)
@@ -226,12 +226,9 @@ bool FCastleMainTowerSideGrowthTest::RunTest(const FString& Parameters)
 	for (const int32 Target : {5, 7, 9})
 	{
 		const TArray<FCastleTowerSideCell> Old = Grid->GetCells();
-		const int32 MaxNumber = (Target + 3) / 2;
-		if (!TestTrue(TEXT("成功追加两层"), Grid->ExpandToLayerCount(Target, MaxNumber, Reason))) { return false; }
+		if (!TestTrue(TEXT("成功追加两层"), Grid->ExpandToLayerCount(Target, Reason))) { return false; }
 		for (int32 Index = Old.Num(); Index < Grid->GetCells().Num(); ++Index)
 		{
-			const int32 Number = Grid->GetCells()[Index].Number;
-			TestTrue(TEXT("新侧格数字落在本级区间"), Number >= 1 && Number <= MaxNumber);
 		}
 		TestEqual(TEXT("四侧都有新层"), Grid->GetCells().Num(), Target * 4);
 		for (const FCastleTowerSideCell& Cell : Old)
@@ -239,13 +236,12 @@ bool FCastleMainTowerSideGrowthTest::RunTest(const FString& Parameters)
 			const FCastleTowerSideCell* Current = Grid->FindCell(Cell.TowerCell, Cell.Face);
 			if (!TestNotNull(TEXT("旧层格仍存在"), Current)) { return false; }
 			TestTrue(TEXT("旧颜色保留"), Current->Color == Cell.Color);
-			TestEqual(TEXT("旧数字保留"), Current->Number, Cell.Number);
 			TestTrue(TEXT("旧面板实例保留"), Current->Panel == Cell.Panel);
 		}
 	}
 	AddExpectedError(TEXT("目标层数"), EAutomationExpectedErrorFlags::Contains, 2);
-	TestFalse(TEXT("不允许缩层"), Grid->ExpandToLayerCount(7, 5, Reason));
-	TestFalse(TEXT("侧格拒绝超出自身有效范围"), Grid->ExpandToLayerCount(65, 6, Reason));
+	TestFalse(TEXT("不允许缩层"), Grid->ExpandToLayerCount(7, Reason));
+	TestFalse(TEXT("侧格拒绝超出自身有效范围"), Grid->ExpandToLayerCount(65, Reason));
 	TestEqual(TEXT("失败后原九层仍完整"), Grid->GetCells().Num(), 36);
 	return true;
 }
@@ -305,7 +301,7 @@ bool FCastleMainTowerBoardGrowthTest::RunTest(const FString& Parameters)
 	const FCastleTowerSideCell* OriginalSide = Board->FindTowerSideCell(Center, ECastleGridFace::NegativeX);
 	if (!TestNotNull(TEXT("已有旧层的建造面"), OriginalSide)) { return false; }
 	FCastleBuildingDescriptor OriginalCard;
-	if (!Board->BuildingDefinitions[0]->CreateDescriptor(1, OriginalSide->Color, OriginalSide->Number, OriginalCard, Reason))
+	if (!Board->BuildingDefinitions[0]->CreateDescriptor(1, OriginalSide->Color, ECastleItemRarity::None, OriginalCard, Reason))
 	{
 		AddError(Reason.ToString());
 		return false;
@@ -522,7 +518,7 @@ bool FCastleMainTowerBoardGrowthTest::RunTest(const FString& Parameters)
 			const auto* Cell = Board->FindTowerSideCell(Target.Cell, Target.Face);
 			if (!TestNotNull(TEXT("射线保留了选中的来源面"), Cell)) { return false; }
 			FCastleBuildingDescriptor Descriptor;
-			if (!Board->BuildingDefinitions[0]->CreateDescriptor(1, Cell->Color, Cell->Number, Descriptor, Reason)) { return false; }
+			if (!Board->BuildingDefinitions[0]->CreateDescriptor(1, Cell->Color, ECastleItemRarity::None, Descriptor, Reason)) { return false; }
 			TestFalse(TEXT("真实放置检查拒绝更高一层"),
 				Board->CanPlaceBuilding(Target.AdjacentCell + FIntVector(0, 0, 1), Descriptor, Reason));
 			TestTrue(TEXT("放置失败来自层高"), Reason.ToString().Contains(TEXT("层")));
@@ -572,7 +568,7 @@ bool FCastleMainTowerBoardGrowthTest::RunTest(const FString& Parameters)
 	const auto* ExitSide = Board->FindTowerSideCell(Center, ECastleGridFace::PositiveX);
 	if (!TestNotNull(TEXT("门 A 所在侧格"), ExitSide)) { return false; }
 	FCastleBuildingDescriptor ExitCard;
-	if (!Board->BuildingDefinitions[0]->CreateDescriptor(1, ExitSide->Color, ExitSide->Number, ExitCard, Reason)) { return false; }
+	if (!Board->BuildingDefinitions[0]->CreateDescriptor(1, ExitSide->Color, ECastleItemRarity::None, ExitCard, Reason)) { return false; }
 	FCastleGridCursorTarget ExitTarget = OriginalTarget;
 	ExitTarget.Face = ECastleGridFace::PositiveX;
 	ExitTarget.AdjacentCell = Center + FIntVector(1, 0, 0);

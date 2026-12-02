@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
-#include "CastleGameplayTypes.h"
+#include "CastleAffixTypes.h"
 #include "CastleShopComponent.generated.h"
 
 class ACastleBoard;
@@ -93,7 +93,7 @@ public:
 	bool TryOpenForReward(UCastleEconomyComponent* InEconomy, ACastleBoard* InBoard, FText& OutFailureReason);
 
 	/** 导演在提交过关奖励前预生成免费商品，候选组件独立保存随机流和新商品。 */
-	bool PrepareRewardShop(UCastleEconomyComponent* InEconomy, ACastleBoard* InBoard, int32 CandidateMaxNumber,
+	bool PrepareRewardShop(UCastleEconomyComponent* InEconomy, ACastleBoard* InBoard, const FCastleShopRarityWeights& CandidateWeights,
 		UCastleShopComponent& Candidate, FText& OutFailureReason);
 	/** 只发布已成功准备的候选，供包含金币、回血与商店的联合奖励提交。 */
 	void CommitRewardShop(UCastleShopComponent& Candidate);
@@ -102,8 +102,8 @@ public:
 	bool TrySetRoomLimit(int32 NewRoomLimit, FText& OutFailureReason);
 
 	/** 设置下一批商品的数字闭区间；已生成的商品及售罄状态继续有效。 */
-	bool TrySetOfferNumberRange(int32 MinNumber, int32 MaxNumber, FText& OutReason);
-	int32 GetMaxOfferNumber() const { return MaxOfferNumber; }
+	bool TrySetOfferRarityWeights(const FCastleShopRarityWeights& Weights, FText& OutReason);
+	const FCastleShopRarityWeights& GetOfferRarityWeights() const { return OfferRarityWeights; }
 
 	/** 购买前校验售罄、余额、背包和全局容量，失败不扣费也不移走商品。 */
 	UFUNCTION(BlueprintCallable, Category = "移动城堡|商店")
@@ -150,7 +150,7 @@ private:
 	/** 准备依赖与随机流。奖励开店在候选提交后才绑定正式商店。 */
 	bool InitializeShopState(UCastleEconomyComponent* InEconomy, ACastleBoard* InBoard, FText& OutFailureReason);
 	/** 导演通过整张成长表校验并成功扩层后，一次写入已验证的新商店上限。 */
-	void CommitValidatedTowerGrowth(int32 NewRoomLimit, int32 NewMaxNumber);
+	void CommitValidatedTowerGrowth(int32 NewRoomLimit, const FCastleShopRarityWeights& NewWeights);
 
 	/** 共用交易前置校验，防止余额事件重入交易或绕过商店开关。 */
 	bool ValidateTrade(FText& OutFailureReason) const;
@@ -159,9 +159,9 @@ private:
 
 	/** 在临时随机流中完整生成六张商品，调用失败不影响已展示的数据。 */
 	bool GenerateOffers(FRandomStream& Stream, TArray<FCastleShopOffer>& OutOffers, FText& OutFailureReason,
-		TOptional<int32> FirstNumber = {}) const;
+		const FCastleBuildingDescriptor* FirstMatch = nullptr) const;
 	/** 每张标准房独立抽建筑和四色；明确传入数字区间用于区分普通商品与返利卡。 */
-	bool GenerateRandomRoom(FRandomStream& Stream, int32 MinNumber, int32 MaxNumber, TOptional<int32> ForcedNumber,
+	bool GenerateRandomRoom(FRandomStream& Stream, const FCastleBuildingDescriptor* Match,
 		FCastleBuildingDescriptor& OutCard, FText& OutFailureReason) const;
 	int32 GetBuyPrice(const FCastleShopOffer& Offer) const;
 
@@ -194,8 +194,7 @@ private:
 	/** 临时生成成功后才推进此流，失败重试不会消耗随机结果。 */
 	FRandomStream RandomStream;
 	/** 未由导演接管的商店保留原型商品范围；正式单局启动时显式设置等级范围。 */
-	int32 MinOfferNumber = 1;
-	int32 MaxOfferNumber = 9;
+	FCastleShopRarityWeights OfferRarityWeights = CastleAffixRules::GetDefaultTowerLevelRarityWeights(1);
 	bool bInitialized = false;
 	bool bOpen = false;
 	bool bTrading = false;

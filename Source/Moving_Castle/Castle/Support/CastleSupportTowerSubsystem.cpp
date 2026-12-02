@@ -17,7 +17,7 @@
 #include "MassExecutionContext.h"
 #include "Moving_Castle.h"
 
-bool UCastleSupportTowerSubsystem::QueueLaunch(ACastleBuildingBase& Source, const int64 NumberBonus)
+bool UCastleSupportTowerSubsystem::QueueLaunch(ACastleBuildingBase& Source, const int64 AffixBonus)
 {
 	const UCastleBuildingDefinition* Definition = Source.GetBuildingDefinition();
 	FText Failure;
@@ -29,7 +29,7 @@ bool UCastleSupportTowerSubsystem::QueueLaunch(ACastleBuildingBase& Source, cons
 		return false;
 	}
 	// 同一人员反复进入仍是独立请求；不能为同一座塔做全帧去重。
-	PendingLaunches.Add({&Source, NumberBonus});
+	PendingLaunches.Add({&Source, AffixBonus});
 	return true;
 }
 
@@ -72,7 +72,7 @@ bool UCastleSupportTowerSubsystem::GatherUnits(FMassEntityManager& Manager, cons
 	return bValid;
 }
 
-void UCastleSupportTowerSubsystem::Launch(ACastleBuildingBase& Source, const int64 NumberBonus)
+void UCastleSupportTowerSubsystem::Launch(ACastleBuildingBase& Source, const int64 AffixBonus)
 {
 	ACastleBoard* Board = ACastleBoard::FindBoardForBuilding(&Source);
 	const UCastleBuildingDefinition* Definition = Source.GetBuildingDefinition();
@@ -84,16 +84,16 @@ void UCastleSupportTowerSubsystem::Launch(ACastleBuildingBase& Source, const int
 			*Source.GetPathName(), *GetPathNameSafe(Data), *Reason.ToString());
 		return;
 	}
-	const int64 Number = Source.GetEffectiveBuildingNumber() + NumberBonus;
+	const int64 AffixValue = Source.GetEffectiveAffixValue() + AffixBonus;
 	if (Source.GetBuildingType() == ECastleBuildingType::BalloonTower)
 	{
-		LaunchBalloon(Source, *Board, *Data, Number);
+		LaunchBalloon(Source, *Board, *Data, AffixValue);
 		return;
 	}
 	FSwarm Batch;
 	Batch.Source = Batch.Home = &Source;
 	Batch.Level = Source.GetBuildingLevel();
-	const int64 Count = Number * Source.GetOccupiedCoordinates().Num();
+	const int64 Count = AffixValue;
 	if (Count > MAX_int32)
 	{
 		UE_LOG(LogMoving_Castle, Error, TEXT("蜂巢塔 %s 的结算蜂数 %lld 超出批次容量。"), *Source.GetPathName(), Count);
@@ -109,7 +109,7 @@ void UCastleSupportTowerSubsystem::Launch(ACastleBuildingBase& Source, const int
 	if (Batch.Level >= 3)
 	{
 		Batch.Schedule = MakeShared<FBeeSchedule>();
-		if (!BuildHiveSchedule(*Board, Source, Number, *Batch.Schedule)) { return; }
+		if (!BuildHiveSchedule(*Board, Source, *Batch.Schedule)) { return; }
 	}
 	const FVector Start = Batch.HomeLocation;
 	LaunchSwarm(MoveTemp(Batch), Start, *Data);
@@ -130,7 +130,7 @@ void UCastleSupportTowerSubsystem::Tick(const float DeltaTime)
 	{
 		if (ACastleBuildingBase* Source = Request.Source.Get(); Source && Source->CanReceiveBuildingTrigger())
 		{
-			Launch(*Source, Request.NumberBonus);
+			Launch(*Source, Request.AffixBonus);
 		}
 		else { UE_LOG(LogMoving_Castle, Display, TEXT("支援塔 %s 已撤回，本次未发射。"), *GetPathNameSafe(Request.Source.GetEvenIfUnreachable())); }
 	}

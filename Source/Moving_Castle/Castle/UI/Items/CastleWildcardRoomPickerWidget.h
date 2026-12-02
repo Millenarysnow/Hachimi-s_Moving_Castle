@@ -69,7 +69,11 @@ protected:
 	TObjectPtr<UWrapBox> ColorChoices;
 
 	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<UWrapBox> NumberChoices;
+	TObjectPtr<UWrapBox> RarityChoices;
+
+	/** 选中普通房时，稀有度标题和选项区一并折叠。 */
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UTextBlock> RarityHeading;
 
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UButton> ConfirmButton;
@@ -104,7 +108,7 @@ private:
 	FCastleWildcardRoomOptions Options;
 	int32 DefinitionIndex = INDEX_NONE;
 	int32 ColorIndex = INDEX_NONE;
-	int32 NumberIndex = INDEX_NONE;
+	int32 RarityIndex = INDEX_NONE;
 	bool bChoosing = false;
 
 	void AppendChoice(UWrapBox& Panel, const FText& Label, FSimpleDelegate Action);

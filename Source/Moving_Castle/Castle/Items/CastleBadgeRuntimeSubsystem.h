@@ -55,7 +55,7 @@ public:
 	void RecordShopPurchase();
 
 	/** 预留本波首次真实进塔事件，避免原生效果尚未完成时重入导致重复加数字。 */
-	uint64 ReserveFirstTowerEntry(int64& OutNumberBonus);
+	uint64 ReserveFirstTowerEntry(int64& OutAffixBonus);
 	/** 只有同一波且尚未提交的事件可以还回这次机会。 */
 	void CancelFirstTowerEntry(uint64 Reservation);
 	/** 调用者在游戏线程获取快照；已过期的两组效果可在复制前一起清除。 */

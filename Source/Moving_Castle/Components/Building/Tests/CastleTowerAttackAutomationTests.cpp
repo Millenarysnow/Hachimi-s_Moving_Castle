@@ -55,7 +55,7 @@ bool FCastleTowerAttackQueueTest::RunTest(const FString& Parameters)
 	Definition->AttackData->Levels[0].AttacksPerSecond = 2.0f;
 	FCastleBuildingDescriptor Descriptor;
 	FText FailureReason;
-	if (!TestTrue(TEXT("创建塔建筑描述"), Definition->CreateDescriptor(1, ECastleTileColor::Red, 1, Descriptor, FailureReason))
+	if (!TestTrue(TEXT("创建塔建筑描述"), Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Common, Descriptor, FailureReason))
 		|| !TestTrue(TEXT("初始化箭塔的配置身份"), Tower->InitializeBuilding(Descriptor, { FIntVector::ZeroValue })))
 	{
 		AddError(FailureReason.ToString());

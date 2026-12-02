@@ -42,7 +42,7 @@ namespace
 
 	bool IsSameTutorialCard(const FCastleBuildingDescriptor& A, const FCastleBuildingDescriptor& B)
 	{
-		return A.Definition == B.Definition && A.Color == B.Color && A.Number == B.Number && A.Level == B.Level;
+		return A.Definition == B.Definition && A.Color == B.Color && A.Rarity == B.Rarity && A.Level == B.Level;
 	}
 
 	// 词条出现的阶段与原剧本一致，编辑器漏配时拒绝进入教学。

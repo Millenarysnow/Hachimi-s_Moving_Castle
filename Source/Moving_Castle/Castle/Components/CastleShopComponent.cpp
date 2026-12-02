@@ -106,15 +106,25 @@ TArray<FCastleShopOffer> UCastleShopComponent::GetOffers() const
 	return QuotedOffers;
 }
 
-bool UCastleShopComponent::GenerateRandomRoom(FRandomStream& Stream, const int32 MinNumber, const int32 MaxNumber,
-	const TOptional<int32> ForcedNumber, FCastleBuildingDescriptor& OutCard, FText& OutFailureReason) const
+bool UCastleShopComponent::GenerateRandomRoom(FRandomStream& Stream,
+	const FCastleBuildingDescriptor* Match, FCastleBuildingDescriptor& OutCard, FText& OutFailureReason) const
 {
 	const TConstArrayView<ECastleTileColor> Colors = CastleTileColors::GetPlayable();
-	const auto* Definition = Board->BuildingDefinitions[Stream.RandRange(0, Board->BuildingDefinitions.Num() - 1)].Get();
-	const ECastleTileColor Color = Colors[Stream.RandRange(0, Colors.Num() - 1)];
-	// 首格数字由采购签指定时，仍按正常顺序推进当次随机流，后五格继续使用独立抽样。
-	const int32 RandomNumber = Stream.RandRange(MinNumber, MaxNumber);
-	if (!Definition->CreateDescriptor(1, Color, ForcedNumber.Get(RandomNumber), OutCard, OutFailureReason))
+	const UCastleBuildingDefinition* Definition = Match ? Board->FindBuildingDefinition(Match->GetBuildingType())
+		: Board->BuildingDefinitions[Stream.RandRange(0, Board->BuildingDefinitions.Num() - 1)].Get();
+	const ECastleTileColor Color = Match ? Match->Color : Colors[Stream.RandRange(0, Colors.Num() - 1)];
+	if (!IsValid(Definition))
+	{
+		OutFailureReason = INVTEXT("采购签匹配的建筑功能缺少商店建筑定义。");
+		UE_LOG(LogMoving_Castle, Error, TEXT("商店 %s：%s，首卡定义 %s。"), *GetPathName(),
+			*OutFailureReason.ToString(), *GetPathNameSafe(Match ? Match->Definition.Get() : nullptr));
+		return false;
+	}
+	// 采购签只锁功能和颜色，功能卡的稀有度仍从当前成长权重表独立抽取。
+	ECastleItemRarity Rarity = ECastleItemRarity::None;
+	if ((Definition->BuildingType != ECastleBuildingType::NormalRoom
+		&& !CastleAffixRules::TrySampleRarityByWeights(OfferRarityWeights, Stream, Rarity, OutFailureReason))
+		|| !Definition->CreateDescriptor(1, Color, Rarity, OutCard, OutFailureReason))
 	{
 		UE_LOG(LogMoving_Castle, Error, TEXT("商店 %s 无法生成房间卡 %s：%s。"),
 			*GetPathName(), *Definition->GetPathName(), *OutFailureReason.ToString());
@@ -124,7 +134,7 @@ bool UCastleShopComponent::GenerateRandomRoom(FRandomStream& Stream, const int32
 }
 
 bool UCastleShopComponent::GenerateOffers(FRandomStream& Stream, TArray<FCastleShopOffer>& OutOffers, FText& OutFailureReason,
-	const TOptional<int32> FirstNumber) const
+	const FCastleBuildingDescriptor* FirstMatch) const
 {
 	OutOffers.Reset();
 	OutFailureReason = FText::GetEmpty();
@@ -139,7 +149,7 @@ bool UCastleShopComponent::GenerateOffers(FRandomStream& Stream, TArray<FCastleS
 	for (int32 Index = 0; Index < 6; ++Index)
 	{
 		FCastleShopOffer Offer;
-		if (!GenerateRandomRoom(Stream, MinOfferNumber, MaxOfferNumber, Index == 0 ? FirstNumber : TOptional<int32>(),
+		if (!GenerateRandomRoom(Stream, Index == 0 ? FirstMatch : nullptr,
 			Offer.Descriptor, OutFailureReason))
 		{
 			return false;
@@ -274,13 +284,13 @@ bool UCastleShopComponent::SetScriptedOffers(TConstArrayView<FCastleBuildingDesc
 bool UCastleShopComponent::TryOpenForReward(UCastleEconomyComponent* InEconomy, ACastleBoard* InBoard, FText& OutFailureReason)
 {
 	TStrongObjectPtr<UCastleShopComponent> Candidate(NewObject<UCastleShopComponent>());
-	if (!PrepareRewardShop(InEconomy, InBoard, MaxOfferNumber, *Candidate, OutFailureReason)) { return false; }
+	if (!PrepareRewardShop(InEconomy, InBoard, OfferRarityWeights, *Candidate, OutFailureReason)) { return false; }
 	CommitRewardShop(*Candidate);
 	return true;
 }
 
 bool UCastleShopComponent::PrepareRewardShop(UCastleEconomyComponent* InEconomy, ACastleBoard* InBoard,
-	const int32 CandidateMaxNumber, UCastleShopComponent& Candidate, FText& OutFailureReason)
+	const FCastleShopRarityWeights& CandidateWeights, UCastleShopComponent& Candidate, FText& OutFailureReason)
 {
 	OutFailureReason = FText::GetEmpty();
 	if (bTrading || bOpen)
@@ -297,7 +307,7 @@ bool UCastleShopComponent::PrepareRewardShop(UCastleEconomyComponent* InEconomy,
 	}
 	// 候选组件没有表现层监听者；初始化或出牌失败不会污染正式商店的任何状态。
 	TGuardValue<bool> Guard(bTrading, true);
-	if (!Candidate.TrySetOfferNumberRange(MinOfferNumber, CandidateMaxNumber, OutFailureReason)) { return false; }
+	if (!Candidate.TrySetOfferRarityWeights(CandidateWeights, OutFailureReason)) { return false; }
 	Candidate.PricingStrategyClass = PricingStrategyClass;
 	Candidate.RandomSeed = RandomSeed;
 	Candidate.RefreshCost = RefreshCost;
@@ -348,27 +358,23 @@ bool UCastleShopComponent::TrySetRoomLimit(const int32 NewRoomLimit, FText& OutF
 	return true;
 }
 
-bool UCastleShopComponent::TrySetOfferNumberRange(const int32 MinNumber, const int32 MaxNumber, FText& OutReason)
+bool UCastleShopComponent::TrySetOfferRarityWeights(const FCastleShopRarityWeights& Weights, FText& OutReason)
 {
-	OutReason = FText::GetEmpty();
-	if (MinNumber < 1 || MinNumber > MaxNumber || MaxNumber > 9)
+	if (!CastleAffixRules::ValidateRarityWeights(Weights, ECastleItemRarity::Legendary, OutReason))
 	{
-		OutReason = INVTEXT("商品数字区间必须满足 1 ≤ 最小值 ≤ 最大值 ≤ 9。");
-		UE_LOG(LogMoving_Castle, Error, TEXT("商店 %s 拒绝商品数字区间 [%d, %d]。"), *GetPathName(), MinNumber, MaxNumber);
+		UE_LOG(LogMoving_Castle, Error, TEXT("商店 %s 拒绝稀有度配置：%s"), *GetPathName(), *OutReason.ToString());
 		return false;
 	}
-	MinOfferNumber = MinNumber;
-	MaxOfferNumber = MaxNumber;
+	OfferRarityWeights = Weights;
 	return true;
 }
 
-void UCastleShopComponent::CommitValidatedTowerGrowth(const int32 NewRoomLimit, const int32 NewMaxNumber)
+void UCastleShopComponent::CommitValidatedTowerGrowth(const int32 NewRoomLimit, const FCastleShopRarityWeights& NewWeights)
 {
-	// 成长表的校验条件覆盖两个公开设置入口。这里只提交上限，已生成的商品仍保留原样。
-	check(NewRoomLimit > 0 && NewMaxNumber >= 1 && NewMaxNumber <= 9);
+	// 导演已校验成长表。新稀有度只影响未来的抽样，现有商品保留其牌面。
+	check(NewRoomLimit > 0);
 	RoomLimit = NewRoomLimit;
-	MinOfferNumber = 1;
-	MaxOfferNumber = NewMaxNumber;
+	OfferRarityWeights = NewWeights;
 }
 
 bool UCastleShopComponent::RefreshOffersInternal(const bool bRewardRefresh, FText& OutFailureReason)
@@ -394,7 +400,7 @@ bool UCastleShopComponent::RefreshOffersInternal(const bool bRewardRefresh, FTex
 	TGuardValue<bool> TradeGuard(bTrading, true);
 	FRandomStream CandidateStream = RandomStream;
 	TArray<FCastleShopOffer> Candidates;
-	TOptional<int32> FirstNumber;
+	TOptional<FCastleBuildingDescriptor> FirstMatch;
 	const bool bMatchFirst = Runtime && Runtime->IsMatchingShopRefreshDue();
 	if (bMatchFirst && Backpack->GetItemCount() > 0)
 	{
@@ -405,7 +411,7 @@ bool UCastleShopComponent::RefreshOffersInternal(const bool bRewardRefresh, FTex
 				*GetPathName(), *Backpack->GetPathName(), *GetPathNameSafe(FirstCard.Definition.Get()), *OutFailureReason.ToString());
 			return false;
 		}
-		FirstNumber = FirstCard.Number;
+		FirstMatch = FirstCard;
 	}
 	if (bScriptedStock)
 	{
@@ -416,7 +422,7 @@ bool UCastleShopComponent::RefreshOffersInternal(const bool bRewardRefresh, FTex
 		}
 		Candidates = ScriptedRefreshOffers;
 	}
-	else if (!GenerateOffers(CandidateStream, Candidates, OutFailureReason, FirstNumber))
+	else if (!GenerateOffers(CandidateStream, Candidates, OutFailureReason, FirstMatch.IsSet() ? &FirstMatch.GetValue() : nullptr))
 	{
 		// 奖励路径仍沿用调用方可识别的原日志；普通刷新只额外记录徽章结算相关错误。
 		if (bRewardRefresh)
@@ -443,13 +449,14 @@ bool UCastleShopComponent::RefreshOffersInternal(const bool bRewardRefresh, FTex
 	}
 	if (bMatchFirst)
 	{
-		if (FirstNumber.IsSet())
+		if (FirstMatch.IsSet())
 		{
-			UE_LOG(LogMoving_Castle, Display, TEXT("环路采购签：本次商店首格匹配主建筑栏数字 %d。"), FirstNumber.GetValue());
+			UE_LOG(LogMoving_Castle, Display, TEXT("环路采购签：本次商店首格匹配主建筑栏首卡 %s，颜色 %d。"),
+				*GetPathNameSafe(FirstMatch->Definition.Get()), static_cast<int32>(FirstMatch->Color));
 		}
 		else
 		{
-			// D12 对空主栏有明确规则，仍生成正常货架并告知本次为何没有锁定数字。
+			// D12 对空主栏有明确规则，仍生成正常货架并告知本次为何没有锁定功能与颜色。
 			UE_LOG(LogMoving_Castle, Warning, TEXT("环路采购签：背包 %s 主建筑栏为空，本次首格按普通规则随机。"),
 				*Backpack->GetPathName());
 		}
@@ -533,7 +540,7 @@ bool UCastleShopComponent::TryBuyOffer(int32 OfferIndex, FText& OutFailureReason
 		}
 		for (int64 Index = 0; Index < RebateCount; ++Index)
 		{
-			if (!GenerateRandomRoom(CandidateStream, MinOfferNumber, MaxOfferNumber, {}, RebateCards.AddDefaulted_GetRef(), OutFailureReason))
+			if (!GenerateRandomRoom(CandidateStream, nullptr, RebateCards.AddDefaulted_GetRef(), OutFailureReason))
 			{
 				return false;
 			}

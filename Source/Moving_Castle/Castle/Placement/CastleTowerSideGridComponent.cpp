@@ -27,10 +27,9 @@ namespace
 
 	/** UE 基础 Plane 的本地 X/Y 边长均为 100 厘米，面法线沿本地 +Z。 */
 	constexpr float MeshSize = 100.0f;
-	// Texture 分支的 MI_Tower 使用独立底纹和字色，保持作者字色并按棋盘格设置底纹。
-	const FMaterialParameterInfo FrameParameter(TEXT("Frame (S)"));
+	// 面板沿用原发光底纹，数字层由 ShowNumber 明确关闭。
+	const FMaterialParameterInfo ShowNumberParameter(TEXT("ShowNumber"));
 	const FMaterialParameterInfo BackgroundParameter(TEXT("BackgroundColor"));
-	const FMaterialParameterInfo NumberColorParameter(TEXT("NumberColor"));
 }
 
 UCastleTowerSideGridComponent::UCastleTowerSideGridComponent()
@@ -43,7 +42,7 @@ UCastleTowerSideGridComponent::UCastleTowerSideGridComponent()
 }
 
 bool UCastleTowerSideGridComponent::Initialize(const FIntVector& BaseCell, const int32 LayerCount, const float CellWidth,
-	const float GridCellSize, const float LayerHeight, const float SurfaceOffset, const int32 Seed, const int32 MaxNumber, FText& OutReason)
+	const float GridCellSize, const float LayerHeight, const float SurfaceOffset, const int32 Seed, FText& OutReason)
 {
 	OutReason = FText::GetEmpty();
 	AActor* Tower = GetOwner();
@@ -60,13 +59,12 @@ bool UCastleTowerSideGridComponent::Initialize(const FIntVector& BaseCell, const
 		UE_LOG(LogMoving_Castle, Error, TEXT("%s"), *OutReason.ToString());
 		return false;
 	}
-	float Frame;
+	float ShowNumber;
 	FLinearColor Tint;
-	if (!PanelMaterial->GetScalarParameterValue(FrameParameter, Frame)
-		|| !PanelMaterial->GetVectorParameterValue(BackgroundParameter, Tint)
-		|| !PanelMaterial->GetVectorParameterValue(NumberColorParameter, Tint))
+	if (!PanelMaterial->GetScalarParameterValue(ShowNumberParameter, ShowNumber) || ShowNumber != 0.0f
+		|| !PanelMaterial->GetVectorParameterValue(BackgroundParameter, Tint))
 	{
-		OutReason = FText::FromString(FString::Printf(TEXT("主塔 %s 的侧格材质 %s 缺少 Frame (S)、BackgroundColor 或 NumberColor。"),
+		OutReason = FText::FromString(FString::Printf(TEXT("主塔 %s 的侧格材质 %s 缺少 BackgroundColor 或 ShowNumber，或 ShowNumber 未设为 0。"),
 			*GetPathNameSafe(Tower), *PanelMaterial->GetPathName()));
 		UE_LOG(LogMoving_Castle, Error, TEXT("%s"), *OutReason.ToString());
 		return false;
@@ -78,11 +76,11 @@ bool UCastleTowerSideGridComponent::Initialize(const FIntVector& BaseCell, const
 	TowerLayerHeight = LayerHeight;
 	TowerSurfaceOffset = SurfaceOffset;
 	RunSeed = Seed;
-	bInitialized = AppendLayers(LayerCount, MaxNumber, OutReason);
+	bInitialized = AppendLayers(LayerCount, OutReason);
 	return bInitialized;
 }
 
-bool UCastleTowerSideGridComponent::ExpandToLayerCount(const int32 TargetLayerCount, const int32 MaxNumber, FText& OutReason)
+bool UCastleTowerSideGridComponent::ExpandToLayerCount(const int32 TargetLayerCount, FText& OutReason)
 {
 	if (!ValidatePresentation(OutReason))
 	{
@@ -96,19 +94,11 @@ bool UCastleTowerSideGridComponent::ExpandToLayerCount(const int32 TargetLayerCo
 		UE_LOG(LogMoving_Castle, Error, TEXT("%s"), *OutReason.ToString());
 		return false;
 	}
-	return AppendLayers(TargetLayerCount, MaxNumber, OutReason);
+	return AppendLayers(TargetLayerCount, OutReason);
 }
 
-bool UCastleTowerSideGridComponent::AppendLayers(const int32 TargetLayerCount, const int32 MaxNumber, FText& OutReason)
+bool UCastleTowerSideGridComponent::AppendLayers(const int32 TargetLayerCount, FText& OutReason)
 {
-	// 格面图集仅有九帧，生成之前拒绝非法上限。
-	if (MaxNumber < 1 || MaxNumber > 9)
-	{
-		OutReason = FText::FromString(FString::Printf(TEXT("主塔 %s 的侧格数字上限 %d 无效（须为 1 至 9）。"),
-			*GetPathNameSafe(GetOwner()), MaxNumber));
-		UE_LOG(LogMoving_Castle, Error, TEXT("%s"), *OutReason.ToString());
-		return false;
-	}
 	AActor* Tower = GetOwner();
 	USceneComponent* Root = Tower->GetRootComponent();
 	TArray<FCastleTowerSideCell> Pending;
@@ -139,8 +129,6 @@ bool UCastleTowerSideGridComponent::AppendLayers(const int32 TargetLayerCount, c
 			Cell.TowerCell = TowerBaseCell + FIntVector(0, 0, Layer);
 			Cell.Face = Face.Face;
 			Cell.Color = Colors[ColorIndex];
-			Cell.Number = 1 + FMath::FloorToInt(UCastleDeterministicPCGNoise::SampleNoiseValue(
-				RunSeed, SampleCell, TEXT("TowerSideNumber")) * MaxNumber);
 
 			// 采样色值缺少材质映射时撤销本批次，避免发布无法正确显示的格面。
 			FLinearColor PanelTint;
@@ -164,9 +152,8 @@ bool UCastleTowerSideGridComponent::AppendLayers(const int32 TargetLayerCount, c
 			{
 				return Reject(Cell, TEXT("无法基于 MI_Tower 创建格面动态材质。"));
 			}
-			// 3×3 图集帧从零编号，格面数字 1～9 映射到帧 0～8。
+			// 每个面板只覆盖底纹玩法色，继承实例的数字层显隐配置。
 			Material->SetVectorParameterValue(BackgroundParameter.Name, PanelTint);
-			Material->SetScalarParameterValue(FrameParameter.Name, static_cast<float>(Cell.Number - 1));
 
 			// 先配置碰撞和导航资格再注册，避免短暂暴露建造面为实体障碍或行走几何。
 			Panel->SetupAttachment(Root);
@@ -180,7 +167,7 @@ bool UCastleTowerSideGridComponent::AppendLayers(const int32 TargetLayerCount, c
 			Panel->SetVisibility(!bPresentationHidden);
 			Panel->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 			Panel->SetCastShadow(false);
-			// 数字面板写入信息位，独立于悬停子系统拥有的 bit 1。
+			// 玩法色面板写入信息位，独立于悬停子系统拥有的 bit 1。
 			Panel->SetCustomDepthStencilValue(CastleRenderingConstants::StylizedNoOutlineStencilBit);
 			Panel->SetRenderCustomDepth(true);
 			Panel->SetStaticMesh(PanelMesh);
@@ -208,39 +195,26 @@ bool UCastleTowerSideGridComponent::ValidatePresentation(FText& OutReason) const
 		UE_LOG(LogMoving_Castle, Error, TEXT("%s"), *OutReason.ToString());
 		return false;
 	}
-	FLinearColor ExpectedNumberColor;
-	if (!PanelMaterial->GetVectorParameterValue(NumberColorParameter, ExpectedNumberColor))
-	{
-		OutReason = FText::FromString(FString::Printf(TEXT("主塔 %s 的侧格材质 %s 缺少 NumberColor。"),
-			*GetPathNameSafe(GetOwner()), *PanelMaterial->GetPathName()));
-		UE_LOG(LogMoving_Castle, Error, TEXT("%s"), *OutReason.ToString());
-		return false;
-	}
 	for (const FCastleTowerSideCell& Cell : Cells)
 	{
 		const bool bPanelValid = IsValid(Cell.Panel);
 		UMaterialInstanceDynamic* Material = bPanelValid
 			? Cast<UMaterialInstanceDynamic>(Cell.Panel->GetMaterial(0)) : nullptr;
 		FLinearColor ExpectedTint = FLinearColor::Transparent;
-		const bool bHasValidAttributes = CastleTileColors::TryGetGridTint(Cell.Color, ExpectedTint)
-			&& Cell.Number >= 1 && Cell.Number <= 9;
-		float ActualFrame = 0.0f;
+		const bool bHasValidAttributes = CastleTileColors::TryGetGridTint(Cell.Color, ExpectedTint);
+		float ShowNumber = 1.0f;
 		FLinearColor ActualTint = FLinearColor::Transparent;
-		FLinearColor ActualNumberColor;
-		const bool bFrameMatches = Material && Material->GetScalarParameterValue(FrameParameter, ActualFrame)
-			&& FMath::IsNearlyEqual(ActualFrame, static_cast<float>(Cell.Number - 1));
-		const bool bTintMatches = Material && bHasValidAttributes && Material->GetVectorParameterValue(BackgroundParameter, ActualTint)
-			&& Material->GetVectorParameterValue(NumberColorParameter, ActualNumberColor)
-			&& ActualTint.Equals(ExpectedTint, 0.001f) && ActualNumberColor.Equals(ExpectedNumberColor, 0.001f);
+		const bool bNumberHidden = Material && Material->GetScalarParameterValue(ShowNumberParameter, ShowNumber)
+			&& ShowNumber == 0.0f;
+		const bool bTintMatches = Material && Material->GetVectorParameterValue(BackgroundParameter, ActualTint)
+			&& ActualTint.Equals(ExpectedTint, 0.001f);
 		if (!bPanelValid || !Cell.Panel->IsRegistered() || !Material || !bHasValidAttributes
-			|| Material->Parent != PanelMaterial || !bFrameMatches || !bTintMatches)
+			|| Material->Parent != PanelMaterial || !bNumberHidden || !bTintMatches)
 		{
 			OutReason = FText::FromString(FString::Printf(
-				TEXT("主塔 %s 侧格 %s 面 %d 的面板或数字未注册，或纹理材质属性无效（MI_Tower）：组件有效=%s，已注册=%s，动态材质=%s，格子属性有效=%s，数字=%d，图集帧期望=%.3f 实际=%.3f，期望颜色=%s 实际颜色=%s。"),
+				TEXT("主塔 %s 侧格 %s 面 %d 的面板未注册或 MI_Tower 参数无效（ShowNumber=%.3f，期望颜色=%s，实际颜色=%s）。"),
 				*GetPathNameSafe(GetOwner()), *Cell.TowerCell.ToString(), static_cast<int32>(Cell.Face),
-				bPanelValid ? TEXT("是") : TEXT("否"), bPanelValid && Cell.Panel->IsRegistered() ? TEXT("是") : TEXT("否"),
-				Material ? TEXT("是") : TEXT("否"), bHasValidAttributes ? TEXT("是") : TEXT("否"), Cell.Number,
-				static_cast<float>(Cell.Number - 1), ActualFrame, *ExpectedTint.ToString(), *ActualTint.ToString()));
+				ShowNumber, *ExpectedTint.ToString(), *ActualTint.ToString()));
 			UE_LOG(LogMoving_Castle, Error, TEXT("%s"), *OutReason.ToString());
 			return false;
 		}

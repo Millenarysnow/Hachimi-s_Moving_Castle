@@ -56,7 +56,6 @@ bool FCastleGroundCoordinateStableTest::RunTest(const FString& Parameters)
  FCastleGroundCell Golden;
  if (!TestTrue(TEXT("固定样本存在"), Original.FindCell(Small.Origin, Golden))) { return false; }
  TestTrue(TEXT("跨进程固定颜色"), Golden.Color == ECastleTileColor::Green);
- TestEqual(TEXT("跨进程固定数字"), Golden.Number, 4);
  FCastleGroundGenerationRequest Large = Small;
  Large.GridSize = FIntVector(7,7,8);
  Large.Origin -= FIntVector(1,1,0);
@@ -68,7 +67,6 @@ bool FCastleGroundCoordinateStableTest::RunTest(const FString& Parameters)
   FCastleGroundCell Found;
   if (!TestTrue(TEXT("扩大后保留坐标"), Expanded.FindCell(Cell.Coordinate, Found))) { return false; }
   TestTrue(TEXT("扩大后颜色不变"), Found.Color == Cell.Color);
-  TestEqual(TEXT("扩大后数字不变"), Found.Number, Cell.Number);
   // 单格请求改变尺寸和 Z；随机内容的契约仅包含种子与绝对 XY 坐标。
   FCastleGroundGenerationRequest Single = Small;
   Single.GridSize = FIntVector(1,1,1);
@@ -76,7 +74,6 @@ bool FCastleGroundCoordinateStableTest::RunTest(const FString& Parameters)
   const auto Independent = Generator->GenerateGround(Single);
   if (!TestEqual(TEXT("独立单格生成完整"), Independent.Cells.Num(), 1)) { return false; }
   TestTrue(TEXT("单格颜色一致"), Independent.Cells[0].Color == Cell.Color);
-  TestEqual(TEXT("单格数字一致"), Independent.Cells[0].Number, Cell.Number);
  }
  return true;
 }
@@ -181,7 +178,7 @@ bool FCastleBoardOverhangTest::RunTest(const FString& Parameters)
  FCastleGroundCell Ground;
  Board->TryGetGroundCell(FIntVector(4,2,0), Ground);
  FCastleBuildingDescriptor Card;
- if (!Board->BuildingDefinitions[0]->CreateDescriptor(1, Ground.Color, Ground.Number, Card, Reason)) { return false; }
+ if (!Board->BuildingDefinitions[0]->CreateDescriptor(1, Ground.Color, ECastleItemRarity::None, Card, Reason)) { return false; }
  ACastleBuildingBase* Source = Board->PlaceBuilding(FIntVector(4,2,0), Card, false, Reason);
  if (!TestNotNull(TEXT("放置边缘来源建筑"), Source) || !CastleBuildingTests::CompletePlacement(Source)) { return false; }
  const auto ResolveOutward = [Board](ACastleBuildingBase* Building, FCastleGridCursorTarget& Target)
@@ -213,12 +210,12 @@ bool FCastleBoardOverhangTest::RunTest(const FString& Parameters)
  Top.bValid=true; Top.Cell=FIntVector(6,2,0); Top.Face=ECastleGridFace::Up; Top.AdjacentCell=FIntVector(6,2,1);
  TestTrue(TEXT("外围建筑顶面允许上叠"), Board->CanPlaceBuildingAtCursor(Top, Card, Reason));
  FCastleBuildingDescriptor Multi;
- if (!Board->BuildingDefinitions[1]->CreateDescriptor(4, Card.Color, Card.Number, Multi, Reason)) { return false; }
+ if (!Board->BuildingDefinitions[1]->CreateDescriptor(4, Card.Color, Card.Rarity, Multi, Reason)) { return false; }
  Top.Cell=FIntVector(4,2,0); Top.AdjacentCell=FIntVector(4,2,1);
  TestTrue(TEXT("跨界四级卡的内部格也允许下方无支撑"), Board->CanPlaceBuildingAtCursor(Top, Multi, Reason));
  // 多格卡横跨边界仍须使用建筑面来源；是否悬空不改变地面来源的边界约束。
  FCastleBuildingDescriptor Level2;
- if (!Board->BuildingDefinitions[1]->CreateDescriptor(2, Card.Color, Card.Number, Level2, Reason)) { return false; }
+ if (!Board->BuildingDefinitions[1]->CreateDescriptor(2, Card.Color, Card.Rarity, Level2, Reason)) { return false; }
  TestFalse(TEXT("首层跨界多格卡不能从地面坐标入口伸出"), Board->CanPlaceBuilding(FIntVector(4,4,0), Level2, Reason));
  FCastleGridCursorTarget Cross;
  Cross.bValid=true; Cross.Cell=FIntVector(4,2,0); Cross.Face=ECastleGridFace::PositiveY; Cross.AdjacentCell=FIntVector(4,3,0);
@@ -271,8 +268,6 @@ bool FCastleBoardPresentationTest::RunTest(const FString& Parameters)
  {
   ++Count;
   TestFalse(TEXT("新旧格面都隐藏"), It->GetTileMeshComponent()->IsVisible());
-  TestFalse(TEXT("新旧数字牌都隐藏"), It->GetNumberPlateComponent()->IsVisible());
-  TestFalse(TEXT("新旧文字都隐藏"), It->GetNumberLabelComponent()->IsVisible());
   TestTrue(TEXT("Visibility 响应忽略"), It->GetTileMeshComponent()->GetCollisionResponseToChannel(ECC_Visibility)==ECR_Ignore);
   TestFalse(TEXT("导航资格不变"), It->GetTileMeshComponent()->CanEverAffectNavigation());
  }
@@ -281,8 +276,6 @@ bool FCastleBoardPresentationTest::RunTest(const FString& Parameters)
  for (TActorIterator<ACastleGroundTileActor> It(World); It; ++It)
  {
   TestTrue(TEXT("新旧格面恢复"), It->GetTileMeshComponent()->IsVisible());
-  TestTrue(TEXT("新旧数字牌恢复"), It->GetNumberPlateComponent()->IsVisible());
-  TestTrue(TEXT("新旧文字恢复"), It->GetNumberLabelComponent()->IsVisible());
  }
  TestTrue(TEXT("显示后真实射线恢复"), Board->TryResolveGridCursorTarget(Center+FVector(0,0,600),Center-FVector(0,0,600),Target));
  return true;

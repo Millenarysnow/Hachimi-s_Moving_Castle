@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CastleBuildingCardWidget.h"
+#include "CastleAffixTypes.h"
 
 #include "CastleBuildingDefinition.h"
 
@@ -204,7 +205,8 @@ void UCastleBuildingCardWidget::RefreshVisuals()
 	}
 
 	const FText TypeText = Descriptor.Definition->DisplayName;
-	TitleText->SetText(FText::FromString(FString::Printf(TEXT("%s  |  %d"), *TypeText.ToString(), Descriptor.Number)));
+	TitleText->SetText(Descriptor.Rarity == ECastleItemRarity::None ? TypeText
+		: FText::Format(INVTEXT("{0} · {1}"), TypeText, CastleAffixRules::GetAffixValueForRarity(Descriptor.Rarity)));
 	DetailText->SetText(FText::FromString(FString::Printf(TEXT("Lv%d  |  %s"), Descriptor.Level, *ColorName.ToString())));
 	PreviewWidget->SetVisibility(ESlateVisibility::Visible);
 	PreviewWidget->SetBuildingDescriptor(Descriptor);

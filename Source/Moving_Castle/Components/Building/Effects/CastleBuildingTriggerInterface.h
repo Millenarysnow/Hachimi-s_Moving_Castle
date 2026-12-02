@@ -35,7 +35,7 @@ struct MOVING_CASTLE_API FCastleBuildingTriggerContext
 	bool bChainReactionChild = false;
 
 	/** 仅原生效果入口在本次调用副本中填写；不改动塔的卡面或相邻建筑。 */
-	int64 TriggerNumberBonus = 0;
+	int64 TriggerAffixBonus = 0;
 };
 
 /** 入口由 C++ 实现；蓝图可以调用、观察和配置，但不接管核心效果逻辑。 */

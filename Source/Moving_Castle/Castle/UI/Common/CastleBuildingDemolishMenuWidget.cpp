@@ -40,9 +40,15 @@ bool UCastleBuildingDemolishMenuWidget::ConfigureTarget(ACastleBuildingBase& Bui
 			*GetClass()->GetPathName(), *Building.GetPathName(), *InTargetCell.ToString());
 		return false;
 	}
-	// 卡片展示实际退回背包的一级建筑，保留落定建筑的定义与色号。
+	// 卡片展示实际退回背包的一级建筑，显示目标格的原始稀有度。
 	FCastleBuildingDescriptor Recovered = Building.GetBuildingDescriptor();
 	Recovered.Level = 1;
+	if (!Building.IsNormalRoom() && !Building.TryGetCellRarity(InTargetCell, Recovered.Rarity))
+	{
+		UE_LOG(LogMoving_Castle, Error, TEXT("建筑 %s 的拆除格 %s 缺少原始稀有度。"),
+			*Building.GetPathName(), *InTargetCell.ToString());
+		return false;
+	}
 	BuildingCard = CreateWidget<UCastleShopCardWidget>(GetOwningPlayer());
 	if (!BuildingCard || !BuildingCard->ConfigureStandalone(Recovered, &Board))
 	{

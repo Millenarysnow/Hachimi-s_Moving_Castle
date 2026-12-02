@@ -228,12 +228,12 @@ namespace CastleNavigationTests
 				FCastleGroundCell& Cell = Ground.Cells.AddDefaulted_GetRef();
 				Cell.Coordinate = FIntVector(X, 0, 0);
 				Cell.Color = ECastleTileColor::Red;
-				Cell.Number = 3;
+
 			}
 			FText Failure;
 			if (!Test->TestTrue(TEXT("正式配置棋盘地面"), Board->ApplyGroundGenerationResult(Ground, Failure))) { return false; }
 			FCastleBuildingDescriptor Card;
-			Definition->CreateDescriptor(1, ECastleTileColor::Red, 3, Card, Failure);
+			Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Failure);
 			if (!Test->TestNotNull(TEXT("正式放置第一座建筑"), Board->PlaceBuilding(FIntVector::ZeroValue, Card, false, Failure))) { return false; }
 			return Test->TestNotNull(TEXT("正式放置第二座并等待自动合并"), Board->PlaceBuilding(FIntVector(1, 0, 0), Card, true, Failure));
 		}
