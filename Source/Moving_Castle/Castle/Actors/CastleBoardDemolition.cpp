@@ -101,7 +101,7 @@ bool ACastleBoard::RemoveBuildingToBackpack(ACastleBuildingBase* Building, UCast
 }
 
 bool ACastleBoard::DemolishBuildingCellToBackpack(ACastleBuildingBase* Building, const FIntVector& TargetCell,
-	UCastleBackpackComponent* Backpack, FText& OutFailureReason)
+	UCastleBackpackComponent* Backpack, FText& OutFailureReason, FCastleBuildingDescriptor* OutRecovered)
 {
 	OutFailureReason = FText::GetEmpty();
 	if (!IsValid(Backpack) || !GetWorld())
@@ -213,6 +213,7 @@ bool ACastleBoard::DemolishBuildingCellToBackpack(ACastleBuildingBase* Building,
 	{
 		FCastleBuildingDescriptor Descriptor = Recovered;
 		Descriptor.Level = Level;
+		Descriptor.Rarity = ECastleItemRarity::None;
 		Descriptor.RoomTrait = ECastleRoomTrait::None;
 		Descriptor.TraitRemainingRounds = 0;
 		TMap<FIntVector, ECastleItemRarity> Rarities;
@@ -331,6 +332,8 @@ bool ACastleBoard::DemolishBuildingCellToBackpack(ACastleBuildingBase* Building,
 	int32 AddedIndex = INDEX_NONE;
 	if (!Backpack->TryAddItem(Recovered, AddedIndex, OutFailureReason)) { return false; }
 	bCommitted = true;
+	// 提交者需要反馈时，返回此次实际入包的目标格牌面。
+	if (OutRecovered) { *OutRecovered = Recovered; }
 
 	// 一个 StartChange 会立即隐藏它的源组件。先为后续结果拍下独立快照，保证每个结果都能读取拆除前的同一座建筑。
 	TArray<AActor*> SharedSourceSnapshots;

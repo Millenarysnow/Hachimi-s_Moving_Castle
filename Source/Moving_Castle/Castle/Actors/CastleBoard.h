@@ -243,7 +243,7 @@ public:
 	 */
 	ACastleBuildingBase* PlacePrototypeBuildingAtCursor(const FCastleGridCursorTarget& CursorTarget, FText& OutFailureReason);
 
-	/** 根据实际背包槽位放置卡牌，供商店购买后的任意颜色数字卡使用。 */
+	/** 根据实际背包槽位放置卡牌，供商店购买后的任意颜色和稀有度的卡使用。 */
 	ACastleBuildingBase* PlaceBackpackBuildingAtCursor(const FCastleGridCursorTarget& CursorTarget, int32 BackpackIndex, FText& OutFailureReason);
 
 	/** 使用当前 GroundGeneratorClass 生成并接收一份新的地面结果。 */
@@ -318,7 +318,7 @@ public:
 
 	/** 原子回收一格为一级牌，落定同属性剩余建筑，随后提交一次棋盘布局。 */
 	bool DemolishBuildingCellToBackpack(ACastleBuildingBase* Building, const FIntVector& TargetCell,
-		UCastleBackpackComponent* Backpack, FText& OutFailureReason);
+		UCastleBackpackComponent* Backpack, FText& OutFailureReason, FCastleBuildingDescriptor* OutRecovered = nullptr);
 
 	/** 返回当前场上独立建筑 Actor 的数量，合成建筑只计一个 Actor。 */
 	UFUNCTION(BlueprintPure, Category = "移动城堡|棋盘")

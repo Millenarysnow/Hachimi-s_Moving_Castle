@@ -22,7 +22,7 @@ struct MOVING_CASTLE_API FCastleTowerAttackLevelData
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "塔攻击|等级")
 	float AttacksPerSecond = 0.0f;
 
-	/** 箭塔固定单发伤害、炮塔每点数字的伤害倍率，必须为有限正数。 */
+	/** 箭塔固定单发伤害、炮塔每点词条值的伤害倍率，必须为有限正数。 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "塔攻击|等级")
 	float ProjectileDamage = 0.0f;
 

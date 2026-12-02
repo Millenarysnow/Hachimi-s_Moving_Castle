@@ -14,7 +14,7 @@ class MOVING_CASTLE_API UCastleCannonTowerAttackEffectComponent : public UCastle
 	GENERATED_BODY()
 
 public:
-	/** 查询当前等级收录的同数字弹药库；按建筑实例去重且不含炮塔自身。 */
+	/** 查询当前等级收录的同色弹药库；按建筑实例去重且不含炮塔自身。 */
 	bool GetAmmunitionBuildings(TArray<ACastleBuildingBase*>& OutBuildings) const;
 	/** 只读观察待射伤害，不能用发射时的 NPC 或当前弹药库重新计算历史炮击。 */
 	const TArray<float>& GetPendingShotDamages() const { return PendingShotDamages; }
@@ -30,7 +30,6 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
-	/** 本次正常进塔的临时数字也用于该发炮击的弹药库匹配，外部只读查询使用原有效数字。 */
 	/** 自身触发才由棋盘广播；库联动直接调用组件，不再次走建筑广播入口。 */
 	void HandleBoardBuildingTriggered(ACastleBuildingBase* Source, const FCastleBuildingTriggerContext& Context);
 	/** 委托保存弱引用，注销与销毁时解除，不让被回收的炮塔继续监听旧棋盘。 */

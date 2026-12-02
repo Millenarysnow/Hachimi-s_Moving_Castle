@@ -59,7 +59,7 @@ public:
 	bool TryCheckTowerUpgrade(FText& OutReason);
 	/** 阶段门控保证上场战斗的受击增益不会泄漏到下一场。 */
 	bool IsFirstTowerDamageTriggeredInBattle() const { return Phase == ECastleDirectorPhase::Battle && bFirstTowerDamageInBattle; }
-	/** 本局已解锁的出牌数字上限，供功能塔领奖及万能卡共用。 */
+	/** 本局已解锁的出牌稀有度上限，供功能塔领奖及万能卡共用。 */
 	ECastleItemRarity GetCurrentMaxShopRarity() const;
 	const FCastleShopRarityWeights& GetCurrentShopRarityWeights() const;
 	int32 GetRunNPCCount() const { return RunNPCCount; }

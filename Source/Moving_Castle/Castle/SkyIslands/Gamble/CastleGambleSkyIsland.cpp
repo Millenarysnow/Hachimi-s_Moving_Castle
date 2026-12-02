@@ -343,6 +343,12 @@ void ACastleGambleSkyIsland::RemoveRoulettePanel()
 
 bool ACastleGambleSkyIsland::TryPlaceCard(const int32 BackpackIndex, const FIntVector& Cell, FText& OutReason)
 {
+	return TryPlaceCard(BackpackIndex, Cell, OutReason, nullptr);
+}
+
+bool ACastleGambleSkyIsland::TryPlaceCard(const int32 BackpackIndex, const FIntVector& Cell, FText& OutReason,
+	const FCastleGridCursorTarget* Target)
+{
 	if (!IsValid(Backpack))
 	{
 		return Reject(INVTEXT("背包失效，无法放牌。"), OutReason);
@@ -361,7 +367,7 @@ bool ACastleGambleSkyIsland::TryPlaceCard(const int32 BackpackIndex, const FIntV
 		UE_LOG(LogMoving_Castle, Warning, TEXT("赌博空岛 %s：%s"), *GetPathName(), *OutReason.ToString());
 		return false;
 	}
-	if (!MiniBoard.CanPlace(Card, Cell, OutReason))
+	if (!MiniBoard.CanPlace(Card, Cell, OutReason, Target))
 	{
 		UE_LOG(LogMoving_Castle, Warning, TEXT("赌博空岛 %s 拒绝微缩放牌：%s"), *GetPathName(), *OutReason.ToString());
 		return false;
@@ -370,7 +376,7 @@ bool ACastleGambleSkyIsland::TryPlaceCard(const int32 BackpackIndex, const FIntV
 	UBoxComponent* Room = CreateMiniCard(Card, Cell, OutReason);
 	if (!Room) { return false; }
 	MiniRooms.Add(Cell, Room);
-	if (!MiniBoard.TryPlace(*Backpack, BackpackIndex, Cell, OutReason))
+	if (!MiniBoard.TryPlace(*Backpack, BackpackIndex, Cell, OutReason, Target))
 	{
 		RemoveMiniCard(Cell);
 		UE_LOG(LogMoving_Castle, Warning, TEXT("赌博空岛 %s 拒绝微缩放牌：%s"), *GetPathName(), *OutReason.ToString());
@@ -776,13 +782,13 @@ bool ACastleGambleSkyIsland::CanPlaceCardAtIslandCursor(const FCastleGridCursorT
 	FCastleBuildingDescriptor Card;
 	FText Reason;
 	return Target.bValid && !IsRouletteSpinning() && !bTransacting && IsValid(Backpack)
-		&& Backpack->TryGetItemAt(BackpackIndex, Card) && MiniBoard.CanPlace(Card, Target.AdjacentCell, Reason);
+		&& Backpack->TryGetItemAt(BackpackIndex, Card) && MiniBoard.CanPlace(Card, Target.AdjacentCell, Reason, &Target);
 }
 
 bool ACastleGambleSkyIsland::TryPlaceBackpackAtIslandCursor(const FCastleGridCursorTarget& Target, int32 BackpackIndex,
 	FText& OutReason)
 {
-	return Target.bValid && TryPlaceCard(BackpackIndex, Target.AdjacentCell, OutReason);
+	return TryPlaceCard(BackpackIndex, Target.AdjacentCell, OutReason, &Target);
 }
 
 bool ACastleGambleSkyIsland::TryRetractLastIslandPlacement(FText& OutReason)

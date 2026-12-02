@@ -80,7 +80,7 @@ public:
 	bool TryInsertItemAt(int32 Index, const FCastleBuildingDescriptor& Descriptor, FText& OutFailureReason);
 
 	/**
-	 * 根据建筑 Data Asset、等级、颜色和数字创建一张卡牌并加入背包。
+	 * 根据建筑 Data Asset、等级、颜色和稀有度创建一张卡牌并加入背包。
 	 * 具体逻辑类和模型始终由资产解析，不在背包里复制第二份配置。
 	 */
 	UFUNCTION(BlueprintCallable, Category = "移动城堡|背包")
@@ -113,7 +113,7 @@ protected:
 	/** 运行时再次检查容量配置，错误配置直接记录日志而不静默修正。 */
 	virtual void BeginPlay() override;
 
-	/** 校验卡牌的类、等级、颜色和数字，供追加和插入共用。 */
+	/** 校验卡牌的类、等级、颜色和稀有度，供追加和插入共用。 */
 	bool ValidateDescriptorForStorage(const FCastleBuildingDescriptor& Descriptor, FText& OutFailureReason) const;
 
 	/** 背包内的卡牌数据，顺序就是 UI 显示和取出时使用的槽位顺序。 */

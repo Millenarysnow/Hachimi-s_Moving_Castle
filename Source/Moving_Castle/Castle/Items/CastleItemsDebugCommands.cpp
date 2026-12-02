@@ -411,7 +411,7 @@ namespace CastleItemsDebug
 
 	FAutoConsoleCommandWithWorld MountCommand(TEXT("Castle.Items.UI"), TEXT("挂载道具验收的临时栏与徽章界面。"),
 		FConsoleCommandWithWorldDelegate::CreateStatic(&MountHUD));
-	FAutoConsoleCommandWithWorld FillCommand(TEXT("Castle.Items.Fill"), TEXT("用红色数字 4 普通房填满建筑栏。"),
+	FAutoConsoleCommandWithWorld FillCommand(TEXT("Castle.Items.Fill"), TEXT("用红色普通房填满建筑栏。"),
 		FConsoleCommandWithWorldDelegate::CreateStatic(&FillBackpack));
 	FAutoConsoleCommandWithWorldAndArgs GroupCommand(TEXT("Castle.Items.Group"), TEXT("从房间组目录发放编号 1 至 26 的房间组。"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&GrantGroup));

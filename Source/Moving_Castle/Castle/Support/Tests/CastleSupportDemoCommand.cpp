@@ -57,9 +57,9 @@ namespace CastleSupportDemo
 		const auto Type = bHive ? ECastleBuildingType::BeeHive : ECastleBuildingType::BalloonTower;
 		UCastleBuildingDefinition* Definition = Board->FindBuildingDefinition(Type);
 		const auto Color = Colors.FindChecked(Args[2]);
-		const int32 Digit = bHive ? 8 : 4;
+		const ECastleItemRarity Rarity = bHive ? ECastleItemRarity::Epic : ECastleItemRarity::Legendary;
 		FCastleBuildingDescriptor Card;
-		if (!Definition || !Definition->CreateDescriptor(Level, Color, static_cast<ECastleItemRarity>(Digit), Card, Reason))
+		if (!Definition || !Definition->CreateDescriptor(Level, Color, Rarity, Card, Reason))
 		{
 			Feedback(FString::Printf(TEXT("地图商店池缺少有效的 %s 定义。%s"), *Args[0], *Reason.ToString()), false);
 			return;
@@ -72,15 +72,14 @@ namespace CastleSupportDemo
 		ACastleBuildingBase* Tower = nullptr;
 		if (bTowerSide)
 		{
-			// 用一间同色过渡房取得指定数字，保证固定测试牌可放，同时不改写随机塔格。
+			// 先从主塔侧格同色接出一张支援塔，再以同功能规则接指定颜色的演示塔。
 			const FIntVector Base = Board->GetBoardCenterCoordinate();
 			const FIntVector Offset(0, 1, 0);
 			const FCastleTowerSideCell* Cell = Board->FindTowerSideCell(Base, ECastleGridFace::PositiveY);
-			UCastleBuildingDefinition* Room = Board->FindBuildingDefinition(ECastleBuildingType::NormalRoom);
 			FCastleBuildingDescriptor AnchorCard;
-			if (!Cell || !Room || !Room->CreateDescriptor(1, Cell->Color, static_cast<ECastleItemRarity>(Digit), AnchorCard, Reason))
+			if (!Cell || !Definition->CreateDescriptor(1, Cell->Color, Rarity, AnchorCard, Reason))
 			{
-				Feedback(TEXT("验收需要主塔 +Y 首层格和有效普通房定义：") + Reason.ToString(), false);
+				Feedback(TEXT("验收需要主塔 +Y 首层格和有效支援塔定义：") + Reason.ToString(), false);
 				return;
 			}
 			FCastleGridCursorTarget Source;
@@ -116,13 +115,18 @@ namespace CastleSupportDemo
 
 		if (Level >= 3)
 		{
-			// 蜂巢使用固定 8→7→6→5；气球用紧贴的 4 号箭塔提供 2 点伤害联动。
-			UCastleBuildingDefinition* Neighbor = Board->FindBuildingDefinition(bHive ? ECastleBuildingType::NormalRoom : ECastleBuildingType::ArcherTower);
+			// 蜂巢用同色普通房桥接备用巢；气球用紧贴的传说箭塔验证 2 点协击。
 			const FIntVector Offsets[] = { FIntVector(2, 0, 0), FIntVector(3, 0, 0), FIntVector(4, 0, 0), FIntVector(4, 1, 0) };
 			for (int32 Index = 0; Index < (bHive ? 4 : 1); ++Index)
 			{
+				const bool bBridge = bHive && Index % 2 == 0;
+				const ECastleBuildingType NeighborType = !bHive ? ECastleBuildingType::ArcherTower
+					: (bBridge ? ECastleBuildingType::NormalRoom : ECastleBuildingType::BeeHive);
+				UCastleBuildingDefinition* Neighbor = Board->FindBuildingDefinition(NeighborType);
+				const ECastleItemRarity NeighborRarity = bBridge ? ECastleItemRarity::None
+					: (!bHive ? ECastleItemRarity::Legendary : ECastleItemRarity::Rare);
 				FCastleBuildingDescriptor NeighborCard;
-				if (!Neighbor || !Neighbor->CreateDescriptor(1, Color, static_cast<ECastleItemRarity>(Digit - Index), NeighborCard, Reason))
+				if (!Neighbor || !Neighbor->CreateDescriptor(1, Color, NeighborRarity, NeighborCard, Reason))
 				{
 					Feedback(TEXT("无法创建验收邻居卡：") + Reason.ToString(), false);
 					return;

@@ -43,7 +43,7 @@ protected:
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> BuildingNameText;
 
-	/** 卡牌身份行：玩法色、数字与等级。 */
+	/** 卡牌身份行：玩法色、稀有度、词条与等级。 */
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> CardIdentityText;
 

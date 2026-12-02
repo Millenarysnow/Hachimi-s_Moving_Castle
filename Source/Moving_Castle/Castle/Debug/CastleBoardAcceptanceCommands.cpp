@@ -117,7 +117,7 @@ namespace CastleBoardAcceptance
   }
   if (!Check(VisibleCount==225 && TowerLocation.Equals(Board->MainTowerActor->GetActorLocation()),
    TEXT("最终格数或主塔位置错误"))) { return; }
-  UE_LOG(LogMoving_Castle,Display,TEXT("W2_MAINMAP_EXPANSION_PASS: 隐藏扩张 5→7；显示后 9→11→13→15；超限拒绝；原 25 格对象、颜色数字、世界位置及主塔位置保持。"));
+  UE_LOG(LogMoving_Castle,Display,TEXT("W2_MAINMAP_EXPANSION_PASS: 隐藏扩张 5→7；显示后 9→11→13→15；超限拒绝；原 25 格对象、颜色、世界位置及主塔位置保持。"));
  }));
 
  FAutoConsoleCommandWithWorldAndArgs Setup(TEXT("CastleBoardTestMainMapOverhang"),

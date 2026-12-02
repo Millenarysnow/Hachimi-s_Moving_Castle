@@ -54,7 +54,7 @@ public:
 	int64 GetNextShopPurchaseRebate() const;
 	void RecordShopPurchase();
 
-	/** 预留本波首次真实进塔事件，避免原生效果尚未完成时重入导致重复加数字。 */
+	/** 预留本波首次真实进塔事件，避免原生效果尚未完成时重入导致重复增加触发词条值。 */
 	uint64 ReserveFirstTowerEntry(int64& OutAffixBonus);
 	/** 只有同一波且尚未提交的事件可以还回这次机会。 */
 	void CancelFirstTowerEntry(uint64 Reservation);

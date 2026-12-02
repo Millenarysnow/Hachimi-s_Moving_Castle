@@ -60,7 +60,7 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UBorder> CardBorder;
 
-	/** 卡片顶部的类型和数字文本。 */
+	/** 卡片顶部的功能和词条文本。 */
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> TitleText;
 

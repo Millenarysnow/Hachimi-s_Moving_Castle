@@ -49,7 +49,7 @@ bool UCastleTowerAttackEffectComponent::ExecuteEffect(const FCastleBuildingTrigg
 	int64 AffixSum = GetTriggeredAffixValue(Context);
 	if (Level < 1 || Level > 5 || AffixSum <= 0)
 	{
-		UE_LOG(LogMoving_Castle, Error, TEXT("箭塔 %s 装填失败：等级或自身数字无效，定义=%s。"), *Building->GetPathName(), *GetPathNameSafe(Building->GetBuildingDefinition()));
+		UE_LOG(LogMoving_Castle, Error, TEXT("箭塔 %s 装填失败：等级或自身词条值无效，定义=%s。"), *Building->GetPathName(), *GetPathNameSafe(Building->GetBuildingDefinition()));
 		return false;
 	}
 	if (Level > 1)
@@ -69,7 +69,7 @@ bool UCastleTowerAttackEffectComponent::ExecuteEffect(const FCastleBuildingTrigg
 	const double Total = static_cast<double>(AffixSum) + static_cast<double>(Bonus);
 	if (!FMath::IsFinite(Total) || Total <= 0.0 || Total >= static_cast<double>(MAX_int64))
 	{
-		UE_LOG(LogMoving_Castle, Error, TEXT("箭塔 %s 装填数字溢出或无效，定义=%s。"), *Building->GetPathName(), *GetPathNameSafe(Building->GetBuildingDefinition()));
+		UE_LOG(LogMoving_Castle, Error, TEXT("箭塔 %s 装填词条值溢出或无效，定义=%s。"), *Building->GetPathName(), *GetPathNameSafe(Building->GetBuildingDefinition()));
 		return false;
 	}
 	// D7 的取整只发生在自身、下层建筑和 NPC 增益全部相加之后，不能逐项取整。

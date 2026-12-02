@@ -68,7 +68,7 @@ UCastleCardPortrait* UCastleCardPortraitSubsystem::RequestPortrait(const FCastle
 		OutFailureReason = FText::FromString(FString::Printf(TEXT("棋盘 %s 无法提供有效的建筑取景尺寸。"), *GetNameSafe(Board)));
 		return nullptr;
 	}
-	// 屋面与柱身会读本张卡的色号。数字和箔光由卡面合成，仍可共享同一张模型照片。
+	// 屋面与柱身会读本张卡的色号。词条值、稀有度框和箔光由卡面合成，仍可共享同一张模型照片。
 	const FString Key = FString::Printf(TEXT("%s:%d:%d:%.9g:%.9g"), *Descriptor.Definition->GetPathName(),
 		Descriptor.Level, static_cast<int32>(Descriptor.Color), Board->CellSize, Board->LayerHeight);
 	if (const TObjectPtr<UCastleCardPortrait>* Found = Portraits.Find(Key))

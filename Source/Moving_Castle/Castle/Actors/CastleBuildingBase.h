@@ -137,7 +137,7 @@ public:
 	/** 根据当前 Actor 的美术组件配置表现；缺少美术模型时返回明确错误。 */
 	bool ConfigureBuildingVisual(float InCellSize, float InLayerHeight, FText& OutFailureReason);
 
-	/** 依照棋盘每个占格的真实楼板标高，创建颜色和数字与建筑卡一致的地板贴花。 */
+	/** 依照棋盘每个占格的真实楼板标高，创建带玩法色与每格原始稀有度的地板贴花。 */
 	bool ConfigureFloorDecals(const ACastleBoard& Board, FText& OutFailureReason);
 
 	/** 返回当前 Actor 直接拥有的可见模型包围盒，供卡片预览取景使用。 */

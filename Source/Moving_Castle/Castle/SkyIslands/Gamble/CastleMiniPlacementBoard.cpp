@@ -51,12 +51,43 @@ bool FCastleMiniPlacementBoard::InitializeGround(TConstArrayView<FCastleGroundCe
 	return true;
 }
 
-bool FCastleMiniPlacementBoard::CanPlace(const FCastleBuildingDescriptor& Card, const FIntVector& Cell, FText& OutReason) const
+bool FCastleMiniPlacementBoard::CanPlace(const FCastleBuildingDescriptor& Card, const FIntVector& Cell, FText& OutReason,
+	const FCastleGridCursorTarget* Target) const
 {
 	OutReason = FText::GetEmpty();
 	if (Cell.Z < 0 || Occupied.Contains(Cell))
 	{
 		OutReason = INVTEXT("该微缩格在底板下方或已被占用。");
+		return false;
+	}
+	if (Target)
+	{
+		// 真实射线的来源与落点一起校验。指向底板时无法借用邻房，指向房间时也只读该房。
+		if (!Target->bValid || Target->AdjacentCell != Cell)
+		{
+			OutReason = INVTEXT("微缩盘的光标目标已失效。");
+			return false;
+		}
+		if (Target->Surface == ECastleGridCursorSurface::Ground && Target->Cell == Cell && Target->Face == ECastleGridFace::Up)
+		{
+			const FCastleGroundCell* Ground = GroundCells.Find(Cell);
+			if (Ground && CastlePlacementRules::MatchesColorOnlySurface(Ground->Color, Card.Color)) { return true; }
+			OutReason = INVTEXT("房间须与指向的微缩底板格同色。");
+			return false;
+		}
+		// 枚举顺序与格面定义一致，显式校验方向及源房占用。
+		const FIntVector Offsets[] = {{0, 0, 1}, {0, 0, -1}, {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}};
+		const int32 Face = static_cast<int32>(Target->Face);
+		FIntVector Neighbor;
+		if (Target->Surface == ECastleGridCursorSurface::Building && Face < UE_ARRAY_COUNT(Offsets)
+			&& TryAdjacentCell(Target->Cell, Offsets[Face], Neighbor) && Neighbor == Cell)
+		{
+			const int32* Source = Occupied.Find(Target->Cell);
+			if (Source && MatchesCard(Card, Placements[*Source].Card)) { return true; }
+			OutReason = INVTEXT("房间须与指向的已放房间同色或同功能。");
+			return false;
+		}
+		OutReason = INVTEXT("微缩盘没有对应的可用格面。");
 		return false;
 	}
 	// 地面格只支持自身正上方的首层房间；高层和悬挑只查询房间的六面邻居。
@@ -71,12 +102,12 @@ bool FCastleMiniPlacementBoard::CanPlace(const FCastleBuildingDescriptor& Card, 
 		const int32* Index = Occupied.Find(Neighbor);
 		if (Index && MatchesCard(Card, Placements[*Index].Card)) { return true; }
 	}
-	OutReason = INVTEXT("房间必须与下方地面格或面相邻的已放房间同色或同数字。");
+	OutReason = INVTEXT("房间须与下方地面格同色，或与面相邻的已放房间同色或同功能。");
 	return false;
 }
 
 bool FCastleMiniPlacementBoard::TryPlace(UCastleBackpackComponent& Backpack, const int32 BackpackIndex,
-	const FIntVector& Cell, FText& OutReason)
+	const FIntVector& Cell, FText& OutReason, const FCastleGridCursorTarget* Target)
 {
 	if (bMutating)
 	{
@@ -90,7 +121,7 @@ bool FCastleMiniPlacementBoard::TryPlace(UCastleBackpackComponent& Backpack, con
 		OutReason = INVTEXT("选中的背包槽位没有房间卡。");
 		return false;
 	}
-	if (!CanPlace(Card, Cell, OutReason)) { return false; }
+	if (!CanPlace(Card, Cell, OutReason, Target)) { return false; }
 	if (!Backpack.TryConsumeItemAt(BackpackIndex, Card, OutReason)) { return false; }
 	Occupied.Add(Cell, Placements.Add(FCastleMiniPlacement{Cell, Card}));
 	return true;

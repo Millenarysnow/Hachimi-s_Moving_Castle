@@ -36,7 +36,7 @@ public:
 };
 
 /**
- * 统一定价算法：所有房间购买价 5 + 数字×2 + (等级-1)×10。
+ * 统一定价算法：所有房间购买价 5 + 词条值×2 + (等级-1)×10。
  * 出售价为购买价的一半向下取整。后续可用实现同一接口的 C++ 或蓝图类整体替换。
  */
 UCLASS(Blueprintable)
@@ -45,6 +45,6 @@ class MOVING_CASTLE_API UCastleSimpleCardPricing : public UObject, public ICastl
 	GENERATED_BODY()
 
 public:
-	/** 校验描述和具体类一致后再报价，拒绝无效类型、颜色、数字或等级。 */
+	/** 校验描述和具体类一致后再报价，拒绝无效类型、颜色、稀有度或等级。 */
 	virtual bool TryCalculatePrice_Implementation(const FCastleBuildingDescriptor& Descriptor, ECastleCardPriceKind Kind, int32& OutPrice, FText& OutFailureReason) const override;
 };

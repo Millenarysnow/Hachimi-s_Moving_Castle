@@ -10,7 +10,7 @@
  */
 namespace CastleRenderingConstants
 {
-	/** 塔侧数字等信息面的风格描边排除位，悬停高亮只写自己的位。 */
+	/** 塔侧面板的风格描边排除位，悬停高亮只写自己的位。 */
 	inline constexpr int32 StylizedNoOutlineStencilBit = 1 << 0;
 
 	/** 世界几何和不受光信息面共同保留 Color 参数，供现有动态材质着色。 */

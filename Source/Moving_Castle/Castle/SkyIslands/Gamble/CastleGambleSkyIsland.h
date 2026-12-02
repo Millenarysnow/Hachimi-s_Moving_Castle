@@ -85,6 +85,8 @@ private:
 	bool CanUseMachine(const FCastleSkyIslandInteractContext& Context, FText& OutReason) const;
 	bool OpenRoulettePanel(FText& OutReason);
 	void RemoveRoulettePanel();
+	/** 保留实际命中面直到卡牌和表现一并提交，坐标调用显式传空来源。 */
+	bool TryPlaceCard(int32 BackpackIndex, const FIntVector& Cell, FText& OutReason, const FCastleGridCursorTarget* Target);
 	bool TryPlaySlot(FText& OutReason);
 	bool TrySettleSlot(ECastleSlotPrize Prize, FRandomStream& Candidate, FText& OutSummary, FText& OutReason);
 	bool TryRecycleBalloon(FText& OutReason);

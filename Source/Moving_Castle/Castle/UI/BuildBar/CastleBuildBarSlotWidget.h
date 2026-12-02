@@ -26,7 +26,7 @@ public:
 	/** 检查 WBP 绑定与切图资源；失效返回失败，不创建替代控件或图片。 */
 	bool ValidatePresentation() const;
 
-	/** 有牌时更新玩法色卡框、缩略图、数字和等级，无牌时显示空槽。 */
+	/** 有牌时更新玩法色卡框、缩略图、词条值和等级，无牌时显示空槽。 */
 	bool SetCard(const FCastleBuildingDescriptor* Card);
 
 	/** 选中状态由控制器提供，仅切换独立高亮框。 */
@@ -42,7 +42,7 @@ public:
 	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 
 private:
-	/** 所有固定贴图由 WBP 保存并随包烘焙，数字层与快捷键层独立。 */
+	/** 所有固定贴图由 WBP 保存并随包烘焙，词条层与快捷键层独立。 */
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UWidgetSwitcher> CardFrames;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UWidgetSwitcher> CardThumbs;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UImage> EmptyFrame;

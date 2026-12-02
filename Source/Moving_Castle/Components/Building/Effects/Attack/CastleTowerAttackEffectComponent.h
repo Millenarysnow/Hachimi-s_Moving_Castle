@@ -8,7 +8,7 @@
 #include "CastleTowerAttackEffectComponent.generated.h"
 
 /**
- * 箭塔攻击效果及攻击队列基类。箭塔按数字、下层建筑与 NPC 农田增益装填多发，
+ * 箭塔攻击效果及攻击队列基类。箭塔按词条值、下层建筑与 NPC 农田增益装填多发，
  * 后续由游戏线程 Tick 按攻击数据依次寻找敌人并生成追踪子弹。
  */
 UCLASS(ClassGroup=(Castle), BlueprintType)

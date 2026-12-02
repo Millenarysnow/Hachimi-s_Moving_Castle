@@ -22,7 +22,7 @@
 
 namespace
 {
-	/** 角标数字不属于卡牌属性；只有定义、等级、颜色和卡牌数字会使相应槽位换牌。 */
+	/** 角标数字不属于卡牌属性；定义、等级、颜色、稀有度或特质变化会使相应槽位换牌。 */
 	bool IsSameCard(const FCastleBuildingDescriptor& Left, const FCastleBuildingDescriptor& Right)
 	{
 		return Left.Definition == Right.Definition && Left.Level == Right.Level
@@ -233,7 +233,7 @@ bool UCastleBuildBarWidget::ValidatePresentation() const
 			return false;
 		}
 
-		// 徽章是快捷键提示，不是卡牌数字；与子槽位一样在 WBP 中按固定键位命名。
+		// 徽章是快捷键提示，与词条值独立；与子槽位一样在 WBP 中按固定键位命名。
 		const FName BadgeName(*FString::Printf(TEXT("HotkeyBadge%02d"), Index + 1));
 		const UTextBlock* Badge = WidgetTree->FindWidget<UTextBlock>(BadgeName);
 		if (!CastleHUDControls::HasHUDFont(Badge) || Badge->GetText().ToString() != FString::FromInt((Index + 1) % 10))

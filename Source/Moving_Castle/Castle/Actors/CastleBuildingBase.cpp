@@ -224,6 +224,13 @@ bool ACastleBuildingBase::InitializeMergedBuilding(const FCastleBuildingDescript
 	// 按格验证来源；棋盘先校验映射键与预期形状，再开始提交替换事务。
 	TArray<FIntVector> Cells;
 	InCellRarities.GenerateKeyArray(Cells);
+	// 地板、PCG 和出蜂共用占格首项作为锚点，延续棋盘的 X、Y、Z 字典序。
+	Cells.Sort([](const FIntVector& A, const FIntVector& B)
+	{
+		if (A.X != B.X) { return A.X < B.X; }
+		if (A.Y != B.Y) { return A.Y < B.Y; }
+		return A.Z < B.Z;
+	});
 	for (const auto& Entry : InCellRarities)
 	{
 		if (CastleAffixRules::GetAffixValueForRarity(Entry.Value) == 0)

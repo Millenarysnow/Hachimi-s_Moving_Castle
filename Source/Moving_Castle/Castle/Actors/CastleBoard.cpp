@@ -717,7 +717,7 @@ bool ACastleBoard::ExpandBoard(FText& OutFailureReason)
 		FCastleGroundCell New;
 		if (!Candidate.FindCell(Old.Coordinate, New) || New.Color != Old.Color)
 		{
-			return Reject(FString::Printf(TEXT("生成器 %s 改变已有地块 (%d, %d, %d) 的颜色或数字。"),
+			return Reject(FString::Printf(TEXT("生成器 %s 改变已有地块 (%d, %d, %d) 的颜色。"),
 				*GroundGeneratorClass->GetName(), Old.Coordinate.X, Old.Coordinate.Y, Old.Coordinate.Z));
 		}
 	}
@@ -1259,7 +1259,7 @@ bool ACastleBoard::GetBuildingsBelow(const ACastleBuildingBase* Source, int32 La
 	for (const auto& Pair : BuildingByCoordinate)
 	{
 		const FIntVector& Cell = Pair.Key;
-		// D6 定义的集合只有正下方若干层；地面不在建筑占用索引中，多格建筑只贡献一次数字。
+		// 只读取正下方楼层的建筑索引，多格建筑按实例贡献一次词条值。
 		if (Cell.X < Min.X || Cell.X > Max.X || Cell.Y < Min.Y || Cell.Y > Max.Y || Cell.Z >= Min.Z
 			|| (LayerCount >= 0 && static_cast<int64>(Min.Z) - Cell.Z > LayerCount)) { continue; }
 		if (!IsValid(Pair.Value))

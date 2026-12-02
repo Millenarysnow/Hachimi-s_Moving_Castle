@@ -19,7 +19,7 @@ bool UCastleShieldTowerEffectComponent::CalculateShieldBlocksForTrigger(const in
 	const ACastleBuildingBase* Tower = Cast<ACastleBuildingBase>(GetOwner());
 	if (!IsValid(Tower) || Tower->GetBuildingLevel() < 1 || Tower->GetBuildingLevel() > 5 || Tower->GetEffectiveAffixValue() <= 0)
 	{
-		UE_LOG(LogMoving_Castle, Error, TEXT("盾塔 %s 次数计算失败：拥有者、等级或数字无效。"), *GetPathNameSafe(Tower));
+		UE_LOG(LogMoving_Castle, Error, TEXT("盾塔 %s 次数计算失败：拥有者、等级或词条值无效。"), *GetPathNameSafe(Tower));
 		return false;
 	}
 	const int32 Level = Tower->GetBuildingLevel();
@@ -45,13 +45,13 @@ bool UCastleShieldTowerEffectComponent::CalculateShieldBlocksForTrigger(const in
 		Total = 0;
 		for (const ACastleBuildingBase* Other : Connected)
 		{
-			const int64 Number = Other == Tower ? TriggeredAffixValue : Other->GetEffectiveAffixValue();
-			if (Total > MAX_int64 - Number)
+			const int64 AffixValue = Other == Tower ? TriggeredAffixValue : Other->GetEffectiveAffixValue();
+			if (Total > MAX_int64 - AffixValue)
 			{
-				UE_LOG(LogMoving_Castle, Error, TEXT("盾塔 %s 连通数字和溢出。"), *Tower->GetPathName());
+				UE_LOG(LogMoving_Castle, Error, TEXT("盾塔 %s 连通词条值总和溢出。"), *Tower->GetPathName());
 				return false;
 			}
-			Total += Number;
+			Total += AffixValue;
 			if (Other != Tower && (Other->GetBuildingType() == ECastleBuildingType::ArcherTower || Other->GetBuildingType() == ECastleBuildingType::CannonTower)) { ++AttackTowerCount; }
 		}
 	}

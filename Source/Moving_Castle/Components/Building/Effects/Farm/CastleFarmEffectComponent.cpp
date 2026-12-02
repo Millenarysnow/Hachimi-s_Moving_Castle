@@ -15,7 +15,7 @@ bool UCastleFarmEffectComponent::ExecuteEffect(const FCastleBuildingTriggerConte
 	const int64 TriggeredAffixValue = GetTriggeredAffixValue(Context);
 	if (Level < 1 || Level > 5 || TriggeredAffixValue <= 0)
 	{
-		UE_LOG(LogMoving_Castle, Error, TEXT("农田 %s 结算失败：等级或自身数字无效。"), *Farm->GetPathName());
+		UE_LOG(LogMoving_Castle, Error, TEXT("农田 %s 结算失败：等级或自身词条值无效。"), *Farm->GetPathName());
 		return false;
 	}
 	int64 Total = TriggeredAffixValue;
@@ -42,7 +42,7 @@ bool UCastleFarmEffectComponent::ExecuteEffect(const FCastleBuildingTriggerConte
 	}
 	if (Total <= 0 || Total > MAX_int32)
 	{
-		UE_LOG(LogMoving_Castle, Error, TEXT("农田 %s 产金数字超出金币整数范围：%lld。"), *Farm->GetPathName(), Total);
+		UE_LOG(LogMoving_Castle, Error, TEXT("农田 %s 产金总额超出金币整数范围：%lld。"), *Farm->GetPathName(), Total);
 		return false;
 	}
 	UCastleEconomyComponent* Economy = EconomyOverride;
@@ -85,6 +85,6 @@ bool UCastleFarmEffectComponent::ExecuteEffect(const FCastleBuildingTriggerConte
 	if (bGrantBuff && !Units->AddNPCFarmBuff(Context.NPC, BonusDelta)) { return false; }
 	LastGoldGranted = GrantedGold;
 	UE_LOG(LogMoving_Castle, Display, TEXT("农田 %s Lv%d 入账 %d 金币%s。"), *Farm->GetName(), Level, GrantedGold,
-		bGrantBuff ? TEXT("，NPC 已叠加本座数字 10% 的攻击增益") : TEXT(""));
+		bGrantBuff ? TEXT("，NPC 已叠加本座词条值 10% 的攻击增益") : TEXT(""));
 	return true;
 }

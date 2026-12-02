@@ -39,7 +39,7 @@ bool UCastleSupportTowerSubsystem::LaunchBalloon(ACastleBuildingBase& Source, AC
 	Flight.Source = &Source;
 	Flight.Board = &Board;
 	Flight.Level = Source.GetBuildingLevel();
-	// 落地减速直接使用有效数字百分比，先拒绝会产生零或负速度的配置。
+	// 落地减速直接使用有效词条值百分比，先拒绝会产生零或负速度的配置。
 	if (AffixValue < 1 || AffixValue >= 100)
 	{
 		UE_LOG(LogMoving_Castle, Error, TEXT("空投塔 %s 的有效词条值 %lld 会产生无效减速倍率。"), *Source.GetPathName(), AffixValue);
@@ -238,7 +238,7 @@ bool UCastleSupportTowerSubsystem::ApplyLanding(const FBalloon& Flight, FMassEnt
 		++EnemiesHit;
 		if (Enemy.Health > 0.0f) { MovementModifiers.Add({Enemy.Handle.Entity, SpeedAfterSlow, Now + SlowSeconds}); }
 	}
-	UE_LOG(LogMoving_Castle, Display, TEXT("空投塔 Lv%d %s 落地：命中 %d 个敌人，单体伤害 %.2f、减速 %d%%，数字和 %d。"),
+	UE_LOG(LogMoving_Castle, Display, TEXT("空投塔 Lv%d %s 落地：命中 %d 个敌人，单体伤害 %.2f、减速 %d%%，词条值 %d。"),
 		Flight.Level, *Source.GetName(), EnemiesHit, Damage, Flight.AffixValue, Flight.AffixValue);
 	// 地面圆与柱体共用颜色和显示时长。柱体上下各画一个半径，仅示意范围。
 	const FColor DebugColor = FlightTint(Flight.Color).ToFColor(true);

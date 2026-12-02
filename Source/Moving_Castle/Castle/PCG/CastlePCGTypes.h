@@ -89,7 +89,7 @@ struct MOVING_CASTLE_API FCastlePCGCellAdjacency
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="建筑PCG")
 	FIntVector Offset = FIntVector::ZeroValue;
 
-	/** 同色或同数字为可通行；仅表示语义关系，不等同于导航路径已完成构建。 */
+	/** 同色或同功能为可通行；仅表示语义关系，不等同于导航路径已完成构建。 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="建筑PCG")
 	bool bCanTraverse = false;
 };

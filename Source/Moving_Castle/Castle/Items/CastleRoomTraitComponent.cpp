@@ -40,7 +40,7 @@ bool UCastleRoomTraitComponent::TryInitializeTrait(const FCastleBuildingDescript
 	}
 	if (Descriptor.RoomTrait == ECastleRoomTrait::Highway)
 	{
-		// 道路状态由棋盘索引决策，沿用建筑数字标签作为状态标识。
+		// 道路状态由棋盘索引决策，房间特质由地板图标标识。
 		return true;
 	}
 	if (Descriptor.RoomTrait != ECastleRoomTrait::SkyIslandPortal)

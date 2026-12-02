@@ -14,7 +14,7 @@
 
 ACastleNormalRoomBuilding::ACastleNormalRoomBuilding()
 {
-	// 普通房间不参与合成，颜色和数字来自正式卡牌描述。
+	// 普通房间不参与合成，玩法色来自正式卡牌描述。
 	BuildingType = ECastleBuildingType::NormalRoom;
 	BuildingLevel = 1;
 }

@@ -162,7 +162,7 @@ namespace CastlePatrolNavigation
 	}
 
 	bool AppendSurfaceSamples(const ARecastNavMesh& Mesh, UNavigationSystemV1& Navigation, const UObject& Owner,
-		const TOptional<CastleGridSurfacePath::FGrid>& Grid, const FNavMeshPath& Leg, double Spacing,
+		const TOptional<CastleGridSurfacePath::FGrid>& Grid, const FNavMeshPath& Leg, const FVector& ProjectedEnd, double Spacing,
 		FCastleSharedNavigationPath& OutPath, FText& OutFailure, bool& bOutGridFailure)
 	{
 		TArray<FVector> Surface{OutPath.PatrolPoints.Last()};
@@ -180,6 +180,10 @@ namespace CastlePatrolNavigation
 			return true;
 		};
 
+		const auto MatchesLinkAnchor = [](const FVector& Point, const FVector& Anchor)
+		{
+			return FVector::DistSquared2D(Point, Anchor) < 1.0 && FMath::Abs(Point.Z - Anchor.Z) <= 20.0;
+		};
 		const TArray<FNavPathPoint>& Corners = Leg.GetPathPoints();
 		int32 CorridorCursor = 0;
 		for (int32 Corner = 1; Corner < Corners.Num(); ++Corner)
@@ -197,11 +201,7 @@ namespace CastlePatrolNavigation
 				if (!CorridorLinkId.IsValid()) { continue; }
 				FVector A, B;
 				if (!Mesh.GetLinkEndPoints(Poly, A, B)) { continue; }
-				auto MatchesAnchor = [](const FVector& Point, const FVector& Anchor)
-				{
-					return FVector::DistSquared2D(Point, Anchor) < 1.0 && FMath::Abs(Point.Z - Anchor.Z) <= 20.0;
-				};
-				if ((MatchesAnchor(Start, A) && MatchesAnchor(End, B)) || (MatchesAnchor(Start, B) && MatchesAnchor(End, A)))
+				if ((MatchesLinkAnchor(Start, A) && MatchesLinkAnchor(End, B)) || (MatchesLinkAnchor(Start, B) && MatchesLinkAnchor(End, A)))
 				{
 					LinkId = CorridorLinkId;
 					break;
@@ -223,6 +223,17 @@ namespace CastlePatrolNavigation
 				{
 					OutFailure = FText::FromString(FString::Printf(TEXT("梯子导航组件 %s 无法提供有效三维通行折线。"), *Ladder->GetPathName()));
 					return false;
+				}
+				if (Corner == Corners.Num() - 1)
+				{
+					// 路段直接终止在梯口时，收尾使用本段已投影并经走廊证实的查询终点。
+					// 同一锚点从另一个方向出发也用该表面点，避免作者梯口高度与 Recast 投影之间留下断缝。
+					if (!MatchesLinkAnchor(ProjectedEnd, Traversal.Last()))
+					{
+						OutFailure = INVTEXT("路段查询终点与末端梯口不一致，无法发布共享巡逻。");
+						return false;
+					}
+					Traversal.Last() = ProjectedEnd;
 				}
 				// 上下行都面向同一梯面：下行折线已逆序，仍取原下层入口指向梯底的水平向量。
 				const FVector FacingDirection = End.Z > Start.Z ? Traversal[1] - Traversal[0] : Traversal[2] - Traversal[3];
@@ -542,7 +553,7 @@ bool UCastleNavigationSubsystem::BuildTemporaryPath(TConstArrayView<FVector> Way
 			? Result.Path->CastPath<FNavMeshPath>() : nullptr;
 		bool bGridFailure = false;
 		if (!Corridor || !CastlePatrolNavigation::AppendSurfaceSamples(*Mesh, *Navigation, *this, Grid, *Corridor,
-			PatrolSampleSpacing, Candidate, OutReason, bGridFailure))
+			End, PatrolSampleSpacing, Candidate, OutReason, bGridFailure))
 		{
 			if (OutReason.IsEmpty()) { OutReason = FText::FromString(TEXT("没有完整可走的集结或接回路线。")); }
 			if (bGridFailure) { UE_LOG(LogMoving_Castle, Error, TEXT("NPC 格心导航：%s"), *OutReason.ToString()); }
@@ -662,7 +673,7 @@ void UCastleNavigationSubsystem::CalculateSharedPath()
 			{
 				const FNavMeshPath* Corridor = Result.Path->CastPath<FNavMeshPath>();
 				if (LastFailure.IsEmpty() && (!Corridor || !CastlePatrolNavigation::AppendSurfaceSamples(*Mesh, *Navigation, *this, Grid,
-					*Corridor, PatrolSampleSpacing, Path, LastFailure, bGridFailure)))
+					*Corridor, Path.Waypoints[Next], PatrolSampleSpacing, Path, LastFailure, bGridFailure)))
 				{
 					if (LastFailure.IsEmpty()) { LastFailure = FText::FromString(TEXT("共享巡逻缺少 Recast 路径走廊。")); }
 				}

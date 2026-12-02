@@ -35,7 +35,7 @@ enum class ECastleDirectorReward : uint8
 	CopyFunctionalBuilding
 };
 
-/** 升级面板的一行奖励，数字、NPC 和万能卡各自独立领取。 */
+/** 升级面板的一行奖励，路线点、NPC 和万能卡各自独立领取。 */
 enum class ECastleTowerUpgradeReward : uint8
 {
 	PathPoint,

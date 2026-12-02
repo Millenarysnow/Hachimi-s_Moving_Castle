@@ -184,13 +184,12 @@ void ACastlePlayerController::ConfirmBuildingDemolish(const UCastleBuildingDemol
 	}
 	else if (CanUseBuildingDemolishMenu(Reason))
 	{
-		FCastleBuildingDescriptor Descriptor = Building->GetBuildingDescriptor();
-		Descriptor.Level = 1;
-		// 棋盘原子提交目标格与实际返还的一张卡，满栏等失败时保留可重试的菜单。
-		if (ActiveBoard->DemolishBuildingCellToBackpack(Building, TargetCell, ActiveBoard->PrototypeBackpack, Reason))
+		FCastleBuildingDescriptor Recovered;
+		// 事件使用实际入包的牌面，避免混合稀有度建筑的最高稀有度覆盖被拆格。
+		if (ActiveBoard->DemolishBuildingCellToBackpack(Building, TargetCell, ActiveBoard->PrototypeBackpack, Reason, &Recovered))
 		{
 			CloseBuildingDemolishMenu();
-			OnBuildingDemolishedToBackpack.Broadcast(Descriptor);
+			OnBuildingDemolishedToBackpack.Broadcast(Recovered);
 			return;
 		}
 	}

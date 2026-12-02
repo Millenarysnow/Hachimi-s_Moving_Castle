@@ -6,7 +6,7 @@
 
 class UCastleEconomyComponent;
 
-/** 农田每次进入独立结算同色连通产金；五级同时把本座自身数字的 10% 叠加到真实 NPC。 */
+/** 农田每次进入独立结算同色连通产金；五级同时把本座自身词条值的 10% 叠加到真实 NPC。 */
 UCLASS(ClassGroup=(Castle), BlueprintType)
 class MOVING_CASTLE_API UCastleFarmEffectComponent : public UCastleBuildingEffectComponent
 {

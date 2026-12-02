@@ -101,7 +101,7 @@ public:
 	/** 修改房间总上限；非正数配置拒绝并保留原值。 */
 	bool TrySetRoomLimit(int32 NewRoomLimit, FText& OutFailureReason);
 
-	/** 设置下一批商品的数字闭区间；已生成的商品及售罄状态继续有效。 */
+	/** 设置下一批功能房商品的稀有度权重；已生成的商品及售罄状态继续有效。 */
 	bool TrySetOfferRarityWeights(const FCastleShopRarityWeights& Weights, FText& OutReason);
 	const FCastleShopRarityWeights& GetOfferRarityWeights() const { return OfferRarityWeights; }
 
@@ -130,7 +130,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "移动城堡|商店")
 	TArray<FCastleShopOffer> GetOffers() const;
 
-	/** 返回待出售背包卡牌的副本，面板可展示类型、颜色和数字后让玩家选择。 */
+	/** 返回待出售背包卡牌的副本，面板可展示类型、颜色和稀有度后让玩家选择。 */
 	UFUNCTION(BlueprintPure, Category = "移动城堡|商店")
 	TArray<FCastleBuildingDescriptor> GetBackpackItems() const;
 
@@ -160,7 +160,7 @@ private:
 	/** 在临时随机流中完整生成六张商品，调用失败不影响已展示的数据。 */
 	bool GenerateOffers(FRandomStream& Stream, TArray<FCastleShopOffer>& OutOffers, FText& OutFailureReason,
 		const FCastleBuildingDescriptor* FirstMatch = nullptr) const;
-	/** 每张标准房独立抽建筑和四色；明确传入数字区间用于区分普通商品与返利卡。 */
+	/** 每张标准房独立抽建筑和四色；功能房按明确传入的权重抽取稀有度。 */
 	bool GenerateRandomRoom(FRandomStream& Stream, const FCastleBuildingDescriptor* Match,
 		FCastleBuildingDescriptor& OutCard, FText& OutFailureReason) const;
 	int32 GetBuyPrice(const FCastleShopOffer& Offer) const;

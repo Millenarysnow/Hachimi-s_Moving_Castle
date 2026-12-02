@@ -74,7 +74,7 @@ protected:
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> HotkeyText;
 
-	/** 卡牌数字与等级标签（如“3 · Lv1”）；空槽隐藏。 */
+	/** 卡牌词条值与等级标签（如“3 · Lv1”）；空槽隐藏。 */
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> CardBadgeText;
 

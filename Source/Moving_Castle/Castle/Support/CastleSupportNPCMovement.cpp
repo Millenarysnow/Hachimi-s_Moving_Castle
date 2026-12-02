@@ -78,10 +78,10 @@ bool UCastleSupportTowerSubsystem::RallyNPCs(FMassEntityManager& Manager, ACastl
 bool UCastleSupportTowerSubsystem::RecruitNPCs(FMassEntityManager& Manager, ACastleBuildingBase& Source,
 	const FVector& Destination, const int32 Count)
 {
-	if (Count == 0)
+	if (Count <= 0)
 	{
-		UE_LOG(LogMoving_Castle, Display, TEXT("蓝色空投塔 %s 的数字和个位为 0，本次招募 0 名。"), *Source.GetName());
-		return true;
+		UE_LOG(LogMoving_Castle, Error, TEXT("蓝色空投塔 %s 的招募人数无效：%d。"), *Source.GetPathName(), Count);
+		return false;
 	}
 	UCastleNavigationSubsystem* Nav = GetWorld()->GetSubsystem<UCastleNavigationSubsystem>();
 	UCastleBuildingTriggerSubsystem* Triggers = GetWorld()->GetSubsystem<UCastleBuildingTriggerSubsystem>();
