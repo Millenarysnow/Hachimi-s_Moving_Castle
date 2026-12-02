@@ -7,7 +7,7 @@
 | `CastleDamageMainTower 25` | 伤害量为有限正数，当前世界有存活的主塔 | 走正常受击流程，扣除主塔生命值并更新 HUD 和塔顶气球。可用于验证主塔毁坏和游戏结束。 |
 | `CastleUpgradeMainTower 2` | 等级为 `2`～`4`，存在已登记的主塔和对应的棋盘等级配置 | 将主塔升到指定等级，开放对应建造层并补满该等级的生命与气球。屏幕显示升级结果。 |
 | `CastleExpandBoard` | 有且只有一个已初始化的 `GroundBoard` 棋盘 | 沿 XY 四边各加一格，屏幕显示新尺寸和坐标范围。 |
-| `CastleSetGroundHidden 1` / `CastleSetGroundHidden 0` | 有且只有一个 `GroundBoard` 棋盘，`1` 隐藏，`0` 显示 | 切换地块和数字的可见性，以及地块对 Visibility 射线的响应。 |
+| `CastleSetGroundHidden 1` / `CastleSetGroundHidden 0` | 有且只有一个 `GroundBoard` 棋盘，`1` 隐藏，`0` 显示 | 切换玩法色地块的可见性，以及地块对 Visibility 射线的响应。 |
 | `CastleBoardTestMainMapExpansion` | 开发验收。新 PIE，使用旧地面版 MainMap 配置，初始 XY 为 `(0,0)` 到 `(4,4)` | 测试隐藏期间扩张，逐圈扩到 `15×15`，检查原有地块、主塔及超限拒绝。成功日志为 `W2_MAINMAP_EXPANSION_PASS`。 |
 | `CastleBoardTestMainMapOverhang` | 开发验收。新 PIE，使用旧地面版 MainMap 配置，棋盘位置为 `(0,0,1000)`，初始尺寸为 `5×5×8`，背包至少有一个空位 | 放置普通房并验证越出地面两格和叠到八层的上限。运行后可在视口检查已摆放的建筑，成功日志为 `W2_MAINMAP_OVERHANG_PASS`。 |
 | `CastleBoardTestCreateNavigation` | 开发验收。编辑器世界已配置导航体积和导航系统，并且没有默认导航数据 | 创建默认导航数据，成功日志为 `W2_MAINMAP_NAV_CREATED`。命令自身不保存关卡。 |
@@ -44,7 +44,7 @@
 | 可复制示例 | 参数与运行条件 | 效果与反馈 |
 | --- | --- | --- |
 | `Castle.BuildingTriggers.Debug 1` / `Castle.BuildingTriggers.Debug 0` | 调试 CVar。Game 或 PIE 中 `1` 开启，`0` 关闭，初始值为 `0` | 绘制建筑逻辑触发区的线框，在建筑上显示累计进入次数。可在 `/Game/MovingCastle/Maps/L_BuildingTriggerDemo` 观察。 |
-| `Castle.SupportDemo Hive 3 Red` | 开发验收。新开的 `MainMap` PIE，处于构筑阶段，棋盘为空且未扩张。类型 `Hive` 或 `Balloon`，等级 `1`～`4`，颜色 `Red`、`Yellow`、`Blue`、`Green` | 放置指定等级的蜂巢或气球塔，生成演示敌人并主动触发建筑效果。可在视口观察效果，日志会给出放置位置或失败原因。 |
+| `Castle.SupportDemo Hive 3 Red` | 开发验收。新开的 `MainMap` PIE，处于构筑阶段，棋盘为空且未扩张。类型 `Hive` 或 `Balloon`，等级 `1`～`4`，颜色 `Red`、`Yellow`、`Blue`、`Green` | 放置指定等级的蜂巢或气球塔，生成演示敌人并主动触发建筑效果。蜂巢使用史诗稀有度，三级演示含同色备用巢。气球使用传说稀有度，执行 `Castle.SupportDemo Balloon 2 Blue` 后点破气球，落点应招募 10 名人员。日志会给出效果和失败原因。 |
 
 注册位置见 [建筑触发子系统](Source/Moving_Castle/Units/BuildingInteraction/CastleBuildingTriggerSubsystem.cpp)和[支援塔验收命令](Source/Moving_Castle/Castle/Support/Tests/CastleSupportDemoCommand.cpp)。
 
@@ -55,7 +55,7 @@
 | `CastleAddGold 100` | 金额为非负整数，结果在 `int32` 范围内。需要项目玩家控制器 | 增加金币，屏幕显示增加金额和余额。 |
 | `CastleSpendGold 100` | 金额为非负整数，且余额足够。需要项目玩家控制器 | 扣减金币，屏幕显示新余额或金币不足。 |
 | `Castle.Items.UI` | 非 Shipping。需要本地玩家视口、唯一棋盘与背包、徽章子系统 | 挂载临时建筑栏、徽章栏及替换界面。正式 HUD 已包含这些控件时会在日志提示已挂载。 |
-| `Castle.Items.Fill` | 非 Shipping。需要唯一棋盘、背包和普通房定义 | 用一级红色 4 号普通房填满主建筑栏，日志显示主栏及临时栏数量。 |
+| `Castle.Items.Fill` | 非 Shipping。需要唯一棋盘、背包和普通房定义 | 用一级红色普通房填满主建筑栏，日志显示主栏及临时栏数量。 |
 | `Castle.Items.Group 10` | 非 Shipping。编号 `1`～`26`，需要本地城堡玩家控制器、唯一棋盘及背包、对应房间组资产。自定义项需在没有其他模态界面时运行 | 直接发放项优先入主栏，其余进入临时栏，屏幕和日志显示结果。自定义项打开原有属性选择弹窗，确认后入包。编号、资产或发放条件不合法时输出 Error。 |
 | `Castle.Items.Badge 1` | 非 Shipping。编号 `1`～`25`，需要徽章子系统及配置完整的对应资产 | 发放指定徽章，栏位满时进入替换流程。徽章栏和替换弹窗展示对应的图标与效果摘要。日志记录发放、待替换或失败原因。 |
 | `Castle.Items.Remove 1` | 非 Shipping。槽位从 `1` 到 `10`，需要唯一棋盘和背包 | 移除主建筑栏指定槽位的卡，失败原因写入日志。 |
@@ -82,9 +82,9 @@
 | 12 | 双楼梯拼图 | `DA_RoomGroup_12_DoubleStairPuzzle` |
 | 13 | 三色弹药班 | `DA_RoomGroup_13_TricolorAmmoSquad` |
 | 14 | 三岔分工箱 | `DA_RoomGroup_14_ThreeWayToolbox` |
-| 15 | 大数字房间 | `DA_RoomGroup_15_BigNumberRoom` |
+| 15 | 超规格房间 | `DA_RoomGroup_15_BigNumberRoom` |
 | 16 | 随机功能自定义房间 | `DA_RoomGroup_16_RandomFuncCustomRoom` |
-| 17 | 加入 3 个蓝 8 | `DA_RoomGroup_17_ThreeBlueEights` |
+| 17 | 加入 3 个蓝传说 | `DA_RoomGroup_17_ThreeBlueEights` |
 | 18 | 蜂房接龙匣 | `DA_RoomGroup_18_HiveChainBox` |
 | 19 | 完全自定义房间 | `DA_RoomGroup_19_FullyCustomRoom` |
 | 20 | 归一化 | `DA_RoomGroup_20_Normalize` |
