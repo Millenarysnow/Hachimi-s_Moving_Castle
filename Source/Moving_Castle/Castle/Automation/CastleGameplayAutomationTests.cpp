@@ -237,8 +237,10 @@ bool FCastleBackpackAutomationTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("合法箭塔卡牌应能加入背包"), Backpack->TryAddBuilding(CastleBuildingTests::MakeDefinition(ECastleBuildingType::ArcherTower), 1, ECastleTileColor::Red, ECastleItemRarity::Rare, AddedIndex, FailureReason));
 	TestEqual(TEXT("加入第一张卡牌后数量应为 1"), Backpack->GetItemCount(), 1);
 
-	TestFalse(TEXT("普通房间拒绝灰色 0 号属性"), Backpack->TryAddBuilding(CastleBuildingTests::MakeDefinition(ECastleBuildingType::NormalRoom), 1, ECastleTileColor::Gray, ECastleItemRarity::None, AddedIndex, FailureReason));
-	TestTrue(TEXT("普通房间接受合法颜色与数字"), Backpack->TryAddBuilding(CastleBuildingTests::MakeDefinition(ECastleBuildingType::NormalRoom), 1, ECastleTileColor::Red, ECastleItemRarity::None, AddedIndex, FailureReason));
+	// 灰色输入专门验证正式颜色约束，描述创建会明确记录错误。
+	AddExpectedError(TEXT("颜色、稀有度或等级无效（颜色=0，稀有度=0，等级=1）"), EAutomationExpectedErrorFlags::Contains, 1);
+	TestFalse(TEXT("普通房间拒绝灰色"), Backpack->TryAddBuilding(CastleBuildingTests::MakeDefinition(ECastleBuildingType::NormalRoom), 1, ECastleTileColor::Gray, ECastleItemRarity::None, AddedIndex, FailureReason));
+	TestTrue(TEXT("普通房间接受合法颜色与无稀有度牌面"), Backpack->TryAddBuilding(CastleBuildingTests::MakeDefinition(ECastleBuildingType::NormalRoom), 1, ECastleTileColor::Red, ECastleItemRarity::None, AddedIndex, FailureReason));
 
 	for (int32 Index = Backpack->GetItemCount(); Index < Backpack->Capacity; ++Index)
 	{

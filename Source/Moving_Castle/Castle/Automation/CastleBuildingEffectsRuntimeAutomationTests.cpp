@@ -77,7 +77,10 @@ namespace CastleBuildingEffectsRuntimeTests
 				{
 					FCastleBuildingDescriptor Card;
 					auto* Definition = Board->FindBuildingDefinition(Types[Index]);
-					if (!Definition || !Definition->CreateDescriptor(Types[Index] == ECastleBuildingType::NormalRoom ? 1 : 5, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Reason))
+					// 普通房用于验证弹药库联动，其一级卡只携带玩法色。
+					const bool bNormalRoom = Types[Index] == ECastleBuildingType::NormalRoom;
+					const ECastleItemRarity Rarity = bNormalRoom ? ECastleItemRarity::None : ECastleItemRarity::Rare;
+					if (!Definition || !Definition->CreateDescriptor(bNormalRoom ? 1 : 5, ECastleTileColor::Red, Rarity, Card, Reason))
 					{
 						Test->AddError(Reason.ToString()); return Finish();
 					}

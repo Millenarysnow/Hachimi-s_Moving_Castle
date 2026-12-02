@@ -55,9 +55,9 @@ namespace CastleRoomGroupTests
 		{TEXT("13_TricolorAmmoSquad"), E::Rare, 178, 4}, {TEXT("14_ThreeWayToolbox"), E::Rare, 172, 4},
 		{TEXT("15_BigNumberRoom"), E::Rare, 148, 1}, {TEXT("16_RandomFuncCustomRoom"), E::Rare, 156, 1},
 		{TEXT("17_ThreeBlueEights"), E::Epic, 275, 3}, {TEXT("18_HiveChainBox"), E::Epic, 340, 6},
-		{TEXT("19_FullyCustomRoom"), E::Epic, 245, 1}, {TEXT("20_Normalize"), E::Epic, 300, 6},
+		{TEXT("19_FullyCustomRoom"), E::Epic, 245, 1}, {TEXT("20_Normalize"), E::Epic, 300, 5},
 		{TEXT("21_PortalRoom"), E::Epic, 315, 1}, {TEXT("22_GreenLushRedWither"), E::Legendary, 520, 3},
-		{TEXT("23_SelfOrbitCannon"), E::Legendary, 490, 1}, {TEXT("24_TowerBuyout"), E::Legendary, 650, 9},
+		{TEXT("23_SelfOrbitCannon"), E::Legendary, 490, 1}, {TEXT("24_TowerBuyout"), E::Legendary, 650, 20},
 		{TEXT("25_DirectDeploy"), E::Legendary, 620, 8}, {TEXT("26_ColorShift"), E::Legendary, 500, 0}
 	};
 	static constexpr B FunctionTypes[] = {B::ArcherTower, B::CannonTower, B::Farm, B::ShieldTower, B::BeeHive, B::BalloonTower};
@@ -152,7 +152,7 @@ namespace CastleRoomGroupTests
 		ACastleBuildingBase* Place(UCastleBuildingDefinition& Definition, const FIntVector& Offset, int32 Level, FText& Reason) const
 		{
 			FCastleBuildingDescriptor Card;
-			if (!Definition.CreateDescriptor(Level, C::Red, ECastleItemRarity::Common, Card, Reason)) { return nullptr; }
+			if (!Definition.CreateDescriptor(Level, C::Red, Definition.BuildingType == ECastleBuildingType::NormalRoom ? ECastleItemRarity::None : ECastleItemRarity::Common, Card, Reason)) { return nullptr; }
 			return PlaceCard(Card, Offset, Reason);
 		}
 
@@ -238,7 +238,7 @@ bool FCastleRoomGroupRulesTest::RunTest(const FString& Parameters)
 	int32 Slot = INDEX_NONE;
 	if (Ordinal == 2 || Ordinal == 20 || Ordinal == 22 || Ordinal == 26)
 	{
-		// 首槽的蓝 6 炮塔同时证明补缝袋继承原牌面，以及归一化按数字而非容量生成。
+		// 首槽传说蓝炮塔用于验证补缝袋分别继承功能和颜色，归一化按传说词条值发五张。
 		if (!Backpack->TryAddBuilding(Cannon, 1, C::Blue, ECastleItemRarity::Legendary, Slot, Reason)
 			|| !Backpack->TryAddBuilding(Normal, 1, C::Red, ECastleItemRarity::None, Slot, Reason))
 		{
@@ -335,7 +335,7 @@ bool FCastleRoomGroupRulesTest::RunTest(const FString& Parameters)
 		switch (Ordinal)
 		{
 		case 1:
-			TestTrue(TEXT("标准池数字为 1 至 6"), Card.Rarity <= ECastleItemRarity::Legendary);
+			TestTrue(TEXT("标准池无稀有度或五档有效稀有度"), Card.Rarity <= ECastleItemRarity::Legendary);
 			break;
 		case 2:
 			TestTrue(TEXT("补缝袋两张均为功能卡"), IsFunction(Card));
@@ -350,17 +350,17 @@ bool FCastleRoomGroupRulesTest::RunTest(const FString& Parameters)
 			break;
 		case 5:
 			CheckCard(Index, B::NormalRoom, Cards[0].Color, 0);
-			TestTrue(TEXT("双胞房间数字为 1 至 6"), Card.Rarity <= ECastleItemRarity::Legendary);
+			TestTrue(TEXT("双胞普通房无稀有度"), Card.Rarity == E::None);
 			break;
 		case 6:
-			TestTrue(TEXT("顶格补给为数字 6 的功能塔"), IsFunction(Card) && Card.Rarity == ECastleItemRarity::Legendary);
+			TestTrue(TEXT("顶格补给为传说功能塔"), IsFunction(Card) && Card.Rarity == ECastleItemRarity::Legendary);
 			break;
 		case 7:
 			CheckCard(Index, B::ArcherTower, C::Gray, 3);
 			break;
 		case 8:
 			CheckCard(Index, B::CannonTower, C::Gray, 0);
-			TestTrue(TEXT("炮塔只允许 1、2、5、6"), Card.Rarity != ECastleItemRarity::Rare && Card.Rarity != ECastleItemRarity::Epic && Card.Rarity <= ECastleItemRarity::Legendary);
+			TestTrue(TEXT("幸运炮塔从普通、优秀、史诗和传说中生成"), Card.Rarity != E::Rare);
 			break;
 		case 9:
 			CheckCard(Index, B::Farm, Cards[0].Color, Index + 1);
@@ -371,7 +371,7 @@ bool FCastleRoomGroupRulesTest::RunTest(const FString& Parameters)
 			break;
 		case 11:
 			CheckCard(Index, FunctionTypes[Index], C::Red, 0);
-			TestTrue(TEXT("红色风暴各塔数字为 1 至 6"), Card.Rarity <= ECastleItemRarity::Legendary);
+			TestTrue(TEXT("红色风暴使用五档有效稀有度"), Card.Rarity <= ECastleItemRarity::Legendary);
 			break;
 		case 12:
 			CheckCard(Index, B::ArcherTower, Index < 2 ? C::Red : C::Blue, Index % 2 + 1);
@@ -388,10 +388,10 @@ bool FCastleRoomGroupRulesTest::RunTest(const FString& Parameters)
 			break;
 		}
 		case 15:
-			TestTrue(TEXT("大数字房间允许 7 至 9 的功能塔"), IsFunction(Card) && Card.Rarity >= ECastleItemRarity::Legendary && Card.Rarity <= ECastleItemRarity::Legendary);
+			TestTrue(TEXT("超规格房间只发传说功能塔"), IsFunction(Card) && Card.Rarity == E::Legendary);
 			break;
 		case 17:
-			TestTrue(TEXT("蓝 8 全部是功能塔"), IsFunction(Card) && Card.Color == C::Blue && Card.Rarity == ECastleItemRarity::Legendary);
+			TestTrue(TEXT("三张蓝色传说均为功能塔"), IsFunction(Card) && Card.Color == C::Blue && Card.Rarity == ECastleItemRarity::Legendary);
 			break;
 		case 18:
 			CheckCard(Index, Index < 4 ? B::BeeHive : B::NormalRoom, C::Green, Index < 4 ? 3 : 0);
@@ -409,7 +409,7 @@ bool FCastleRoomGroupRulesTest::RunTest(const FString& Parameters)
 			CheckCard(Index, B::ArcherTower, CastleTileColors::GetPlayable()[Index / 5], Index % 5 + 1);
 			break;
 		case 25:
-			TestTrue(TEXT("直接部署同功能、同数字和同颜色"), CastleRoomCards::HaveSameIdentity(Card, Cards[0]));
+			TestTrue(TEXT("直接部署同功能、同稀有度和同颜色"), CastleRoomCards::HaveSameIdentity(Card, Cards[0]));
 			break;
 		}
 	}
@@ -446,6 +446,16 @@ bool FCastleRoomGroupRulesTest::RunTest(const FString& Parameters)
 	}
 	if (Ordinal == 2)
 	{
+		// 普通首卡产生一张同功能普通房及一张同色功能房，后者才有稀有度。
+		auto* NormalFirst = NewObject<UCastleBackpackComponent>();
+		if (!NormalFirst->TryAddBuilding(Normal, 1, C::Blue, E::None, Slot, Reason)) { AddError(Reason.ToString()); return false; }
+		UCastlePendingRoomReward* NormalFirstReward = nullptr;
+		if (!TestTrue(TEXT("补缝袋登记普通首卡的两张结果"), UCastleItemGrantLibrary::TryGrantRoomGroup(
+			Group, NormalFirst, nullptr, Pool, Random, NormalFirstReward, Reason))) { AddError(Reason.ToString()); return false; }
+		const auto Result = NormalFirst->GetItems();
+		if (!TestEqual(TEXT("保留首卡及两张发放牌"), Result.Num(), 3)) { return false; }
+		TestTrue(TEXT("第一张新卡为无稀有度普通房"), Result[1].GetBuildingType() == B::NormalRoom && Result[1].Rarity == E::None);
+		TestTrue(TEXT("第二张新卡为同色功能房"), Result[2].Color == C::Blue && IsFunction(Result[2]) && Result[2].Rarity >= E::Common);
 		// 显式配置的空栏规则独立抽取两张房间，不读取不存在的首卡。
 		auto* EmptyBackpack = NewObject<UCastleBackpackComponent>();
 		UCastlePendingRoomReward* Reward = nullptr;
@@ -497,16 +507,32 @@ bool FCastleRoomGroupRejectedTransactionTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("空栏拒绝不写库存也不广播"), Backpack->GetItemCount() == 0
 		&& Backpack->GetTempItemCount() == 0 && Observer->ObservedCounts.IsEmpty());
 
+	// 普通房首卡不具备词条，归一化要在准备阶段拒绝，原背包和随机流均保持。
+	auto* NormalBackpack = NewObject<UCastleBackpackComponent>();
+	const auto* Normalize = LoadGroup(20);
+	int32 NormalSlot = INDEX_NONE;
+	if (!TestNotNull(TEXT("正式归一化房间组"), Normalize)
+		|| !NormalBackpack->TryAddBuilding(Pool[0].Get(), 1, C::Blue, E::None, NormalSlot, Reason)) { AddError(Reason.ToString()); return false; }
+	const auto OriginalNormal = NormalBackpack->GetItems();
+	FCastlePreparedRoomGroup RejectedNormalization;
+	AddExpectedError(TEXT("按首卡词条值发牌时需要有效功能房首卡"), EAutomationExpectedErrorFlags::Contains, 1);
+	TestFalse(TEXT("归一化拒绝普通房首卡"), UCastleItemGrantLibrary::TryPrepareRoomGroup(
+		Normalize, NormalBackpack, Scene.Board, Pool, Random, RejectedNormalization, Reason));
+	TestTrue(TEXT("归一化被拒后仍保留原普通房和随机流"), EqualCards(OriginalNormal, NormalBackpack->GetItems())
+		&& Random.GetCurrentSeed() == Seed && RejectedNormalization.Cards.IsEmpty());
+
 	// 第一条规则先消耗候选随机数，第二条非法规则导致整批失败。验证原随机流、两栏和通知均未推进。
 	const auto* RandomSupply = LoadGroup(1);
-	if (!TestNotNull(TEXT("正式随机补给"), RandomSupply)) { return false; }
+	if (!TestNotNull(TEXT("正式随机补给"), RandomSupply)
+		|| !TestEqual(TEXT("正式随机补给先独立执行一条合法规则"), RandomSupply->CardRules.Num(), 1)) { return false; }
 	auto* Broken = DuplicateObject(RandomSupply, GetTransientPackage());
-	FCastleRoomCardRule InvalidRule;
+	// 沿用合法的张数与建筑来源，让第二条只因显式的非法稀有度而失败。
+	FCastleRoomCardRule InvalidRule = RandomSupply->CardRules[0];
 	InvalidRule.RaritySource = ECastleRoomRuleRarity::RandomChoice;
 	InvalidRule.RarityChoices = {ECastleItemRarity::Common, static_cast<ECastleItemRarity>(10)};
 	Broken->CardRules.Add(InvalidRule);
 	UCastlePendingRoomReward* Reward = nullptr;
-	AddExpectedError(TEXT("第 2 条发牌规则失败"), EAutomationExpectedErrorFlags::Contains, 1);
+	AddExpectedError(TEXT("第 2 条发牌规则失败：没有可用的稀有度来源或配置无效"), EAutomationExpectedErrorFlags::Contains, 1);
 	TestFalse(TEXT("第二条非法规则拒绝整组"), UCastleItemGrantLibrary::TryGrantRoomGroup(
 		Broken, Backpack, Scene.Board, Pool, Random, Reward, Reason));
 	TestTrue(TEXT("晚失败无可见结果"), !Reward && Random.GetCurrentSeed() == Seed && Backpack->GetItemCount() == 0
@@ -590,7 +616,7 @@ bool FCastleRoomGroupDrawTest::RunTest(const FString& Parameters)
 		}
 		if (Ordinal == 1 || Ordinal == 2 || Ordinal == 8 || Ordinal == 11)
 		{
-			TestTrue(Name + TEXT(" 的数字逐张抽取"), bDifferentNumber);
+			TestTrue(Name + TEXT(" 的稀有度逐张抽取"), bDifferentNumber);
 		}
 		if (Ordinal == 1 || Ordinal == 17) { TestTrue(Name + TEXT(" 的功能逐张抽取"), bDifferentType); }
 	}
@@ -612,7 +638,7 @@ bool FCastleRoomGroupDrawTest::RunTest(const FString& Parameters)
 		FCastlePreparedRoomGroup Prepared, Replayed;
 		if (!UCastleItemGrantLibrary::TryPrepareRoomGroup(Buyout, Backpack, Scene.Board, Pool, Random, Prepared, Reason)
 			|| !UCastleItemGrantLibrary::TryPrepareRoomGroup(Buyout, Backpack, Scene.Board, Pool, Replay, Replayed, Reason)
-			|| !TestEqual(TEXT("买断平局仍精确发九张"), Prepared.Cards.Num(), 9))
+			|| !TestEqual(TEXT("买断平局仍精确发二十张"), Prepared.Cards.Num(), 20))
 		{
 			AddError(Reason.ToString());
 			return false;
@@ -643,7 +669,7 @@ bool FCastleHighwayRoomTraitTest::RunTest(const FString& Parameters)
 	const FTransform Transform(FRotator(0, 37, 0), FVector(150, 260, 60), FVector(1.25, 1.5, 0.9));
 	if (!Scene.Initialize(Pool, Reason, Transform, true)) { AddError(Reason.ToString()); return false; }
 	FCastleBuildingDescriptor RoadCard;
-	if (!Pool[0]->CreateDescriptor(1, C::Red, ECastleItemRarity::Common, RoadCard, Reason)) { AddError(Reason.ToString()); return false; }
+	if (!Pool[0]->CreateDescriptor(1, C::Red, ECastleItemRarity::None, RoadCard, Reason)) { AddError(Reason.ToString()); return false; }
 	RoadCard.RoomTrait = T::Highway;
 	const FIntVector Road(1, 1, 0);
 	auto* Building = Scene.PlaceCard(RoadCard, Road, Reason);
@@ -738,7 +764,7 @@ bool FCastlePortalRoomTraitTest::RunTest(const FString& Parameters)
 	Scene.Board->MainTowerActor = Director->Tower->GetOwner();
 
 	FCastleBuildingDescriptor Card;
-	if (!Pool[0]->CreateDescriptor(1, C::Red, ECastleItemRarity::Common, Card, Reason)) { AddError(Reason.ToString()); return false; }
+	if (!Pool[0]->CreateDescriptor(1, C::Red, ECastleItemRarity::None, Card, Reason)) { AddError(Reason.ToString()); return false; }
 	Card.RoomTrait = T::SkyIslandPortal;
 	auto* Room = Scene.PlaceCard(Card, FIntVector(1, 1, 0), Reason);
 	if (!TestNotNull(TEXT("已放置传送门房间"), Room)) { AddError(Reason.ToString()); return false; }
@@ -850,13 +876,13 @@ bool FCastleSelfOrbitingRoomTraitTest::RunTest(const FString& Parameters)
 	auto* Director = Scene.ConfigureDirector(Controller, Config);
 	auto* Backpack = Scene.Board->PrototypeBackpack.Get();
 	FCastleBuildingDescriptor Orbit, Ordinary;
-	if (!Pool[2]->CreateDescriptor(1, C::Red, ECastleItemRarity::Legendary, Orbit, Reason) || !Pool[0]->CreateDescriptor(1, C::Red, ECastleItemRarity::Common, Ordinary, Reason))
+	if (!Pool[2]->CreateDescriptor(1, C::Red, ECastleItemRarity::Legendary, Orbit, Reason) || !Pool[0]->CreateDescriptor(1, C::Red, ECastleItemRarity::None, Ordinary, Reason))
 	{
 		AddError(Reason.ToString());
 		return false;
 	}
 	Orbit.RoomTrait = T::SelfOrbiting;
-	Orbit.TraitRemainingRounds = 6;
+	Orbit.TraitRemainingRounds = 5;
 	TArray<FCastleBuildingDescriptor> Cards;
 	Cards.Init(Ordinary, 10);
 	Cards[0] = Orbit;
@@ -884,7 +910,7 @@ bool FCastleSelfOrbitingRoomTraitTest::RunTest(const FString& Parameters)
 		if (!Scene.Board->SetPlacementSurfacePresentationHidden(true, Reason)) { AddError(Reason.ToString()); return false; }
 		Director->HandleBattleCleared(ECastleBattleKind::Normal, Round);
 		if (!TestEqual(TEXT("实际受理清场后先进入领奖"), Director->GetPhase(), ECastleDirectorPhase::Reward)) { return false; }
-		TestEqual(TEXT("尚未返回编辑时不发奖励"), Backpack->GetTempItemCount(), Round);
+		TestEqual(TEXT("尚未返回编辑时不发奖励"), Backpack->GetTempItemCount(), 1 + FMath::Min(5, Round - 1));
 		if (Round == 1)
 		{
 			// 错误的定义池要阻止本轮结算。配置恢复后同一清场恰好结算一次。
@@ -902,24 +928,24 @@ bool FCastleSelfOrbitingRoomTraitTest::RunTest(const FString& Parameters)
 		}
 		FCastleBuildingDescriptor Main;
 		if (!Backpack->TryGetItemAt(0, Main)) { return false; }
-		TestTrue(TEXT("仅主栏消耗轮数，归零变回普通炮塔"), Main.TraitRemainingRounds == FMath::Max(0, 6 - Round)
-			&& Main.RoomTrait == (Round < 6 ? T::SelfOrbiting : T::None) && Main.Definition == Orbit.Definition
+		TestTrue(TEXT("仅主栏消耗轮数，归零变回普通炮塔"), Main.TraitRemainingRounds == FMath::Max(0, 5 - Round)
+			&& Main.RoomTrait == (Round < 5 ? T::SelfOrbiting : T::None) && Main.Definition == Orbit.Definition
 			&& Main.Color == Orbit.Color && Main.Rarity == ECastleItemRarity::Legendary);
 		const auto Temp = Backpack->GetTempItems();
-		TestEqual(TEXT("每轮一张，最多六轮，满主栏后追加到临时栏"), Temp.Num(), 1 + FMath::Min(6, Round));
+		TestEqual(TEXT("每轮一张，最多五轮，满主栏后追加到临时栏"), Temp.Num(), 1 + FMath::Min(5, Round));
 		TestTrue(TEXT("临时栏和场上的自环绕不消耗轮数"), CastleRoomCards::HaveSameIdentity(Temp[0], TempOrbit)
 			&& CastleRoomCards::HaveSameIdentity(Room->GetBuildingDescriptor(), PlacedOrbit));
-		if (Round <= 6)
+		if (Round <= 5)
 		{
 			const auto& Reward = Temp.Last();
-			TestTrue(TEXT("随机功能塔为合法颜色、一级数字六且不带特质"), MakeArrayView(FunctionTypes).Contains(Reward.GetBuildingType())
+			TestTrue(TEXT("随机功能塔为合法颜色、一级传说且不带特质"), MakeArrayView(FunctionTypes).Contains(Reward.GetBuildingType())
 				&& CastleTileColors::IsPlayable(Reward.Color) && Reward.Level == 1 && Reward.Rarity == ECastleItemRarity::Legendary && Reward.RoomTrait == T::None);
 		}
 	}
-	TestEqual(TEXT("六轮各广播一次，第七轮无变更"), Observer->ObservedCounts.Num(), 6);
+	TestEqual(TEXT("五轮各广播一次，之后无变更"), Observer->ObservedCounts.Num(), 5);
 	AddExpectedError(TEXT("导演拒绝非法或重复清场通知"), EAutomationExpectedErrorFlags::Contains, 1);
 	Director->HandleBattleCleared(ECastleBattleKind::Normal, 7);
-	TestEqual(TEXT("重复清场不追加奖励"), Backpack->GetTempItemCount(), 7);
+	TestEqual(TEXT("重复清场不追加奖励"), Backpack->GetTempItemCount(), 6);
 
 	// 留出真实主栏空位，棋盘回收仍是相同一级牌。之后与新炮塔合成，验证升级结果不会复制特质。
 	FCastleBuildingDescriptor Removed, Recovered;

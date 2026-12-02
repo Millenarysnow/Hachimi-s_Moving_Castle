@@ -167,7 +167,9 @@ private:
 
 		auto& Wallet = *Controller->GetEconomy();
 		auto& Pack = *Board->PrototypeBackpack;
-		auto* Normal = Board->FindBuildingDefinition(ECastleBuildingType::NormalRoom);
+		// 归一化消费传说功能卡，染色一档继续用普通房验证词条为空。
+		auto* SourceDefinition = Board->FindBuildingDefinition(Level == 3 ? ECastleBuildingType::ArcherTower : ECastleBuildingType::NormalRoom);
+		const ECastleItemRarity SourceRarity = Level == 3 ? ECastleItemRarity::Legendary : ECastleItemRarity::None;
 		FCastleBuildingDescriptor Card;
 		// 清空本次测试的库存并布置一个确定首槽，隔离四种交易的牌面断言。
 		while (Pack.GetItemCount() > 0)
@@ -175,8 +177,8 @@ private:
 			if (!Test.TestTrue(TEXT("清空上一档买入的房间"), Pack.TryConsumeItemAt(0, Card, Reason))) { return true; }
 		}
 		int32 Slot = INDEX_NONE;
-		if (!Test.TestTrue(TEXT("准备确定的红 6 首牌与余额"),
-			Normal && Pack.TryAddBuilding(Normal, 1, ECastleTileColor::Red, ECastleItemRarity::None, Slot, Reason) && Wallet.TryAddGold(1000, Reason))) { return true; }
+		if (!Test.TestTrue(TEXT("准备确定的红色首牌与余额"),
+			SourceDefinition && Pack.TryAddBuilding(SourceDefinition, 1, ECastleTileColor::Red, SourceRarity, Slot, Reason) && Wallet.TryAddGold(1000, Reason))) { return true; }
 		const int32 Before = Wallet.GetGold();
 		const FVector Center = (*Offer)->Bounds.Origin;
 		const double TowardAisle = (*Offer)->GetRelativeLocation().Y < 0 ? 160.0 : -160.0;
@@ -184,14 +186,14 @@ private:
 			Director.TryInteractWithSkyIsland(Center + FVector(0, TowardAisle, 0), Center, Reason))) { Test.AddError(Reason.ToString()); return true; }
 		Test.TestEqual(TEXT("余额只扣单品资产价格"), Wallet.GetGold(), Before - (*Offer)->RoomGroup->ShopPrice);
 		Test.TestTrue(TEXT("交易成功后货位售罄"), (*Offer)->bSold);
-		const int32 ExpectedCount[] = {4, 7, 6, 4};
+		const int32 ExpectedCount[] = {4, 7, 5, 4};
 		Test.TestEqual(TEXT("真实卡包结算的主栏张数"), Pack.GetItemCount(), ExpectedCount[Stage]);
 		Test.TestEqual(TEXT("未超容量时临时栏为空"), Pack.GetTempItemCount(), 0);
 		if (Level == 3 || Level == 4)
 		{
 			for (const auto& Result : Pack.GetItems())
 			{
-				Test.TestTrue(TEXT("拆解保持红色且数字为 1，染色则全主栏为绿"), Result.Definition == Normal
+				Test.TestTrue(TEXT("拆解为同定义红色普通稀有度卡，染色后主栏普通房均为绿色"), Result.Definition == SourceDefinition
 					&& (Level == 3 ? Result.Color == ECastleTileColor::Red && Result.Rarity == ECastleItemRarity::Common : Result.Color == ECastleTileColor::Green));
 			}
 		}
@@ -563,13 +565,17 @@ private:
 		if (ButtonName == TEXT("ConfirmButton"))
 		{
 			// 通过现有控件的按钮委托选择属性，确保校验和结算顺序与玩家点击一致。
-			for (const FName Panel : {FName(TEXT("DefinitionChoices")), FName(TEXT("ColorChoices")), FName(TEXT("RarityChoices"))})
+			for (const FName Panel : {FName(TEXT("DefinitionChoices")), FName(TEXT("ColorChoices"))})
 			{
 				const auto* Choices = Cast<UPanelWidget>(Picker->GetWidgetFromName(Panel));
 				auto* Choice = Choices ? Cast<UButton>(Choices->GetChildAt(0)) : nullptr;
 				if (!Test.TestNotNull(Panel.ToString(), Choice)) { return false; }
 				Choice->OnClicked.Broadcast();
 			}
+			// 本交易由自定义普通房商品触发，稀有度行应收起。
+			const auto* Rarities = Cast<UPanelWidget>(Picker->GetWidgetFromName(TEXT("RarityChoices")));
+			if (!Test.TestNotNull(TEXT("存在稀有度容器"), Rarities)) { return false; }
+			Test.TestEqual(TEXT("普通房隐藏稀有度选择"), Rarities->GetVisibility(), ESlateVisibility::Collapsed);
 		}
 		auto* Button = Cast<UButton>(Picker->GetWidgetFromName(ButtonName));
 		if (!Test.TestNotNull(ButtonName.ToString(), Button)) { return false; }
@@ -797,9 +803,9 @@ bool FCastleShopSkyIslandCatalogTest::RunTest(const FString& Parameters)
 		{TEXT("DA_RoomGroup_12_DoubleStairPuzzle"), TEXT("双楼梯拼图"), ECastleItemRarity::Rare, 168},
 		{TEXT("DA_RoomGroup_13_TricolorAmmoSquad"), TEXT("三色弹药班"), ECastleItemRarity::Rare, 178},
 		{TEXT("DA_RoomGroup_14_ThreeWayToolbox"), TEXT("三岔分工箱"), ECastleItemRarity::Rare, 172},
-		{TEXT("DA_RoomGroup_15_BigNumberRoom"), TEXT("大数字房间"), ECastleItemRarity::Rare, 148},
+		{TEXT("DA_RoomGroup_15_BigNumberRoom"), TEXT("超规格房间"), ECastleItemRarity::Rare, 148},
 		{TEXT("DA_RoomGroup_16_RandomFuncCustomRoom"), TEXT("随机功能自定义房间"), ECastleItemRarity::Rare, 156},
-		{TEXT("DA_RoomGroup_17_ThreeBlueEights"), TEXT("加入 3 个蓝 8"), ECastleItemRarity::Epic, 275},
+		{TEXT("DA_RoomGroup_17_ThreeBlueEights"), TEXT("加入 3 个蓝传说"), ECastleItemRarity::Epic, 275},
 		{TEXT("DA_RoomGroup_18_HiveChainBox"), TEXT("蜂房接龙匣"), ECastleItemRarity::Epic, 340},
 		{TEXT("DA_RoomGroup_19_FullyCustomRoom"), TEXT("完全自定义房间"), ECastleItemRarity::Epic, 245},
 		{TEXT("DA_RoomGroup_20_Normalize"), TEXT("归一化"), ECastleItemRarity::Epic, 300},

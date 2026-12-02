@@ -473,7 +473,7 @@ namespace
 				if (!Test.TestNotNull(TEXT("棋盘使用的普通房定义"), Definition)) { return true; }
 				FCastleBuildingDescriptor Card;
 				FText Reason;
-				if (!Definition->CreateDescriptor(1, SideCell->Color, ECastleItemRarity::Rare, Card, Reason))
+				if (!Definition->CreateDescriptor(1, SideCell->Color, ECastleItemRarity::None, Card, Reason))
 				{
 					Test.AddError(Reason.ToString());
 					return true;
@@ -763,7 +763,7 @@ namespace
 			auto* RoomDef = Board->FindBuildingDefinition(ECastleBuildingType::NormalRoom);
 			auto* TowerDef = Board->FindBuildingDefinition(ECastleBuildingType::ArcherTower);
 			if (!Test.TestNotNull(TEXT("普通房定义"), RoomDef) || !Test.TestNotNull(TEXT("箭塔定义"), TowerDef)) { return false; }
-			if (!RoomDef->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Rare, RoomCard, Reason)
+			if (!RoomDef->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::None, RoomCard, Reason)
 				|| !TowerDef->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Epic, TowerCard, Reason))
 			{
 				Test.AddError(Reason.ToString());
@@ -771,7 +771,7 @@ namespace
 			}
 			RoomCell = Board->GridOrigin + FIntVector(2, 2, 0);
 			TowerCell = Board->GridOrigin + FIntVector(2, 4, 0);
-			// 与正式放置相同，房卡和塔卡必须匹配地块色号或数字。只调整临时测试世界。
+			// 与正式放置相同，房卡和塔卡必须与地块同色。只调整临时测试世界。
 			FCastleGroundGenerationResult Ground;
 			for (int32 X = 0; X < Board->GridSize.X; ++X)
 			{

@@ -79,7 +79,7 @@ bool FCastlePCGSemanticsTest::RunTest(const FString& Parameters)
 					{ Cells.Add(bRotated ? FIntVector(Y,X,Z) : FIntVector(X,Y,Z)); }
 					FCastleBuildingDescriptor Card;
 					FText Reason;
-					Definition->CreateDescriptor(Level.Level, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Reason);
+					Definition->CreateDescriptor(Level.Level, ECastleTileColor::Red, Definition->BuildingType == ECastleBuildingType::NormalRoom ? ECastleItemRarity::None : ECastleItemRarity::Rare, Card, Reason);
 					auto* Building = World->SpawnActor<ACastleBuildingBase>(bVertical ? Level.VerticalBuildingClass : Level.BuildingClass);
 					if (!TestNotNull(TEXT("正式蓝图实例"), Building)) { return false; }
 					if (!TestTrue(TEXT("初始化正式占格"), Building->InitializeBuilding(Card, Cells))) { return false; }
@@ -618,7 +618,7 @@ bool FCastleV4IndependentRooms::RunTest(const FString& Parameters)
 	}
 	if (!Board->ApplyGroundGenerationResult(Ground, Failure)) { AddError(Failure.ToString()); return false; }
 	FCastleBuildingDescriptor Card;
-	if (!Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Failure)) { AddError(Failure.ToString()); return false; }
+	if (!Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::None, Card, Failure)) { AddError(Failure.ToString()); return false; }
 	TMap<FIntVector, ACastleBuildingBase*> Placed;
 	UCastleBuildingPCGSubsystem* PCG = World->GetSubsystem<UCastleBuildingPCGSubsystem>();
 	auto CompleteAll = [&]()
@@ -641,7 +641,7 @@ bool FCastleV4IndependentRooms::RunTest(const FString& Parameters)
 			const ACastleBuildingBase* Room = Board->GetBuildingAt(Pair.Key);
 			TestEqual(TEXT("相邻 PCG 后原 Actor 独立存在"), Room, static_cast<const ACastleBuildingBase*>(Pair.Value));
 			if (!Room) { return false; }
-			TestTrue(TEXT("每房仍保留原色、数、一级及单格"), Room->GetBuildingDefinition() == Definition && Room->GetBuildingLevel() == 1
+			TestTrue(TEXT("每房仍保留原色、无稀有度、一级及单格"), Room->GetBuildingDefinition() == Definition && Room->GetBuildingLevel() == 1
 				&& Room->GetBuildingColor() == Card.Color && Room->GetHighestCellRarity() == Card.Rarity
 				&& Room->GetOccupiedCoordinates() == TArray<FIntVector>{Pair.Key});
 		}
@@ -657,8 +657,8 @@ bool FCastleV4IndependentRooms::RunTest(const FString& Parameters)
 		TestEqual(TEXT("同一格拥有自己的样例结构或保持露天"), Origin.RoomFrame.Layout ? Origin.RoomFrame.Layout->Form : NAME_None, FrameForm);
 		return true;
 	};
-	// 保持上下两层 Actor 集合不变，单独改变垂直通行资格。这样开、封、再开使用同一套作者家具。
-	auto VerifyReversibleHatch = [&](const FIntVector& LowerCell, const FIntVector& Other, bool bTurn)
+	// 保持上下两层 Actor 集合不变，改变上层颜色，验证同功能的异色房仍可通行且家具保持原位。
+	auto VerifySameFunctionHatch = [&](const FIntVector& LowerCell, const FIntVector& Other, bool bTurn)
 	{
 		using namespace CastleV4PCG;
 		const FIntVector Up(0,0,1);
@@ -688,7 +688,7 @@ bool FCastleV4IndependentRooms::RunTest(const FString& Parameters)
 		// 通过作者装配坐标直接核对网格与变换，不使用被测的家具归属函数来构造预期。
 		const FTransform SampleFrame = FTransform(-Sample.Layout->CellBottom(FIntVector::ZeroValue))
 			* FTransform(FQuat(FVector::UpVector, bTurn ? HALF_PI : 0.0)) * CellFrame(*Board, Sample.Origin);
-		auto VerifyFurniture = [&](bool bOpen)
+		auto VerifyFurnitureAndHatch = [&]()
 		{
 			int32 Count = 0;
 			for (const FCastleV4Part& Part : Sample.Layout->Parts)
@@ -707,31 +707,27 @@ bool FCastleV4IndependentRooms::RunTest(const FString& Parameters)
 							&& Mesh->GetComponentTransform().Equals(Expected, 0.01)) { ++Matches; }
 					}
 				}
-				TestEqual(FString::Printf(TEXT("%s 在开封切换前后保持网格和作者变换"), *Part.Node.ToString()), Matches, 1);
-				if (bOpen)
-				{
-					// 只用真实套件的洞口、世界变换及整个家具包围盒检查，不用家具中心代替几何。
-					FBox Shaft = Opening;
-					Shaft.Min.Z = Stair->Hatch.BottomStand.Z;
-					Shaft.Max.Z += Board->LayerHeight;
-					const FTransform InStair = Expected.GetRelativeTransform(Stair->WorldFrame);
-					TestFalse(FString::Printf(TEXT("%s 完整范围不堵旋转后的梯井"), *Part.Node.ToString()),
-						Part.Mesh->GetBoundingBox().TransformBy(InStair.ToMatrixWithScale()).Intersect(Shaft));
-				}
+				TestEqual(FString::Printf(TEXT("%s 在改变上层颜色前后保持网格和作者变换"), *Part.Node.ToString()), Matches, 1);
+				// 只用真实套件的洞口、世界变换及整个家具包围盒检查，不用家具中心代替几何。
+				FBox Shaft = Opening;
+				Shaft.Min.Z = Stair->Hatch.BottomStand.Z;
+				Shaft.Max.Z += Board->LayerHeight;
+				const FTransform InStair = Expected.GetRelativeTransform(Stair->WorldFrame);
+				TestFalse(FString::Printf(TEXT("%s 完整范围不堵旋转后的梯井"), *Part.Node.ToString()),
+					Part.Mesh->GetBoundingBox().TransformBy(InStair.ToMatrixWithScale()).Intersect(Shaft));
 			}
 			TestEqual(TEXT("L3V 作者家具拆件一个不丢"), Count, 19);
 			TArray<FCastleActiveLadderConnection> Links;
 			PCG->GetActiveLadderConnections(Board, Links);
-			TestEqual(TEXT("本层界仅开洞时注册一个真实 Link"), Links.Num(), bOpen ? 1 : 0);
-			const AActor* ExpectedDeck = bOpen ? nullptr : Placed.FindChecked(LowerCell + Up);
-			TestEqual(TEXT("原梯井同坐标开时无 Pawn 阻挡，封时命中上房功能地板"), TraceDeck(TestCenter), ExpectedDeck);
+			TestEqual(TEXT("同色或同功能的层界注册一个真实 Link"), Links.Num(), 1);
+			TestNull(TEXT("原梯井同坐标无 Pawn 阻挡"), TraceDeck(TestCenter));
 			const ACastleBuildingBase* UpperNeighbor = Placed.FindChecked(Other + Up);
 			const FVector NeighborDeck = CellFrame(*Board, Other + Up).TransformPosition(FVector(0,0,UpperNeighbor->HachimisLayout->StandingHeight));
 			TestEqual(TEXT("另一个上层房的地板不被切走"), TraceDeck(NeighborDeck), static_cast<const AActor*>(UpperNeighbor));
 		};
-		const FCastleBuildingDescriptor OpenCard = Card;
-		FCastleBuildingDescriptor ClosedCard;
-		if (!Definition->CreateDescriptor(1, ECastleTileColor::Blue, ECastleItemRarity::Epic, ClosedCard, Failure)) { AddError(Failure.ToString()); return false; }
+		const FCastleBuildingDescriptor OriginalCard = Card;
+		FCastleBuildingDescriptor DifferentColorCard;
+		if (!Definition->CreateDescriptor(1, ECastleTileColor::Blue, ECastleItemRarity::None, DifferentColorCard, Failure)) { AddError(Failure.ToString()); return false; }
 		auto SetUpper = [&](const FCastleBuildingDescriptor& Desired)
 		{
 			for (const FIntVector& Cell : {LowerCell + Up, Other + Up})
@@ -742,12 +738,12 @@ bool FCastleV4IndependentRooms::RunTest(const FString& Parameters)
 			CompleteAll();
 			return true;
 		};
-		VerifyFurniture(true);
-		if (!SetUpper(ClosedCard)) { return false; }
-		VerifyFurniture(false);
-		if (!SetUpper(OpenCard)) { return false; }
-		VerifyFurniture(true);
-		AddInfo(FString::Printf(TEXT("L3V %s：洞口世界点 %s，同一上下层 Actor 开→封→再开，19 件作者家具不变"),
+		VerifyFurnitureAndHatch();
+		if (!SetUpper(DifferentColorCard)) { return false; }
+		VerifyFurnitureAndHatch();
+		if (!SetUpper(OriginalCard)) { return false; }
+		VerifyFurnitureAndHatch();
+		AddInfo(FString::Printf(TEXT("L3V %s：洞口世界点 %s，上层由同色改异色后梯井可通行，19 件作者家具保持原位"),
 			bTurn ? TEXT("沿 +Y，旋转 90°") : TEXT("沿 +X，原始朝向"), *TestCenter.ToCompactString()));
 		return true;
 	};
@@ -766,7 +762,7 @@ bool FCastleV4IndependentRooms::RunTest(const FString& Parameters)
 		&& Recovered.Level == 1 && Recovered.Color == Card.Color && Recovered.Rarity == Card.Rarity && Recovered.Definition == Definition);
 	if (!Place(C) || !Verify(TEXT("L2H"), NAME_None, 0)) { return false; }
 	if (!Place(C + Up) || !Place(A + Up) || !Verify(TEXT("L2H"), TEXT("L3V"), 1)) { return false; }
-	if (!VerifyReversibleHatch(A, C, true)) { return false; }
+	if (!VerifySameFunctionHatch(A, C, true)) { return false; }
 	if (!Place(D) || !Place(B) || !Verify(TEXT("L3H"), TEXT("L3V"), 1)) { return false; }
 	if (!Place(D + Up) || !Place(B + Up) || !Verify(TEXT("L3H"), TEXT("L4"), 1)) { return false; }
 	// 天面以上，从格心发射选择射线。命中的造型部件必须属于该房，而非整座样例的共同演员。
@@ -813,9 +809,9 @@ bool FCastleV4IndependentRooms::RunTest(const FString& Parameters)
 	}
 	if (!ClearRooms()) { return false; }
 
-	// 同一作者多格造型也沿原生 X 轴装配，开封切换不依靠棋盘坐标的固定矩形。
+	// 同一作者多格造型也沿原生 X 轴装配，更换上层颜色后仍按实际占格通行。
 	for (const FIntVector& Cell : {A, B, A + Up, B + Up}) { if (!Place(Cell)) { return false; } }
-	if (!VerifyReversibleHatch(A, B, false) || !ClearRooms()) { return false; }
+	if (!VerifySameFunctionHatch(A, B, false) || !ClearRooms()) { return false; }
 
 	// 下层横向互达时，两个不相连的上层岛也要各有入口。连起中间格后只保留一个确定性梯位。
 	const FIntVector E(2,0,0);

@@ -60,7 +60,7 @@ namespace CastleCannonAdjacencyTests
 				Test->AddInfo(FString::Printf(TEXT("W1_CASE %s ValidLoop=%d LastFailure=%s"), *Label(), bValidLoop, *Nav->LastFailure.ToString()));
 				if (Mode() == 2)
 				{
-					Test->TestFalse(Label() + TEXT(" 异色异数字必须封闭"), bValidLoop);
+					Test->TestFalse(Label() + TEXT(" 异色且异功能必须封闭"), bValidLoop);
 					Test->TestFalse(Label() + TEXT(" 失败必须说明原因"), Nav->LastFailure.IsEmpty());
 				}
 				else { Test->TestTrue(Label() + TEXT(" 跨交界路线必须为有效闭环"), bValidLoop); }
@@ -81,7 +81,9 @@ namespace CastleCannonAdjacencyTests
 		bool Place()
 		{
 			const bool bControl = Case / 12 == 4;
-			const TCHAR* FirstFamily = bControl ? TEXT("ArcherTower") : TEXT("CannonTower");
+			// 异色同功能使用两座同族房间；其余两种场景用异功能验证同色门和完全封闭。
+			const TCHAR* FirstFamily = Mode() == 1 ? (bControl ? TEXT("Farm") : Families[Case / 12])
+				: (bControl ? TEXT("ArcherTower") : TEXT("CannonTower"));
 			const TCHAR* SecondFamily = bControl ? TEXT("Farm") : Families[Case / 12];
 			auto* A = LoadObject<UCastleBuildingDefinition>(nullptr, *FString::Printf(TEXT("/Game/MovingCastle/Data/Buildings/DA_%s.DA_%s"), FirstFamily, FirstFamily));
 			auto* B = LoadObject<UCastleBuildingDefinition>(nullptr, *FString::Printf(TEXT("/Game/MovingCastle/Data/Buildings/DA_%s.DA_%s"), SecondFamily, SecondFamily));
@@ -89,8 +91,10 @@ namespace CastleCannonAdjacencyTests
 			const FIntVector Center = Board->GridOrigin + FIntVector(2,2,0);
 			const FIntVector Neighbor = Center + Offsets[(Case / 3) % 4];
 			FCastleBuildingDescriptor CardA, CardB; FText Error;
-			if (!A->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Rare, CardA, Error)
-				|| !B->CreateDescriptor(1, Mode() == 0 ? ECastleTileColor::Red : ECastleTileColor::Blue, Mode() == 1 ? ECastleItemRarity::Rare : ECastleItemRarity::Epic, CardB, Error))
+			const ECastleItemRarity RarityA = A->BuildingType == ECastleBuildingType::NormalRoom ? ECastleItemRarity::None : ECastleItemRarity::Rare;
+			const ECastleItemRarity RarityB = B->BuildingType == ECastleBuildingType::NormalRoom ? ECastleItemRarity::None : ECastleItemRarity::Epic;
+			if (!A->CreateDescriptor(1, ECastleTileColor::Red, RarityA, CardA, Error)
+				|| !B->CreateDescriptor(1, Mode() == 0 ? ECastleTileColor::Red : ECastleTileColor::Blue, RarityB, CardB, Error))
 			{ Test->AddError(Error.ToString()); Cleanup(); return true; }
 			// 只改测试世界的地面属性，使放置合法；属性不同的封闭案例也确实进入 PCG/Recast。
 			auto Ground = OriginalGround;
@@ -133,7 +137,7 @@ namespace CastleCannonAdjacencyTests
 		double Deadline = FPlatformTime::Seconds() + 90.0;
 		const TCHAR* Families[5] = {TEXT("ArcherTower"), TEXT("Farm"), TEXT("ShieldTower"), TEXT("NormalRoom"), TEXT("ArcherFarmControl")};
 		const TCHAR* Directions[4] = {TEXT("+X"), TEXT("-X"), TEXT("+Y"), TEXT("-Y")};
-		const TCHAR* Modes[3] = {TEXT("SameColor"), TEXT("SameNumber"), TEXT("Closed")};
+		const TCHAR* Modes[3] = {TEXT("SameColor"), TEXT("SameFunction"), TEXT("Closed")};
 		const FIntVector Offsets[4] = {{1,0,0}, {-1,0,0}, {0,1,0}, {0,-1,0}};
 	};
 }

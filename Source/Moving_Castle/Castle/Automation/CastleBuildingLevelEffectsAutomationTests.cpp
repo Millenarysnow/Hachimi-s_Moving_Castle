@@ -51,7 +51,7 @@ namespace CastleBuildingLevelTests
 		FAutomationTestBase* Test;
 		TUniquePtr<CastleBuildingTests::FScopedNativeBuildingModels> Models;
 
-		explicit FWorld(FAutomationTestBase* InTest) : Test(InTest)
+		explicit FWorld(FAutomationTestBase* InTest, TOptional<FIntVector> BlueGround = {}) : Test(InTest)
 		{
 			const auto Settings = UWorld::InitializationValues().AllowAudioPlayback(false).RequiresHitProxies(false)
 				.CreatePhysicsScene(true).CreateNavigation(true).CreateAISystem(false).ShouldSimulatePhysics(false).SetTransactional(false);
@@ -71,8 +71,8 @@ namespace CastleBuildingLevelTests
 				{
 					FCastleGroundCell& Cell = Ground.Cells.AddDefaulted_GetRef();
 					Cell.Coordinate = FIntVector(X, Y, 0);
-					Cell.Color = ECastleTileColor::Red;
-
+					Cell.Color = BlueGround.IsSet() && Cell.Coordinate == BlueGround.GetValue()
+						? ECastleTileColor::Blue : ECastleTileColor::Red;
 				}
 			}
 			FText Reason;
@@ -89,12 +89,13 @@ namespace CastleBuildingLevelTests
 		}
 
 		/** 始终经过正式卡牌工厂、占用校验和飞入完成信号，确保查询真实登记的实例。 */
-		ACastleBuildingBase* Place(ECastleBuildingType Type, int32 Level, int32 Number, FIntVector Cell,
+		ACastleBuildingBase* Place(ECastleBuildingType Type, int32 Level, int32 AffixTier, FIntVector Cell,
 			ECastleTileColor Color = ECastleTileColor::Red)
 		{
 			FCastleBuildingDescriptor Card;
 			FText Reason;
-			if (!Board->FindBuildingDefinition(Type)->CreateDescriptor(Level, Color, static_cast<ECastleItemRarity>(Number), Card, Reason))
+			if (!Board->FindBuildingDefinition(Type)->CreateDescriptor(Level, Color, Type == ECastleBuildingType::NormalRoom
+				? ECastleItemRarity::None : static_cast<ECastleItemRarity>(AffixTier), Card, Reason))
 			{
 				Test->AddError(Reason.ToString());
 				return nullptr;
@@ -161,11 +162,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCastleArcherLevelNumbersTest, "MovingCastle.Bu
 bool FCastleArcherLevelNumbersTest::RunTest(const FString& Parameters)
 {
 	using namespace CastleBuildingLevelTests;
-	const int64 Expected[] = {2, 6, 9, 9, 11};
+	const int64 Expected[] = {2, 20, 48, 72, 58};
 	for (int32 Level = 1; Level <= 5; ++Level)
 	{
 		FWorld Scope(this);
-		// 每层 2x2 底面：同一个八格实例同时命中两层/多列，也只能贡献一次数字。
+		// 每层 2x2 底面：同一个八格实例同时命中两层/多列，也只能结算一次。
 		if (!Scope.Place(ECastleBuildingType::CannonTower, 4, 2, FIntVector(3, 3, 0))
 			|| !Scope.Place(ECastleBuildingType::Farm, 4, 3, FIntVector(3, 3, 2))
 			|| !Scope.Place(ECastleBuildingType::Farm, 3, 4, FIntVector(3, 3, 4))) { return false; }
@@ -174,7 +175,7 @@ bool FCastleArcherLevelNumbersTest::RunTest(const FString& Parameters)
 		auto* Attack = CastChecked<UCastleTowerAttackEffectComponent>(Tower->BuildingEffect);
 		TestTrue(TEXT("空间查询准确定位所属棋盘"), ACastleBoard::FindBoardForBuilding(Tower) == Scope.Board);
 		TestTrue(TEXT("手动触发按等级堆叠装填"), Tower->TriggerBuildingEffect(FCastleBuildingTriggerContext()));
-		TestEqual(FString::Printf(TEXT("Lv%d 多格下层数字去重"), Level), Attack->PendingShotCount, Expected[Level - 1]);
+		TestEqual(FString::Printf(TEXT("Lv%d 多格下层词条按建筑去重"), Level), Attack->PendingShotCount, Expected[Level - 1]);
 		FCastleBuildingTriggerContext Context = Scope.MakeNPC();
 		if (!Scope.World->GetSubsystem<UCastleMassUnitSubsystem>()->AddNPCFarmBuff(Context.NPC, 1.8f)) { return false; }
 		{
@@ -193,10 +194,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCastleFarmLevelNumbersTest, "MovingCastle.Buil
 bool FCastleFarmLevelNumbersTest::RunTest(const FString& Parameters)
 {
 	using namespace CastleBuildingLevelTests;
-	const int32 Expected[] = {3, 12, 19, 21, 21};
+	const int32 Expected[] = {3, 19, 30, 44, 23};
 	for (int32 Level = 1; Level <= 5; ++Level)
 	{
-		FWorld Scope(this);
+		FWorld Scope(this, FIntVector(2, 3, 0));
 		const int32 Width = Level >= 2 && Level <= 4 ? 2 : 1;
 		const int32 Depth = Level >= 3 && Level <= 4 ? 2 : 1;
 		const int32 Height = Level == 4 ? 2 : 1;
@@ -205,8 +206,8 @@ bool FCastleFarmLevelNumbersTest::RunTest(const FString& Parameters)
 			|| !Scope.Place(ECastleBuildingType::Farm, 1, 2, FIntVector(5 + Width, 3, 0))
 			|| !Scope.Place(ECastleBuildingType::Farm, 1, 5, FIntVector(3, 3 + Depth, 0))
 			|| !Scope.Place(ECastleBuildingType::Farm, 1, 1, FIntVector(2, 3, 0), ECastleTileColor::Blue)
-			|| !Scope.Place(ECastleBuildingType::Farm, 1, 6, FIntVector(2, 2, 0))
-			|| !Scope.Place(ECastleBuildingType::Farm, 1, 7, FIntVector(3, 3, Height))) { return false; }
+			|| !Scope.Place(ECastleBuildingType::Farm, 1, 5, FIntVector(2, 2, 0))
+			|| !Scope.Place(ECastleBuildingType::Farm, 1, 5, FIntVector(3, 3, Height))) { return false; }
 		TestTrue(TEXT("农田手动触发一次入账"), Farm->TriggerBuildingEffect(FCastleBuildingTriggerContext()));
 		TestEqual(FString::Printf(TEXT("Lv%d 同色、距离与六面传递范围正确"), Level), Scope.Economy->GetGold(), Expected[Level - 1]);
 		FCastleBuildingTriggerContext Context = Scope.MakeNPC();
@@ -216,7 +217,7 @@ bool FCastleFarmLevelNumbersTest::RunTest(const FString& Parameters)
 		}
 		float Bonus = -1.0f;
 		TestTrue(TEXT("NPC 增益可同步读取"), Scope.World->GetSubsystem<UCastleMassUnitSubsystem>()->GetNPCFarmBuff(Context.NPC, Bonus));
-		TestTrue(TEXT("只有五级累加本座自身数字 10%，连通总和不参与"), FMath::IsNearlyEqual(Bonus, Level == 5 ? 0.6f : 0.0f));
+		TestTrue(TEXT("只有五级累加本座自身词条值 10%，连通总和不参与"), FMath::IsNearlyEqual(Bonus, Level == 5 ? 0.6f : 0.0f));
 		TestEqual(TEXT("每次触发独立产金，无动画锁或同帧去重"), Scope.Economy->GetGold(), Expected[Level - 1] * 3);
 	}
 	return true;
@@ -237,12 +238,12 @@ bool FCastleBuildingTopologyFailuresTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("多格来源与邻居各出现一次"), Found.Num(), 2);
 	Neighbor->SetPlacementComplete(false);
 	TestTrue(TEXT("建造中实例不参与连通产金"), Source->TriggerBuildingEffect(FCastleBuildingTriggerContext()));
-	TestEqual(TEXT("未完成邻居不贡献数字"), Scope.Economy->GetGold(), 3);
+	TestEqual(TEXT("未完成邻居不贡献词条值"), Scope.Economy->GetGold(), 6);
 	Neighbor->SetPlacementComplete(true);
 	TestTrue(TEXT("完成建造后立即参与，无陈旧拓扑缓存"), Source->TriggerBuildingEffect(FCastleBuildingTriggerContext()));
-	TestEqual(TEXT("多格邻居只贡献一次数字"), Scope.Economy->GetGold(), 10);
+	TestEqual(TEXT("多格邻居只结算一次"), Scope.Economy->GetGold(), 20);
 	FText Reason;
-	TestTrue(TEXT("明确制造余额边界"), Scope.Economy->TryAddGold(MAX_int32 - 10, Reason));
+	TestTrue(TEXT("明确制造余额边界"), Scope.Economy->TryAddGold(MAX_int32 - 20, Reason));
 	AddExpectedError(TEXT("无法入账"), EAutomationExpectedErrorFlags::Contains, 1);
 	TestFalse(TEXT("金币溢出明确拒绝，不返回看似成功"), Source->TriggerBuildingEffect(FCastleBuildingTriggerContext()));
 	TestEqual(TEXT("失败不增加成功触发计数"), Source->BuildingEffect->TriggerCount, int64(2));
@@ -262,10 +263,10 @@ bool FCastleCannonLevelEffectsTest::RunTest(const FString& Parameters)
 {
 	using namespace CastleBuildingLevelTests;
 	const int32 ExpectedCount[] = {0, 2, 3, 4, 4};
-	const float ExpectedDamage[] = {30, 90, 120, 150, 190};
+	const float ExpectedDamage[] = {30, 120, 180, 300, 100};
 	for (int32 Level = 1; Level <= 5; ++Level)
 	{
-		FWorld Scope(this);
+		FWorld Scope(this, FIntVector(2, 3, 0));
 		const int32 Width = Level >= 2 && Level <= 4 ? 2 : 1;
 		const int32 Depth = Level >= 3 && Level <= 4 ? 2 : 1;
 		const int32 Height = Level == 4 ? 2 : 1;
@@ -274,11 +275,11 @@ bool FCastleCannonLevelEffectsTest::RunTest(const FString& Parameters)
 		if (!Cannon || !Ammo || !Scope.Place(ECastleBuildingType::Farm, 2, 3, FIntVector(3, 3 + Depth, 0))
 			|| !Scope.Place(ECastleBuildingType::NormalRoom, 1, 3, FIntVector(3, 3, Height))
 			|| !Scope.Place(ECastleBuildingType::NormalRoom, 1, 3, FIntVector(4 + Width, 3, 0))
-			|| !Scope.Place(ECastleBuildingType::NormalRoom, 1, 4, FIntVector(2, 3, 0))) { return false; }
+			|| !Scope.Place(ECastleBuildingType::ArcherTower, 1, 5, FIntVector(2, 3, 0), ECastleTileColor::Blue)) { return false; }
 		auto* Effect = CastChecked<UCastleCannonTowerAttackEffectComponent>(Cannon->BuildingEffect);
 		TArray<ACastleBuildingBase*> Ammunition;
 		TestTrue(TEXT("炮塔查询当前弹药库"), Effect->GetAmmunitionBuildings(Ammunition));
-		TestEqual(FString::Printf(TEXT("Lv%d 弹药库范围及同数字去重"), Level), Ammunition.Num(), ExpectedCount[Level - 1]);
+		TestEqual(FString::Printf(TEXT("Lv%d 弹药库范围及同色去重"), Level), Ammunition.Num(), ExpectedCount[Level - 1]);
 		TestTrue(TEXT("炮塔本体触发只增加一发"), Cannon->TriggerBuildingEffect(FCastleBuildingTriggerContext()));
 		TestEqual(TEXT("单次触发只入队一发全额伤害"), Effect->PendingShotCount, int64(1));
 		TestEqual(TEXT("Lv5 弹药库每座加一，自身不加一"), Effect->GetPendingShotDamages()[0], ExpectedDamage[Level - 1]);
@@ -326,18 +327,18 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCastleShieldLevelEffectsTest, "MovingCastle.Bu
 bool FCastleShieldLevelEffectsTest::RunTest(const FString& Parameters)
 {
 	using namespace CastleBuildingLevelTests;
-	const int64 Expected[] = {3, 18, 18, 27, 108};
+	const int64 Expected[] = {3, 21, 27, 45, 96};
 	for (int32 Level = 1; Level <= 5; ++Level)
 	{
-		FWorld Scope(this);
 		const int32 Width = Level >= 2 && Level <= 4 ? 2 : 1;
 		const int32 Depth = Level >= 3 && Level <= 4 ? 2 : 1;
+		FWorld Scope(this, FIntVector(3, 3 + Depth, 0));
 		auto* Tower = Cast<ACastleShieldTowerBuilding>(Scope.Place(ECastleBuildingType::ShieldTower, Level, 3, FIntVector(3, 3, 0)));
 		if (!Tower || !Scope.Place(ECastleBuildingType::NormalRoom, 1, 4, FIntVector(3 + Width, 3, 0))
 			|| !Scope.Place(ECastleBuildingType::ArcherTower, 2, 5, FIntVector(4 + Width, 3, 0))
-			|| !Scope.Place(ECastleBuildingType::CannonTower, 1, 6, FIntVector(6 + Width, 3, 0))
+			|| !Scope.Place(ECastleBuildingType::CannonTower, 1, 5, FIntVector(6 + Width, 3, 0))
 			|| !Scope.Place(ECastleBuildingType::Farm, 1, 1, FIntVector(3, 3 + Depth, 0), ECastleTileColor::Blue)
-			|| !Scope.Place(ECastleBuildingType::Farm, 1, 8, FIntVector(3, 4 + Depth, 0))) { return false; }
+			|| !Scope.Place(ECastleBuildingType::Farm, 1, 5, FIntVector(3, 4 + Depth, 0))) { return false; }
 		auto* Effect = CastChecked<UCastleShieldTowerEffectComponent>(Tower->BuildingEffect);
 		int64 Computed = 0;
 		TestTrue(TEXT("盾塔计算次数"), Effect->CalculateShieldBlocks(Computed));
@@ -385,7 +386,7 @@ bool FCastleBuildingConcreteCombatTest::RunTest(const FString& Parameters)
 	UCastleMassUnitSubsystem* Units = Scope.World->GetSubsystem<UCastleMassUnitSubsystem>();
 	auto& Manager = Scope.World->GetSubsystem<UMassEntitySubsystem>()->GetMutableEntityManager();
 	UCastleShieldTowerSubsystem* Shields = Scope.World->GetSubsystem<UCastleShieldTowerSubsystem>();
-	auto* Shield = Cast<ACastleShieldTowerBuilding>(Scope.Place(ECastleBuildingType::ShieldTower, 3, 9, FIntVector(3, 3, 0)));
+	auto* Shield = Cast<ACastleShieldTowerBuilding>(Scope.Place(ECastleBuildingType::ShieldTower, 3, 5, FIntVector(3, 3, 0)));
 	if (!Shield) { return false; }
 	const FVector Center = Shield->GetActorLocation();
 	MainActor->SetActorLocation(Center - FVector(350.0f, 0.0f, 0.0f));
@@ -401,15 +402,15 @@ bool FCastleBuildingConcreteCombatTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("三级盾塔原生入口展开"), Shield->TriggerBuildingEffect(FCastleBuildingTriggerContext()));
 	TArray<FCastleMassUnitHandle> Giant;
 	if (!Spawn(TEXT("LavaGoliath"), Center, 1, Giant)) { AddError(Reason.ToString()); return false; }
-	// 通过正式伤害接口预先压低血量，使三级自身数字9的反伤成为真正的致死来源。
+	// 通过正式伤害接口预先压低血量，使三级自身词条值 20的反伤成为真正的致死来源。
 	FCastleMassUnitSnapshot Snapshot;
 	Units->GetUnitSnapshot(Giant[0], Snapshot);
 	TestTrue(TEXT("真实巨骸可预伤到个位血量"), Units->ApplyImmediateDamageToEnemy(Giant[0], Snapshot.Health - 8));
 	Step<UCastleMassMeleeAttackProcessor>(Scope.World, 0);
 	Units->GetUnitSnapshot(Giant[0], Snapshot);
 	TestEqual(TEXT("真实巨骸优先攻击护盾，主塔未扣血"), Main->CurrentHealth, Main->MaxHealth);
-	TestEqual(TEXT("三级盾塔自身数字9反伤击杀真实巨骸"), Snapshot.Health, 0.0f);
-	TestEqual(TEXT("一次攻击只消耗一次护盾"), CastChecked<UCastleShieldTowerEffectComponent>(Shield->BuildingEffect)->RemainingBlocks, int64(8));
+	TestEqual(TEXT("三级盾塔自身词条值 20反伤击杀真实巨骸"), Snapshot.Health, 0.0f);
+	TestEqual(TEXT("一次攻击只消耗一次护盾"), CastChecked<UCastleShieldTowerEffectComponent>(Shield->BuildingEffect)->RemainingBlocks, int64(19));
 	Step<UCastleMassDeathSplitProcessor>(Scope.World, 0);
 	int32 Pups = 0;
 	FMassEntityQuery Query(Manager.AsShared());

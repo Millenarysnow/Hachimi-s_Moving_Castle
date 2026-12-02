@@ -106,7 +106,7 @@ bool FCastlePatrolWaypointRoomFloorTest::RunTest(const FString& Parameters)
 
 	FCastleBuildingDescriptor Card;
 	FText Reason;
-	if (!Board->ApplyGroundGenerationResult(Ground, Reason) || !Definition->CreateDescriptor(1, Cell.Color, ECastleItemRarity::Rare, Card, Reason))
+	if (!Board->ApplyGroundGenerationResult(Ground, Reason) || !Definition->CreateDescriptor(1, Cell.Color, ECastleItemRarity::None, Card, Reason))
 	{
 		AddError(Reason.ToString());
 		return false;

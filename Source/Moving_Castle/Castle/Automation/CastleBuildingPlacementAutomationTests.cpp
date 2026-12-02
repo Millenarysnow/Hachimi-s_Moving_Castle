@@ -138,7 +138,7 @@ bool FCastleDirectedPlacementTest::RunTest(const FString& Parameters)
 	UCastleBuildingDefinition* NormalRoomDefinition = Board->BuildingDefinitions[0];
 	FText Reason;
 
-	// 中央蓝 5 与红 3 卡牌不匹配，左侧红 1 建筑可匹配，右侧黄 7 建筑不可匹配。
+	// 中央蓝地拒绝红箭塔；左侧红炮塔按颜色匹配，右侧黄箭塔按功能匹配。
 	FCastleGroundGenerationResult Ground;
 	for (int32 X = 0; X < 3; ++X)
 	{
@@ -154,12 +154,12 @@ bool FCastleDirectedPlacementTest::RunTest(const FString& Parameters)
 	if (!TestTrue(TEXT("配置包含匹配邻地块的异色棋盘"), Board->ApplyGroundGenerationResult(Ground, Reason))) { return false; }
 	FCastleBuildingDescriptor RedCard, LeftCard, RightCard, NormalRoomCard;
 	if (!Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Rare, RedCard, Reason)
-		|| !Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Common, LeftCard, Reason)
+		|| !Board->BuildingDefinitions[2]->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Common, LeftCard, Reason)
 		|| !Definition->CreateDescriptor(1, ECastleTileColor::Yellow, ECastleItemRarity::Legendary, RightCard, Reason)
 		|| !NormalRoomDefinition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::None, NormalRoomCard, Reason)) { return false; }
 	ACastleBuildingBase* Left = Board->PlaceBuilding(FIntVector(0, 1, 0), LeftCard, false, Reason);
 	ACastleBuildingBase* Right = Board->PlaceBuilding(FIntVector(2, 1, 0), RightCard, false, Reason);
-	if (!TestNotNull(TEXT("放置左侧匹配建筑"), Left) || !TestNotNull(TEXT("放置右侧不匹配建筑"), Right)) { return false; }
+	if (!TestNotNull(TEXT("放置左侧匹配建筑"), Left) || !TestNotNull(TEXT("放置右侧同功能建筑"), Right)) { return false; }
 	if (!CastleBuildingTests::CompletePlacement(Left) || !CastleBuildingTests::CompletePlacement(Right)) { return false; }
 
 	// 使用真实射线解析地面和左右两个建筑侧面，覆盖玩家入口而非仅手工传入落点。
@@ -196,20 +196,20 @@ bool FCastleDirectedPlacementTest::RunTest(const FString& Parameters)
 	VerifyHoloBox(FloorTarget, FloorTarget.Cell, TEXT("旧地面模式"));
 	VerifyHoloBox(LeftTarget, LeftTarget.AdjacentCell, TEXT("建筑 +X 面"));
 	VerifyHoloBox(RightTarget, RightTarget.AdjacentCell, TEXT("建筑 -X 面"));
-	TestFalse(TEXT("高亮蓝 5 地面不能借用红 3 邻地块或红色邻建筑匹配"), Board->CanPlaceBuildingAtCursor(FloorTarget, RedCard, Reason));
+	TestFalse(TEXT("高亮蓝色地面不能借用红色邻地块或邻建筑匹配"), Board->CanPlaceBuildingAtCursor(FloorTarget, RedCard, Reason));
 	TestFalse(TEXT("坐标接口也不能扫描周围邻格放宽匹配"), Board->CanPlaceBuilding(Destination, RedCard, Reason));
-	TestFalse(TEXT("高亮黄 7 建筑不能借用另一侧红色建筑匹配"), Board->CanPlaceBuildingAtCursor(RightTarget, RedCard, Reason));
+	TestTrue(TEXT("异色同功能仍能连接指向建筑"), Board->CanPlaceBuildingAtCursor(RightTarget, RedCard, Reason));
 	TestTrue(TEXT("同一落点指向红色建筑面则可放置"), Board->CanPlaceBuildingAtCursor(LeftTarget, RedCard, Reason));
 
-	FCastleBuildingDescriptor ColorOnly, NumberOnly;
+	FCastleBuildingDescriptor ColorOnly, FunctionOnly;
 	Definition->CreateDescriptor(1, ECastleTileColor::Blue, ECastleItemRarity::Legendary, ColorOnly, Reason);
-	Definition->CreateDescriptor(1, ECastleTileColor::Green, ECastleItemRarity::Legendary, NumberOnly, Reason);
+	Definition->CreateDescriptor(1, ECastleTileColor::Green, ECastleItemRarity::Legendary, FunctionOnly, Reason);
 	TestTrue(TEXT("高亮面仅颜色相同即可"), Board->CanPlaceBuildingAtCursor(FloorTarget, ColorOnly, Reason));
-	TestTrue(TEXT("高亮面仅数字相同即可"), Board->CanPlaceBuildingAtCursor(FloorTarget, NumberOnly, Reason));
+	TestFalse(TEXT("稀有度相同的异色卡无法贴地面"), Board->CanPlaceBuildingAtCursor(FloorTarget, FunctionOnly, Reason));
 	TestTrue(TEXT("普通房间可依靠同色功能建筑面放置"), Board->CanPlaceBuildingAtCursor(LeftTarget, NormalRoomCard, Reason));
-	FCastleBuildingDescriptor NumberMatchedRoom;
-	NormalRoomDefinition->CreateDescriptor(1, ECastleTileColor::Green, ECastleItemRarity::None, NumberMatchedRoom, Reason);
-	TestTrue(TEXT("普通房间也可只依靠功能建筑的同数字面放置"), Board->CanPlaceBuildingAtCursor(LeftTarget, NumberMatchedRoom, Reason));
+	FCastleBuildingDescriptor DifferentRoom;
+	NormalRoomDefinition->CreateDescriptor(1, ECastleTileColor::Green, ECastleItemRarity::None, DifferentRoom, Reason);
+	TestFalse(TEXT("异色异功能房间拒绝在指向建筑面放置"), Board->CanPlaceBuildingAtCursor(LeftTarget, DifferentRoom, Reason));
 	TestFalse(TEXT("普通房间不能借未高亮的匹配邻居放置"), Board->CanPlaceBuildingAtCursor(RightTarget, NormalRoomCard, Reason));
 
 	// 验证真实背包点击路径：失败保持槽位、数量和占用，成功才消耗卡牌并占用同一落点。
@@ -291,7 +291,8 @@ bool FCastleDirectedPlacementTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("侧面落点仍在第二层"), FloatingSide.AdjacentCell.Z, 1);
 	TestFalse(TEXT("侧面落点正下方没有建筑"), HasPlacedCell(FloatingSide.AdjacentCell - FIntVector(0, 0, 1)));
 	TestTrue(TEXT("同色普通房间允许侧向悬空"), Board->CanPlaceBuildingAtCursor(FloatingSide, NormalRoomCard, Reason));
-	TestFalse(TEXT("悬空放置仍拒绝颜色数字均不匹配的卡牌"), Board->CanPlaceBuildingAtCursor(FloatingSide, ColorOnly, Reason));
+	TestTrue(TEXT("异色同功能塔也允许悬挑"), Board->CanPlaceBuildingAtCursor(FloatingSide, ColorOnly, Reason));
+	TestFalse(TEXT("悬空放置拒绝异色异功能牌"), Board->CanPlaceBuildingAtCursor(FloatingSide, DifferentRoom, Reason));
 	if (!Board->PrototypeBackpack->TryAddItem(NormalRoomCard, CardIndex, Reason)) { return false; }
 	ACastleBuildingBase* FloatingRoom = Board->PlaceBackpackBuildingAtCursor(FloatingSide, CardIndex, Reason);
 	if (!TestNotNull(TEXT("普通房间实际侧向悬空建成"), FloatingRoom)) { AddError(Reason.ToString()); return false; }
@@ -305,25 +306,26 @@ bool FCastleDirectedPlacementTest::RunTest(const FString& Parameters)
 	if (!Board->RemoveBuilding(Left, Reason)) { return false; }
 	TestFalse(TEXT("来源建筑消失后拒绝旧高亮面"), Board->CanPlaceBuildingAtCursor(LeftTarget, RedCard, Reason));
 
-	// 功能建筑与普通房间双向使用同色或同数字匹配，不再存在类别隔离。
+	// 从普通房间反向连接功能建筑需要同色，生产背包入口使用同一规则。
 	ACastleBuildingBase* NormalRoom = Board->PlaceBuilding(FIntVector(0, 0, 0), NormalRoomCard, false, Reason);
-	if (!TestNotNull(TEXT("在有效色号地面放置普通房间"), NormalRoom)) { return false; }
+	if (!TestNotNull(TEXT("在同色地面放置普通房间"), NormalRoom)) { return false; }
 	if (!CastleBuildingTests::CompletePlacement(NormalRoom)) { return false; }
 	FCastleGridCursorTarget NormalRoomTarget;
 	NormalRoomTarget.bValid = true;
+	NormalRoomTarget.Surface = ECastleGridCursorSurface::Building;
 	NormalRoomTarget.Cell = FIntVector(0, 0, 0);
 	NormalRoomTarget.Face = ECastleGridFace::PositiveY;
 	NormalRoomTarget.AdjacentCell = FIntVector(0, 1, 0);
 	TestTrue(TEXT("功能建筑可依靠普通房间同色面匹配"), Board->CanPlaceBuildingAtCursor(NormalRoomTarget, RedCard, Reason));
-	FCastleBuildingDescriptor NumberMatchedTower;
-	Definition->CreateDescriptor(1, ECastleTileColor::Green, ECastleItemRarity::Rare, NumberMatchedTower, Reason);
-	TestTrue(TEXT("功能建筑可只依靠普通房间同数字面匹配"), Board->CanPlaceBuildingAtCursor(NormalRoomTarget, NumberMatchedTower, Reason));
-	if (!Board->PrototypeBackpack->TryAddItem(NumberMatchedTower, CardIndex, Reason)) { return false; }
+	FCastleBuildingDescriptor DifferentColorTower;
+	Definition->CreateDescriptor(1, ECastleTileColor::Green, ECastleItemRarity::Rare, DifferentColorTower, Reason);
+	TestFalse(TEXT("异色功能塔无法接普通房间"), Board->CanPlaceBuildingAtCursor(NormalRoomTarget, DifferentColorTower, Reason));
+	if (!Board->PrototypeBackpack->TryAddItem(RedCard, CardIndex, Reason)) { return false; }
 	ACastleBuildingBase* TowerOnRoomFace = Board->PlaceBackpackBuildingAtCursor(NormalRoomTarget, CardIndex, Reason);
 	if (!TestNotNull(TEXT("功能建筑实际依靠普通房间侧面建成"), TowerOnRoomFace)) { AddError(Reason.ToString()); return false; }
 	if (!CastleBuildingTests::CompletePlacement(TowerOnRoomFace) || !Board->RemoveBuilding(TowerOnRoomFace, Reason)) { return false; }
 
-	// 使用开启自动合成的正式放置路径；相同定义、颜色和数字也不能升级普通房间。
+	// 使用开启自动合成的正式放置路径；同色普通房仍保持独立。
 	ACastleBuildingBase* SecondRoom = Board->PlaceBuilding(FIntVector(0, 1, 0), NormalRoomCard, true, Reason);
 	if (!TestNotNull(TEXT("同属性普通房间可紧贴放置"), SecondRoom)) { return false; }
 	if (!CastleBuildingTests::CompletePlacement(SecondRoom)) { return false; }

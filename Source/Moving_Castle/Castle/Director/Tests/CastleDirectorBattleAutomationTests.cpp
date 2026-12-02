@@ -115,52 +115,56 @@ public:
 			Director->Tick(0);
 			Test->TestEqual(TEXT("无路线拒绝后仍编辑"), Director->GetPhase(), ECastleDirectorPhase::Editing);
 			Test->TestTrue(TEXT("无路线提示可见且节点保留"), Director->GetStatusMessage().ToString().Contains(TEXT("无法开战")) && IsValid(First));
-			// 三个独立塔面提供真实碰撞与匹配来源；根据本局格子的属性制测试牌，不改格子数据。
+			// 两扇门各用本次塔格颜色。塔外靠普通房的同功能连接串联异色，不改主塔的随机格面。
 			const FIntVector Base = Board->GetBoardCenterCoordinate();
 			const FVector Center = Board->GetGridWorldLocation(Base);
-			const FIntVector Directions[] = { FIntVector(0, -1, 0), FIntVector(-1, 0, 0), FIntVector(1, 0, 0) };
-			const ECastleBuildingType Types[] = { ECastleBuildingType::CannonTower, ECastleBuildingType::ArcherTower, ECastleBuildingType::Farm };
-			FCastleBuildingDescriptor BridgeCard;
-			for (int32 Index = 0; Index < UE_ARRAY_COUNT(Directions); ++Index)
+			const auto Place = [&](const ECastleBuildingType Type, const int32 Level, const ECastleTileColor Color,
+				const FCastleGridCursorTarget& Target)
 			{
-				FCastleGridCursorTarget Target;
-				const FVector RayStart = Center + FVector(Directions[Index]) * Board->CellSize * 2.0;
-				if (!Test->TestTrue(TEXT("解析正式主塔侧格"), Board->TryResolveGridCursorTarget(RayStart, Center, Target)
-					&& Target.Surface == ECastleGridCursorSurface::MainTowerSide && Target.AdjacentCell == Base + Directions[Index])) { return true; }
-				const FCastleTowerSideCell* Cell = Board->FindTowerSideCell(Target.Cell, Target.Face);
-				if (!Test->TestNotNull(TEXT("查询本局塔面属性"), Cell)) { return true; }
+				const auto* Definition = Board->FindBuildingDefinition(Type);
 				FCastleBuildingDescriptor Card;
-				Card.Definition = Board->FindBuildingDefinition(Types[Index]);
-				Card.Level = Index == 2 ? 4 : 1;
-				Card.Color = Cell->Color;
-				Card.Rarity = ECastleItemRarity::None;
-				ACastleBuildingBase* Placed = Board->PlaceBuildingAtCursor(Target, Card, false, Reason);
-				if (!Test->TestNotNull(TEXT("在塔侧放置正式导航建筑"), Placed)) { Test->AddError(Reason.ToString()); return true; }
-				if (Index == 0)
+				const auto Rarity = Type == ECastleBuildingType::NormalRoom ? ECastleItemRarity::None : ECastleItemRarity::Rare;
+				if (!Test->TestNotNull(TEXT("夹具存在正式建筑定义"), Definition)
+					|| !Definition->CreateDescriptor(Level, Color, Rarity, Card, Reason)
+					|| !CastleBuildingTests::CompletePlacement(Board->PlaceBuildingAtCursor(Target, Card, false, Reason)))
 				{
-					Building = Placed;
-					BridgeCard = Card;
+					Test->AddError(FString::Printf(TEXT("战斗导航夹具无法放置 %s：%s"), *Target.AdjacentCell.ToString(), *Reason.ToString()));
+					return false;
 				}
-				CastleBuildingTests::CompletePlacement(Placed);
-			}
-			// 双门在相反两侧。拐角使用炮塔的颜色并匹配门侧房间，保证两道接缝都可通行。
+				return true;
+			};
 			for (const int32 Side : {-1, 1})
 			{
-				const ACastleBuildingBase* DoorRoom = Board->GetBuildingAt(Base + FIntVector(Side, 0, 0));
-				if (!Test->TestNotNull(TEXT("双门外各有站立房间"), DoorRoom)) { return true; }
-				// 西南角是第二个可点击的弓箭塔，与门外箭塔分格且不同卡，避免合并或与隐式门点重合。
-				BridgeCard.Definition = Board->FindBuildingDefinition(Side == -1 ? ECastleBuildingType::ArcherTower : ECastleBuildingType::NormalRoom);
-				BridgeCard.Rarity = ECastleItemRarity::None;
-				FCastleGridCursorTarget Corner;
-				Corner.bValid = true;
-				Corner.Surface = ECastleGridCursorSurface::Building;
-				Corner.Cell = Base + FIntVector(0, -1, 0);
-				Corner.AdjacentCell = Corner.Cell + FIntVector(Side, 0, 0);
-				Corner.Face = Side == 1 ? ECastleGridFace::PositiveX : ECastleGridFace::NegativeX;
-				ACastleBuildingBase* Room = Board->PlaceBuildingAtCursor(Corner, BridgeCard, false, Reason);
-				if (!Test->TestNotNull(TEXT("双门之间放置绕塔连接房"), Room)) { Test->AddError(Reason.ToString()); return true; }
-				CastleBuildingTests::CompletePlacement(Room);
+				const FIntVector Offset(Side, 0, 0);
+				FCastleGridCursorTarget Target;
+				const FVector RayStart = Center + FVector(Offset) * Board->CellSize * 2.0;
+				if (!Test->TestTrue(TEXT("解析两扇门的正式塔侧格"), Board->TryResolveGridCursorTarget(RayStart, Center, Target)
+					&& Target.Surface == ECastleGridCursorSurface::MainTowerSide && Target.AdjacentCell == Base + Offset)) { return true; }
+				const auto* Cell = Board->FindTowerSideCell(Target.Cell, Target.Face);
+				const bool bArcher = Side < 0;
+				if (!Test->TestNotNull(TEXT("检查门上实际玩法色"), Cell)
+					|| !Place(bArcher ? ECastleBuildingType::ArcherTower : ECastleBuildingType::Farm, bArcher ? 1 : 4, Cell->Color, Target)) { return true; }
+
+				Target.Surface = ECastleGridCursorSurface::Building;
+				Target.Cell = Base + Offset;
+				Target.AdjacentCell = Target.Cell + FIntVector(0, -1, 0);
+				Target.Face = ECastleGridFace::NegativeY;
+				if (!Place(bArcher ? ECastleBuildingType::ArcherTower : ECastleBuildingType::NormalRoom, 1, Cell->Color, Target)) { return true; }
 			}
+			// 炮塔向南再退一格，既通过同色接入普通房，也为斜向楼板射线留出空立面。
+			const auto* West = Board->FindTowerSideCell(Base, ECastleGridFace::NegativeX);
+			if (!Test->TestNotNull(TEXT("西门塔格仍可读"), West)) { return true; }
+			FCastleGridCursorTarget Path;
+			Path.bValid = true;
+			Path.Surface = ECastleGridCursorSurface::Building;
+			Path.Cell = Base + FIntVector(-1, -1, 0);
+			Path.AdjacentCell = Base + FIntVector(0, -1, 0);
+			Path.Face = ECastleGridFace::PositiveX;
+			if (!Place(ECastleBuildingType::NormalRoom, 1, West->Color, Path)) { return true; }
+			Path.Cell = Path.AdjacentCell;
+			Path.AdjacentCell += FIntVector(0, -1, 0);
+			Path.Face = ECastleGridFace::NegativeY;
+			if (!Place(ECastleBuildingType::CannonTower, 1, West->Color, Path)) { return true; }
 			Stage = 1;
 			return false;
 		}
@@ -170,7 +174,7 @@ public:
 			// 固定选择炮塔、箭塔与农田第二层的三个占格；V4 站立面高于楼层底面锚点。
 			const FIntVector Base = Board->GetBoardCenterCoordinate();
 			TArray<FVector> ClickedPoints;
-			const FIntVector CannonCell = Base + FIntVector(0, -1, 0);
+			const FIntVector CannonCell = Base + FIntVector(0, -2, 0);
 			const FIntVector ArcherCell = Base + FIntVector(-1, -1, 0);
 			for (const FIntVector Cell : {CannonCell, ArcherCell, Base + FIntVector(1, 0, 1)})
 			{
@@ -610,7 +614,6 @@ private:
 	int32 EliteGoldBefore = 0;
 	int32 EliteCardCountBefore = 0;
 	double Started = FPlatformTime::Seconds();
-	TWeakObjectPtr<ACastleBuildingBase> Building;
 };
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCastleDirectorBattleIntegrationTest, "MovingCastle.Director.BattleIntegration",

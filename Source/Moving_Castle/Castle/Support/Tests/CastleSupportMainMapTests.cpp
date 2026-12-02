@@ -33,7 +33,7 @@ namespace
 	class FExerciseSupportMainMap final : public IAutomationLatentCommand
 	{
 	public:
-		explicit FExerciseSupportMainMap(FAutomationTestBase* InTest) : Test(InTest) {}
+		FExerciseSupportMainMap(FAutomationTestBase* InTest, const int32 InLevel) : Test(InTest), Level(InLevel) {}
 		virtual bool Update() override
 		{
 			if (FPlatformTime::Seconds() > Deadline)
@@ -53,7 +53,7 @@ namespace
 					&& Board->ValidateBuildingDefinitions(Reason) && Board->BuildingDefinitions.Num() == 7);
 				FOutputDeviceNull Output;
 				if (!Test->TestTrue(TEXT("执行用户验收命令"), IConsoleManager::Get().ProcessUserConsoleInput(
-					TEXT("Castle.SupportDemo Balloon 4 Blue"), Output, World))) { return true; }
+					*FString::Printf(TEXT("Castle.SupportDemo Balloon %d Blue"), Level), Output, World))) { return true; }
 				Stage = 1;
 				return false;
 			}
@@ -87,33 +87,46 @@ namespace
 				NPCs += Chunk.GetNumEntities();
 				for (const auto& Patrol : Chunk.GetFragmentView<FCastleMassPatrolFragment>()) { Diverting += Patrol.bSupportJourney ? 1 : 0; }
 			});
-			if (Stage == 2 && NPCs == 3)
+			// 双格传说正好是 10，能区分直接招募与旧的个位数结算。四级场景保留在途人员的集结验证。
+			if (Stage == 2 && Level == 2 && NPCs == 10)
 			{
-				Test->TestEqual(TEXT("32 的个位数招募 2 名，只调动原本在途的一人"), Diverting, 1);
+				Test->TestEqual(TEXT("二级蓝气球直接招募十人并且没有四级集结"), Diverting, 0);
+				return true;
+			}
+			if (Stage == 2 && Level == 4 && NPCs == 41)
+			{
+				Test->TestEqual(TEXT("八格传说直接招募 40 名，只调动原本在途的一人"), Diverting, 1);
 				Stage = 3;
 			}
 			if (Stage == 3 && Diverting == 0)
 			{
-				Test->TestEqual(TEXT("临时路线走毕并解除，招募人员仍在场"), NPCs, 3);
+				Test->TestEqual(TEXT("临时路线走毕并解除，招募人员仍在场"), NPCs, 41);
 				return true;
 			}
 			return false;
 		}
 	private:
 		FAutomationTestBase* Test;
+		const int32 Level;
 		double Deadline = FPlatformTime::Seconds() + 28.0;
 		int32 Stage = 0;
 	};
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCastleSupportMainMapTest, "MovingCastle.Support.MainMapBlueAirdrop",
+IMPLEMENT_COMPLEX_AUTOMATION_TEST(FCastleSupportMainMapTest, "MovingCastle.Support.MainMapBlueAirdrop",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+void FCastleSupportMainMapTest::GetTests(TArray<FString>& OutNames, TArray<FString>& OutCommands) const
+{
+	OutNames = {TEXT("Lv2Recruitment"), TEXT("Lv4Diversion")};
+	OutCommands = {TEXT("2"), TEXT("4")};
+}
 
 bool FCastleSupportMainMapTest::RunTest(const FString& Parameters)
 {
 	// 与其它主图回归共用 PIE 生命周期。引擎通用入口可能把前一用例的世界当作本次有效世界。
 	if (!CastlePIEAutomation::StartPIE(*this, TEXT("/Game/MovingCastle/Maps/MainMap"))) { return false; }
-	ADD_LATENT_AUTOMATION_COMMAND(FExerciseSupportMainMap(this));
+	ADD_LATENT_AUTOMATION_COMMAND(FExerciseSupportMainMap(this, FCString::Atoi(*Parameters)));
 	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FFunctionLatentCommand>(CastlePIEAutomation::StopPIE()));
 	return true;
 }

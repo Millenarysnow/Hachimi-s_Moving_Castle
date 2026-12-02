@@ -91,7 +91,7 @@ private:
 		const FIntVector Base = Director.Board->GetBoardCenterCoordinate();
 		const auto* Side = Director.Board->FindTowerSideCell(Base, ECastleGridFace::PositiveY);
 		if (!Test.TestTrue(TEXT("成长测试使用正式普通房牌面"), Side && Definition && Definition->CreateDescriptor(
-			1, Side->Color, ECastleItemRarity::Rare, Card, Reason))) { return; }
+			1, Side->Color, ECastleItemRarity::None, Card, Reason))) { return; }
 		FCastleGridCursorTarget Cursor;
 		Cursor.bValid = true;
 		Cursor.Surface = ECastleGridCursorSurface::MainTowerSide;
@@ -244,10 +244,16 @@ private:
 			Button->OnClicked.Broadcast();
 			return true;
 		};
+		// 二级奖励解锁普通、优秀和稀有。指定箭塔才能使稀有度行可选。
+		const int32 ArcherChoice = Director.Board->BuildingDefinitions.IndexOfByPredicate([](const auto& Definition)
+		{
+			return Definition->BuildingType == ECastleBuildingType::ArcherTower;
+		});
 		auto* Confirm = Cast<UButton>(Picker->GetWidgetFromName(TEXT("ConfirmButton")));
 		if (Test.TestNotNull(TEXT("绑定确认按钮"), Confirm)
-			&& Select(TEXT("DefinitionChoices"), 0, Director.Board->BuildingDefinitions.Num())
-			&& Select(TEXT("ColorChoices"), 2, 4) && Select(TEXT("RarityChoices"), 3, 4))
+			&& Test.TestTrue(TEXT("定义池包含可选箭塔"), ArcherChoice != INDEX_NONE)
+			&& Select(TEXT("DefinitionChoices"), ArcherChoice, Director.Board->BuildingDefinitions.Num())
+			&& Select(TEXT("ColorChoices"), 2, 4) && Select(TEXT("RarityChoices"), 2, 3))
 		{
 			Confirm->OnClicked.Broadcast();
 			Test.TestTrue(TEXT("只移除已确认的自定义房"), !Director.WildcardPicker && Director.UpgradeRewards.Num() == 1);
@@ -257,7 +263,7 @@ private:
 			if (Before == Backpack->Capacity)
 			{
 				Test.TestEqual(TEXT("主栏已满则确定牌进入临时栏"), Backpack->GetTempItems().Num(), BeforeTemp + 1);
-				Test.TestEqual(TEXT("临时栏牌面保留所选数字"), Backpack->GetTempItems().Last().Rarity, ECastleItemRarity::Epic);
+				Test.TestEqual(TEXT("临时栏牌面保留所选稀有档"), Backpack->GetTempItems().Last().Rarity, ECastleItemRarity::Rare);
 			}
 		}
 	}
@@ -312,7 +318,7 @@ private:
 		auto* Backpack = Director.Board->PrototypeBackpack.Get();
 		const auto* Definition = Director.Board->FindBuildingDefinition(ECastleBuildingType::NormalRoom);
 		FCastleBuildingDescriptor Card;
-		if (!Test.TestTrue(TEXT("测试卡由正式定义构建"), Definition && Definition->CreateDescriptor(1, ECastleTileColor::Blue, ECastleItemRarity::Rare, Card, Reason))) { return; }
+		if (!Test.TestTrue(TEXT("测试卡由正式定义构建"), Definition && Definition->CreateDescriptor(1, ECastleTileColor::Blue, ECastleItemRarity::None, Card, Reason))) { return; }
 		TArray<FCastleBuildingDescriptor> Cards;
 		Cards.Init(Card, Backpack->Capacity + 1);
 		Test.TestTrue(TEXT("房间卡整批进包及临时栏"), Backpack->TryAddItemsAllowOverflow(Cards, Reason));
@@ -324,7 +330,7 @@ private:
 		Test.TestEqual(TEXT("补位后建筑栏仍满"), Backpack->GetItemCount(), Backpack->Capacity);
 		Shop->CloseShop();
 
-		// 前侧真实塔格提供颜色或数字匹配；选蓝牌以验证数值仅用于实际结算。
+		// 先按塔格实际颜色建造同功能过渡塔，再用蓝牌验证词条加成。
 		const FIntVector Cell = Director.Board->GetBoardCenterCoordinate();
 		const FVector Center = Director.Board->GetGridWorldLocation(Cell);
 		FCastleGridCursorTarget Target;
@@ -336,6 +342,21 @@ private:
 		FCastleBuildingDescriptor BlueArcher;
 		if (!Test.TestTrue(TEXT("生成蓝色箭塔测试牌"), Archer && Archer->CreateDescriptor(
 			1, ECastleTileColor::Blue, ECastleItemRarity::Rare, BlueArcher, Reason))) { return; }
+		// 同功能过渡塔不参与蓝塔的同色合成。若侧格本身为蓝色，测试直接使用该正式格面。
+		if (Side->Color != ECastleTileColor::Blue)
+		{
+			FCastleBuildingDescriptor Anchor;
+			if (!Archer->CreateDescriptor(1, Side->Color, ECastleItemRarity::Rare, Anchor, Reason)
+				|| !CastleBuildingTests::CompletePlacement(Director.Board->PlaceBuildingAtCursor(Target, Anchor, false, Reason)))
+			{
+				Test.AddError(TEXT("蓝塔夹具无法建造同功能过渡塔。") + Reason.ToString());
+				return;
+			}
+			const FIntVector Direction = Target.AdjacentCell - Target.Cell;
+			Target.Surface = ECastleGridCursorSurface::Building;
+			Target.Cell = Target.AdjacentCell;
+			Target.AdjacentCell += Direction;
+		}
 		FCastleBuildingDescriptor Existing;
 		if (!Backpack->TryRemoveItemAt(0, Existing, Reason) || !Backpack->TryInsertItemAt(0, BlueArcher, Reason)) { Test.AddError(Reason.ToString()); return; }
 		const int32 BeforePlacement = Backpack->GetTempItems().Num();
@@ -391,8 +412,8 @@ private:
 			const auto* Cell = Board->FindTowerSideCell(Target.Cell, Target.Face);
 			const auto* Definition = Board->FindBuildingDefinition(Type);
 			FCastleBuildingDescriptor Card;
-			if (!Test.TestTrue(TEXT("正式定义生成蓝色测试塔"), Cell && Definition
-				&& Definition->CreateDescriptor(1, ECastleTileColor::Blue, ECastleItemRarity::Rare, Card, Reason))) { return nullptr; }
+			if (!Test.TestTrue(TEXT("正式定义生成同侧格色测试塔"), Cell && Definition
+				&& Definition->CreateDescriptor(1, Cell->Color, ECastleItemRarity::Rare, Card, Reason))) { return nullptr; }
 			ACastleBuildingBase* Building = Board->PlaceBuildingAtCursor(Target, Card, false, Reason);
 			if (!Test.TestTrue(TEXT("测试塔完成正式放置"), CastleBuildingTests::CompletePlacement(Building)))
 			{

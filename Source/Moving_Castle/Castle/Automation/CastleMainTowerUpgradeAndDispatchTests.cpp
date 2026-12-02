@@ -356,7 +356,7 @@ bool FCastleMainTowerBoardGrowthTest::RunTest(const FString& Parameters)
 			const UNiagaraComponent* ExhaustBeforeFailure = FindExhaust();
 			const int32 PartCountBeforeFailure = TInlineComponentArray<UStaticMeshComponent*>(Board->MainTowerActor.Get()).Num();
 			ExistingSide->Panel->UnregisterComponent();
-			AddExpectedError(TEXT("的面板或数字未注册，或纹理材质属性无效"), EAutomationExpectedErrorFlags::Contains, 1);
+			AddExpectedError(TEXT("的面板未注册或 MI_Tower 参数无效"), EAutomationExpectedErrorFlags::Contains, 1);
 			TestFalse(TEXT("侧格失效时拒绝合法的五层扩层"), Board->ExpandMainTowerLayers(5, Reason));
 			ExistingSide->Panel->RegisterComponent();
 			TestEqual(TEXT("扩层失败保留三层"), Board->GetUnlockedLayerCount(), 3);

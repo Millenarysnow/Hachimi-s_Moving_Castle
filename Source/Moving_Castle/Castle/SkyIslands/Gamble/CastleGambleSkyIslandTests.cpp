@@ -123,12 +123,16 @@ bool FCastleGambleIslandAutomationTest::RunTest(const FString& Parameters)
 	Island->SetActorTransform(FTransform(FRotator(0.0f, 35.0f, 0.0f), FVector(120.0f, -80.0f, 300.0f),
 		FVector(1.5f)));
 	UCastleBackpackComponent& Backpack = *Island->Backpack;
+	// 绿色功能房与红色普通房同时异色、异功能，用于验证建筑面的拒绝路径。
+	auto* ArcherDefinition = LoadObject<UCastleBuildingDefinition>(nullptr,
+		TEXT("/Game/MovingCastle/Data/Buildings/DA_ArcherTower.DA_ArcherTower"));
+	if (!TestNotNull(TEXT("异功能测试用的正式箭塔定义"), ArcherDefinition)) { return false; }
 	FCastleBuildingDescriptor RedOne, RedTwo, BlueOne, GreenThree;
 	if (!TestTrue(TEXT("生成正式测试房间"),
-		Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Common, RedOne, Reason)
-		&& Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Uncommon, RedTwo, Reason)
-		&& Definition->CreateDescriptor(1, ECastleTileColor::Blue, ECastleItemRarity::Common, BlueOne, Reason)
-		&& Definition->CreateDescriptor(1, ECastleTileColor::Green, ECastleItemRarity::Rare, GreenThree, Reason))) { return false; }
+		Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::None, RedOne, Reason)
+		&& Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::None, RedTwo, Reason)
+		&& Definition->CreateDescriptor(1, ECastleTileColor::Blue, ECastleItemRarity::None, BlueOne, Reason)
+		&& ArcherDefinition->CreateDescriptor(1, ECastleTileColor::Green, ECastleItemRarity::Rare, GreenThree, Reason))) { return false; }
 	const FCastleBuildingDescriptor Initial[] = {RedOne, GreenThree, RedTwo, BlueOne};
 	// 第二格与原点不同色号，用它区分地面匹配和已放房间的相邻匹配。
 	const FCastleGroundCell Ground[] = {
@@ -180,10 +184,17 @@ bool FCastleGambleIslandAutomationTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("微缩房间外侧盒使用完整 98% 微缩格体积"),
 		(MiniRoomTarget.IndicatorTransform.GetScale3D() * 100.0).Equals(
 			ExpectedMiniBoxSize * IslandTransform.GetScale3D(), 1.0));
-	TestFalse(TEXT("异色且异号被拒"), Island->TryPlaceCard(0, FIntVector(1, 0, 0), Reason));
+	TestFalse(TEXT("异色且异功能被拒"), Island->TryPlaceCard(0, FIntVector(1, 0, 0), Reason));
 	TestEqual(TEXT("拒绝后仍有三张"), Backpack.GetItemCount(), 3);
-	TestTrue(TEXT("同色横向相邻"), Island->TryPlaceCard(1, FIntVector(1, 0, 0), Reason));
-	TestTrue(TEXT("同数字垂直相邻"), Island->TryPlaceCard(1, FIntVector(0, 0, 1), Reason));
+	// 两个光标指向同一落点。黄色底板拒绝红牌，红色邻房侧面允许同一张牌。
+	FCastleGridCursorTarget AdjacentGround = MiniGroundTarget;
+	AdjacentGround.Cell = FIntVector(1, 0, 0);
+	AdjacentGround.AdjacentCell = AdjacentGround.Cell;
+	TestFalse(TEXT("指向黄色底板时不可借红色邻房"), Island->CanPlaceCardAtIslandCursor(AdjacentGround, 1));
+	TestFalse(TEXT("实际点击也拒绝异色底板"), Island->TryPlaceBackpackAtIslandCursor(AdjacentGround, 1, Reason));
+	TestTrue(TEXT("改指同色邻房侧面即可预览"), Island->CanPlaceCardAtIslandCursor(MiniRoomTarget, 1));
+	TestTrue(TEXT("从同色邻房面点击成功"), Island->TryPlaceBackpackAtIslandCursor(MiniRoomTarget, 1, Reason));
+	TestTrue(TEXT("异色同功能垂直相邻"), Island->TryPlaceCard(1, FIntVector(0, 0, 1), Reason));
 	TestTrue(TEXT("撤回最后一张"), Island->TryReturnLastCard(Reason));
 	FCastleBuildingDescriptor Returned;
 	TestTrue(TEXT("撤回保留完整牌面"), Backpack.TryGetItemAt(1, Returned) && IsSameGambleCard(Returned, BlueOne));
@@ -261,18 +272,18 @@ bool FCastleGambleIslandAutomationTest::RunTest(const FString& Parameters)
 		TEXT("/Game/MovingCastle/Data/Items/RoomGroups/DA_RoomGroup_20_Normalize.DA_RoomGroup_20_Normalize"));
 	if (!TestNotNull(TEXT("正式归一化奖品"), Normalize)) { return false; }
 	int32 SourceSlot = INDEX_NONE;
-	if (!TestTrue(TEXT("准备归一化首牌"), Island->Backpack->TryAddBuilding(Definition, 1, ECastleTileColor::Blue, ECastleItemRarity::Legendary, SourceSlot, Reason))) { return false; }
+	if (!TestTrue(TEXT("准备归一化首牌"), Island->Backpack->TryAddBuilding(ArcherDefinition, 1, ECastleTileColor::Blue, ECastleItemRarity::Legendary, SourceSlot, Reason))) { return false; }
 	Island->Config->RoomGroups = {Normalize};
 	Island->Config->SlotWeights = {0, 0, 0, 1, 0};
 	if (!TestTrue(TEXT("正式老虎机房间组触发背包变换"), Island->TryPlaySlot(Reason))) { return false; }
 	TestEqual(TEXT("归一化仅扣一次投币成本"), Island->Economy->GetGold(), 187);
 	TArray<FCastleBuildingDescriptor> Normalized = Island->Backpack->GetItems();
 	Normalized.Append(Island->Backpack->GetTempItems());
-	TestEqual(TEXT("蓝 6 拆为六张房间卡"), Normalized.Num(), 6);
+	TestEqual(TEXT("蓝色传说拆为五张普通卡"), Normalized.Num(), 5);
 	for (const auto& Card : Normalized)
 	{
 		TestTrue(TEXT("归一化保留定义和蓝色，数字变为 1"),
-			Card.Definition == Definition && Card.Color == ECastleTileColor::Blue && Card.Rarity == ECastleItemRarity::Common);
+			Card.Definition == ArcherDefinition && Card.Color == ECastleTileColor::Blue && Card.Rarity == ECastleItemRarity::Common);
 	}
 	// 模拟已初始化的机台奖品失效，验证拒绝时不会提交投币与随机流。
 	Island->Config->RoomGroups = {nullptr};
@@ -487,8 +498,8 @@ public:
 			else { Mismatch = Entry.Value.Get(); }
 		}
 		FText Reason;
-		if (!Test.TestNotNull(TEXT("生成与首张手牌同色或同号的地面"), Match)
-			|| !Test.TestNotNull(TEXT("生成与首张手牌异色异号的地面"), Mismatch)) { return true; }
+		if (!Test.TestNotNull(TEXT("生成与首张手牌同色的地面"), Match)
+			|| !Test.TestNotNull(TEXT("生成与首张手牌异色的地面"), Mismatch)) { return true; }
 
 		// 仅移动测试相机，保留玩家落点和返回位置，让控制器用真实 PIE 视口中心反投影。
 		AActor* OriginalViewTarget = Controller->GetViewTarget();
@@ -611,13 +622,17 @@ public:
 		const int32 BeforePick = Backpack->GetItemCount() + Backpack->GetTempItemCount();
 		const int32 BeforePickGold = Island->Economy->GetGold();
 		if (!Test.TestTrue(TEXT("再次投币打开选牌"), Island->TryPlaySlot(Reason) && Island->Picker)) { return true; }
-		for (const FName Panel : {FName(TEXT("DefinitionChoices")), FName(TEXT("ColorChoices")), FName(TEXT("RarityChoices"))})
+		for (const FName Panel : {FName(TEXT("DefinitionChoices")), FName(TEXT("ColorChoices"))})
 		{
 			const auto* Choices = Cast<UPanelWidget>(Island->Picker->GetWidgetFromName(Panel));
 			auto* Choice = Choices ? Cast<UButton>(Choices->GetChildAt(0)) : nullptr;
 			if (!Test.TestNotNull(Panel.ToString(), Choice)) { return true; }
 			Choice->OnClicked.Broadcast();
 		}
+		// 这笔交易使用自定义普通房的正式资产，选中后只需要确定颜色。
+		const auto* Rarities = Cast<UPanelWidget>(Island->Picker->GetWidgetFromName(TEXT("RarityChoices")));
+		if (!Test.TestNotNull(TEXT("存在稀有度容器"), Rarities)) { return true; }
+		Test.TestEqual(TEXT("普通房隐藏稀有度选择"), Rarities->GetVisibility(), ESlateVisibility::Collapsed);
 		auto* Confirm = Cast<UButton>(Island->Picker->GetWidgetFromName(TEXT("ConfirmButton")));
 		if (!Test.TestNotNull(TEXT("万能卡确认按钮"), Confirm)) { return true; }
 		Confirm->OnClicked.Broadcast();

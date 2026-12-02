@@ -224,7 +224,10 @@ namespace CastleCannonPlayerInputTests
 			auto* CannonDef=LoadObject<UCastleBuildingDefinition>(nullptr,TEXT("/Game/MovingCastle/Data/Buildings/DA_CannonTower.DA_CannonTower"));
 			auto* NeighborDef=LoadObject<UCastleBuildingDefinition>(nullptr,*FString::Printf(TEXT("/Game/MovingCastle/Data/Buildings/DA_%s.DA_%s"),Families[Family],Families[Family]));
 			if (!Test->TestNotNull(TEXT("正式炮塔定义"),CannonDef)||!Test->TestNotNull(TEXT("正式邻楼定义"),NeighborDef)) { Cleanup(); return true; }
-			if (!CannonDef->CreateDescriptor(1,ECastleTileColor::Red,ECastleItemRarity::Rare,A,Error)||!NeighborDef->CreateDescriptor(1,ECastleTileColor::Red,ECastleItemRarity::Epic,B,Error)) { Test->AddError(Error.ToString()); Cleanup(); return true; }
+			// 邻楼包含普通房，该类卡的稀有度必须为空。
+			const ECastleItemRarity NeighborRarity = NeighborDef->BuildingType == ECastleBuildingType::NormalRoom
+				? ECastleItemRarity::None : ECastleItemRarity::Epic;
+			if (!CannonDef->CreateDescriptor(1,ECastleTileColor::Red,ECastleItemRarity::Rare,A,Error)||!NeighborDef->CreateDescriptor(1,ECastleTileColor::Red,NeighborRarity,B,Error)) { Test->AddError(Error.ToString()); Cleanup(); return true; }
 			auto InputGround=Ground;
 			for (auto& Cell:InputGround.Cells)
 			{

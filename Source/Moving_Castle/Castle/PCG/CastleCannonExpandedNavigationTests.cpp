@@ -87,7 +87,7 @@ namespace CastleCannonExpandedTests
 		FString Label() const
 		{
 			return FString::Printf(TEXT("%s/LV%d/%s/%s/%s"), Family(), Level(), IsVertical()?TEXT("Vertical"):TEXT("Horizontal"),
-				Directions[Direction()], Case%2?TEXT("SameNumber"):TEXT("SameColor"));
+				Directions[Direction()], Case % 2 ? TEXT("SameFunction") : TEXT("SameColor"));
 		}
 		bool Place()
 		{
@@ -103,7 +103,9 @@ namespace CastleCannonExpandedTests
 			if (Offset.Y<0) { Minimum.Y=CannonCell.Y-Shape.Y; }
 			ContactCell=CannonCell+Offset;
 			FCastleBuildingDescriptor CardA,CardB; FText Error;
-			if (!CannonDefinition->CreateDescriptor(1,ECastleTileColor::Red,ECastleItemRarity::Rare,CardA,Error)
+			// 异色组通过相同功能连通；同色组继续比较一级炮塔与各类邻楼。
+			const auto* FirstDefinition = Case % 2 ? Definition : CannonDefinition;
+			if (!FirstDefinition->CreateDescriptor(1,ECastleTileColor::Red,ECastleItemRarity::Rare,CardA,Error)
 				|| !Definition->CreateDescriptor(1,Case%2?ECastleTileColor::Blue:ECastleTileColor::Red,Case % 2 ? ECastleItemRarity::Rare : ECastleItemRarity::Epic,CardB,Error))
 			{ Test->AddError(Error.ToString()); Cleanup(); return true; }
 			auto InputGround=Ground;

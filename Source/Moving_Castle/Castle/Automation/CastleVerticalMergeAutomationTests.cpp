@@ -3,9 +3,11 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "CastleBuildingTestUtilities.h"
+#include "CastleAffixTypes.h"
 #include "NavigationSystem.h"
 #include "CastleBackpackComponent.h"
 #include "BuildingMergeComponent.h"
+#include "Components/Building/Effects/Attack/CastleTowerAttackEffectComponent.h"
 #include "Castle/Items/CastleBadgeSubsystem.h"
 #include "Castle/PCG/CastleBuildingPCGSubsystem.h"
 #include "Engine/Engine.h"
@@ -104,9 +106,17 @@ bool FCastleVerticalMergeShapesTest::RunTest(const FString& Parameters)
 			const FString Context = FString::Printf(TEXT("类别 %d，%s"), static_cast<int32>(Type), Shape.Name);
 			FText Reason;
 			FCastleBuildingDescriptor Card;
-			if (!Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Reason)) { AddError(Reason.ToString()); return false; }
-			for (const FIntVector& Cell : Shape.Cells)
+			TMap<FIntVector, ECastleItemRarity> OriginalRarities;
+			int64 OriginalTotal = 0;
+			for (int32 Index = 0; Index < Shape.Cells.Num(); ++Index)
 			{
+				// 每对合成材料稀有度不同。原点用普通，其余格交替优秀和传说。
+				const FIntVector& Cell = Shape.Cells[Index];
+				const ECastleItemRarity Rarity = Index == 0 ? ECastleItemRarity::Common
+					: Index % 2 == 0 ? ECastleItemRarity::Uncommon : ECastleItemRarity::Legendary;
+				if (!Definition->CreateDescriptor(1, ECastleTileColor::Red, Rarity, Card, Reason)) { AddError(Reason.ToString()); return false; }
+				OriginalRarities.Add(Board->GridOrigin + Cell, Rarity);
+				OriginalTotal += CastleAffixRules::GetAffixValueForRarity(Rarity);
 				ACastleBuildingBase* Placed = Board->PlaceBuilding(Board->GridOrigin + Cell, Card, true, Reason);
 				if (!TestNotNull(Context + TEXT("：正式放置成功"), Placed)) { AddError(Reason.ToString()); return false; }
 				if (!TestTrue(Context + TEXT("：飞入完成后触发合成"), CastleBuildingTests::CompletePlacement(Placed))) { return false; }
@@ -115,6 +125,8 @@ bool FCastleVerticalMergeShapesTest::RunTest(const FString& Parameters)
 			if (!TestNotNull(Context + TEXT("：合成到预期等级"), Result)) { return false; }
 			TestEqual(Context + TEXT("：仅剩最终 Actor"), Board->GetPlacedBuildingCount(), 1);
 			TestEqual(Context + TEXT("：总占格数守恒"), Board->GetOccupiedRoomCellCount(), Shape.Cells.Num());
+			TestEqual(Context + TEXT("：合成词条值为逐格之和"), Result->GetBaseAffixValue(), OriginalTotal);
+			TestTrue(Context + TEXT("：合成保留每一个原稀有度"), Result->GetCellRarities().OrderIndependentCompareEqual(OriginalRarities));
 			const TArray<FIntVector> ActualCells = Result->GetOccupiedCoordinates();
 			for (const FIntVector& Cell : Shape.Cells)
 			{
@@ -140,9 +152,39 @@ bool FCastleVerticalMergeShapesTest::RunTest(const FString& Parameters)
 			Result->BuildingMerge->TickComponent(100.0f, LEVELTICK_All, nullptr);
 			TestFalse(Context + TEXT("：合并动画正常结束"), Result->BuildingMerge->bIsPlaying);
 
+			// 一级普通和传说箭塔真实合成后通过效果入口装填，避免只有数据守恒而攻击仍读单格。
+			const bool bTwoCellArcher = Type == ECastleBuildingType::ArcherTower && Shape.Level == 2;
+			if (bTwoCellArcher)
+			{
+				auto* Attack = CastChecked<UCastleTowerAttackEffectComponent>(Result->BuildingEffect);
+				TestTrue(TEXT("普通与传说合成的二级箭塔可触发"), Result->TriggerBuildingEffect({}));
+				TestEqual(TEXT("该次装填六支箭"), Attack->PendingShotCount, int64{6});
+			}
+
 			// 从底层起点拆一格，避免将底下仍有原支撑的上层复放条件混入回收语义。
+			FCastleBuildingDescriptor ReportedCard;
 			if (!TestTrue(Context + TEXT("：只回收指定格"), Board->DemolishBuildingCellToBackpack(
-				Result, Board->GridOrigin, Board->PrototypeBackpack, Reason))) { AddError(Reason.ToString()); return false; }
+				Result, Board->GridOrigin, Board->PrototypeBackpack, Reason, &ReportedCard))) { AddError(Reason.ToString()); return false; }
+			FCastleBuildingDescriptor Recovered;
+			if (!TestTrue(Context + TEXT("：拆除原点归还普通卡"), Board->PrototypeBackpack->TryGetItemAt(0, Recovered)
+				&& Recovered.Rarity == ECastleItemRarity::Common)) { return false; }
+			TestEqual(Context + TEXT("：拆除反馈的稀有度与实际入包一致"), ReportedCard.Rarity, Recovered.Rarity);
+			int64 RecombinedTotal = CastleAffixRules::GetAffixValueForRarity(Recovered.Rarity);
+			for (ACastleBuildingBase* Remaining : Board->GetPlacedBuildings())
+			{
+				RecombinedTotal += Remaining->GetBaseAffixValue();
+				if (bTwoCellArcher)
+				{
+					auto* Attack = CastChecked<UCastleTowerAttackEffectComponent>(Remaining->BuildingEffect);
+					TestTrue(TEXT("拆除普通格后的传说一级箭塔可触发"), Remaining->TriggerBuildingEffect({}));
+					TestEqual(TEXT("剩余传说箭塔装填五支箭"), Attack->PendingShotCount, int64{5});
+				}
+				for (const auto& Entry : Remaining->GetCellRarities())
+				{
+					TestEqual(Context + TEXT("：重组按坐标继承稀有度"), Entry.Value, OriginalRarities.FindChecked(Entry.Key));
+				}
+			}
+			TestEqual(Context + TEXT("：重组加回收卡等于拆除前总词条值"), RecombinedTotal, OriginalTotal);
 			TestEqual(Context + TEXT("：回收后其余层仍占用"), Board->GetOccupiedRoomCellCount(), Shape.Cells.Num() - 1);
 			for (const FIntVector& Cell : Shape.Cells)
 			{
@@ -438,13 +480,10 @@ bool FCastleVerticalMergeRejectionTest::RunTest(const FString& Parameters)
 			if (!Board->RemoveBuilding(Building, Reason)) { AddError(Reason.ToString()); return false; }
 		}
 	}
-	// 各卡仍能通过颜色或数字匹配合法堆叠，但合成要求颜色、数字、定义和等级全部相同。
+	// 房间可按颜色或功能匹配堆叠，合成还要求同颜色、同定义和同等级。
 	TArray<FCastleBuildingDescriptor> DifferentCards;
 	FCastleBuildingDescriptor Different = Card;
 	Different.Color = ECastleTileColor::Blue;
-	DifferentCards.Add(Different);
-	Different = Card;
-	Different.Rarity = ECastleItemRarity::Epic;
 	DifferentCards.Add(Different);
 	Different = Card;
 	Different.Definition = CastleBuildingTests::MakeDefinition(ECastleBuildingType::Farm);
@@ -457,7 +496,7 @@ bool FCastleVerticalMergeRejectionTest::RunTest(const FString& Parameters)
 		ACastleBuildingBase* Lower = Board->PlaceBuilding(Board->GridOrigin, Card, true, Reason);
 		if (!TestNotNull(TEXT("放置属性对照的底层建筑"), Lower) || !CastleBuildingTests::CompletePlacement(Lower)) { return false; }
 		ACastleBuildingBase* Upper = Board->PlaceBuilding(Board->GridOrigin + FIntVector(0, 0, 1), OtherCard, true, Reason);
-		if (!TestNotNull(TEXT("颜色或数字匹配允许垂直放置"), Upper) || !CastleBuildingTests::CompletePlacement(Upper)) { return false; }
+		if (!TestNotNull(TEXT("同色或同功能匹配允许垂直放置"), Upper) || !CastleBuildingTests::CompletePlacement(Upper)) { return false; }
 		TestEqual(TEXT("属性或定义不同的上下两格不合成"), Board->GetPlacedBuildingCount(), 2);
 		if (!Board->RemoveBuilding(Lower, Reason) || !Board->RemoveBuilding(Upper, Reason)) { return false; }
 	}

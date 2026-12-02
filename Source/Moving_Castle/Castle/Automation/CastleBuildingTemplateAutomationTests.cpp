@@ -72,7 +72,8 @@ bool FCastleBuildingNormalRoomTemplateTest::RunTest(const FString& Parameters)
 		for (int32 Level = 1; Level <= LevelCount; ++Level)
 		{
 			FCastleBuildingDescriptor Card;
-			if (!Definition->CreateDescriptor(Level, ECastleTileColor::Red, ECastleItemRarity::Rare, Card, Reason)) { AddError(Reason.ToString()); return false; }
+			const ECastleItemRarity Rarity = bNormalRoom ? ECastleItemRarity::None : ECastleItemRarity::Rare;
+			if (!Definition->CreateDescriptor(Level, ECastleTileColor::Red, Rarity, Card, Reason)) { AddError(Reason.ToString()); return false; }
 			UClass* BuildingClass = Card.GetBuildingClass();
 			const FString ExpectedPath = FString::Printf(TEXT("/Game/MovingCastle/BP/BP_%s_lv%d.BP_%s_lv%d_C"), Family, Level, Family, Level);
 			TestEqual(TEXT("DA 直接引用对应命名的等级蓝图"), BuildingClass->GetPathName(), ExpectedPath);
@@ -228,8 +229,13 @@ bool FCastleBuildingNormalRoomTemplateTest::RunTest(const FString& Parameters)
 				if (!TestNotNull(TEXT("每格地板使用独立动态贴花材质"), DecalMaterial)) { return false; }
 				TestEqual(TEXT("贴花使用新版父材质"), GetPathNameSafe(DecalMaterial->Parent.Get()),
 					FString(TEXT("/Game/ART/Material/MI_Floor_02.MI_Floor_02")));
-				TestTrue(TEXT("每格地板数字帧与建筑数字一致"), FMath::IsNearlyEqual(
-					DecalMaterial->K2_GetScalarParameterValue(TEXT("Number")), static_cast<float>(static_cast<int32>(Building->GetHighestCellRarity()) - 1)));
+				// 普通房只显示图标与色底。统一稀有度的直接落位卡，每格数字帧对应原稀有度。
+				TestEqual(TEXT("仅功能房显示地板罗马数字"), DecalMaterial->K2_GetScalarParameterValue(TEXT("ShowNumber")), bNormalRoom ? 0.0f : 1.0f);
+				if (!bNormalRoom)
+				{
+					TestEqual(TEXT("每格地板罗马数字帧与卡牌稀有度一致"),
+						DecalMaterial->K2_GetScalarParameterValue(TEXT("Number")), static_cast<float>(static_cast<int32>(Rarity) - 1));
+				}
 				TestEqual(TEXT("每格地板功能图标匹配建筑类别"), DecalMaterial->K2_GetScalarParameterValue(TEXT("Icon")),
 					ExpectedIcons.FindChecked(Building->GetBuildingType()));
 				TestTrue(TEXT("每格地板底纹颜色与建筑颜色一致"), DecalMaterial->K2_GetVectorParameterValue(TEXT("BackgroundColor"))

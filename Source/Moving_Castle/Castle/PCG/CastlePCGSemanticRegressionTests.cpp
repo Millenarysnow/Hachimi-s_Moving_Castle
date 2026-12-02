@@ -82,7 +82,7 @@ namespace CastlePCGTests
 	{
 		FCastleBuildingDescriptor Card;
 		FText Reason;
-		if (!Definition.CreateDescriptor(Level, Color, ECastleItemRarity::Legendary, Card, Reason)) { Test.AddError(Reason.ToString()); return nullptr; }
+		if (!Definition.CreateDescriptor(Level, Color, Definition.BuildingType == ECastleBuildingType::NormalRoom ? ECastleItemRarity::None : ECastleItemRarity::Legendary, Card, Reason)) { Test.AddError(Reason.ToString()); return nullptr; }
 		ACastleBuildingBase* Result = Board.PlaceBuilding(Cell, Card, bMerge, Reason);
 		if (!Test.TestNotNull(FString::Printf(TEXT("通过棋盘放置 %s 于 %s"), *Definition.GetName(), *Cell.ToString()), Result))
 		{
@@ -180,7 +180,7 @@ bool FCastlePCGStairOwnership::RunTest(const FString& Parameters)
 		Board->BuildingDefinitions = {Definition, Room};
 		const FIntVector Cell(Column++, 0, 0);
 		ACastleBuildingBase* Lower = Place(*this, *Board, *Definition, Cell, 1, ECastleTileColor::Green);
-		ACastleBuildingBase* Upper = Place(*this, *Board, *Room, Cell + FCastlePCGBoardQuery::Up, 1, ECastleTileColor::Yellow);
+		ACastleBuildingBase* Upper = Place(*this, *Board, *Room, Cell + FCastlePCGBoardQuery::Up, 1, ECastleTileColor::Green);
 		if (!Lower || !Upper || !TestNotNull(TEXT("正式本族布局"), Lower->HachimisLayout.Get())
 			|| !TestNotNull(TEXT("正式本族梯资产"), Lower->HachimisLayout->Ladder.Get())) { return false; }
 		int32 Ladders = 0;
@@ -305,9 +305,9 @@ bool FCastlePCGChannelIsolation::RunTest(const FString& Parameters)
 	if (!SetGreenSevenGround(*Board, Reason)) { AddError(Reason.ToString()); return false; }
 	const FIntVector Base(1, 1, 0), Side(2, 1, 0), Above(1, 1, 1);
 	ACastleBuildingBase* Lower = Place(*this, *Board, *Farm, Base, 1, ECastleTileColor::Green);
-	ACastleBuildingBase* Neighbor = Place(*this, *Board, *Room, Side, 1, ECastleTileColor::Yellow);
+	ACastleBuildingBase* Neighbor = Place(*this, *Board, *Room, Side, 1, ECastleTileColor::Green);
 	if (!Lower || !Neighbor) { return false; }
-	TestFalse(TEXT("Planar 显式关闭门洞后，即使同号 V4 和 Room 不自发开门"), HasOpenPassage(*Board, Base, Side));
+	TestFalse(TEXT("Planar 显式关闭后，同色农田与普通房不会另开门洞"), HasOpenPassage(*Board, Base, Side));
 	if (!TestNotNull(TEXT("农田有正式 V4 墙槽布局"), Lower->HachimisLayout.Get())) { return false; }
 	// 将正式作者方向转回世界方向，避免正交旋转的浮点误差把零轴误判为有符号的方向。
 	const auto* Wall = Lower->HachimisLayout->Walls.FindByPredicate([&](const FCastleV4WallSlot& Slot)
@@ -506,7 +506,7 @@ bool FCastlePCGStructureExtensions::RunTest(const FString& Parameters)
 	TestEqual(TEXT("拒绝保留上一稳定目标"), Tower->BuildingPCG->GetAppliedKey(), Current);
 	Brace->bDuplicate = false;
 	// 新的直接支撑只改变悬挑条件，之前只读六邻会遗漏某些更远的斜撑规则依赖。
-	if (!Place(*this, *Board, *Room, Overhang - FCastlePCGBoardQuery::Up, 1, ECastleTileColor::Yellow)) { return false; }
+	if (!Place(*this, *Board, *Room, Overhang - FCastlePCGBoardQuery::Up, 1, ECastleTileColor::Green)) { return false; }
 	TestEqual(TEXT("直接支撑到位后卸下正式斜撑"), CountVisibleParts(*Tower, BraceTag), 0);
 	TestEqual(TEXT("补齐支撑后移除斜撑"), CountVisibleParts(*Tower, TEXT("CastlePCGNode=RegressionBrace")), 0);
 	TestEqual(TEXT("补齐支撑后移除覆写"), CountVisibleParts(*Tower, TEXT("CastlePCGNode=RegressionRoof")), 0);
@@ -548,7 +548,7 @@ bool FCastlePCGRoofQuarterReversible::RunTest(const FString& Parameters)
 	const FString Visual = Tower->BuildingPCG->GetAppliedVisualKey();
 	const FString Gameplay = Tower->BuildingPCG->GetAppliedGameplayKey();
 	const FName RoofTag(TEXT("CastlePCGGroup=RoofQuarter"));
-	// 同号异色的邻居可触发收檐。检查最终在用的四片屋角，包含刷新后重新创建的组件。
+	// 悬挑邻居可触发收檐。检查最终在用的四片屋角，包含刷新后重新创建的组件。
 	const auto CheckRoofColor = [&](ACastleBuildingBase& Owner)
 	{
 		TArray<UStaticMeshComponent*> Parts;
@@ -568,7 +568,7 @@ bool FCastlePCGRoofQuarterReversible::RunTest(const FString& Parameters)
 	TestEqual(TEXT("初始四片常规屋面"), CountVisibleParts(*Tower, RoofTag), 4);
 	CheckRoofColor(*Tower);
 	FCastleBuildingDescriptor Card;
-	if (!Archer->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Legendary, Card, Reason)) { AddError(Reason.ToString()); return false; }
+	if (!Archer->CreateDescriptor(1, ECastleTileColor::Green, ECastleItemRarity::Legendary, Card, Reason)) { AddError(Reason.ToString()); return false; }
 	FCastleGridCursorTarget Cursor;
 	Cursor.bValid = true;
 	Cursor.Surface = ECastleGridCursorSurface::Building;
@@ -653,16 +653,16 @@ namespace CastlePCGTests
 			if (!Place(Test, Board, *FarmDefinition, Base, 1, ECastleTileColor::Green)
 				|| !Place(Test, Board, *FarmDefinition, Base + FCastlePCGBoardQuery::Up, 1, ECastleTileColor::Green, true)) { return false; }
 			Farm = Board.GetBuildingAt(Base);
-			if (!Test.TestTrue(TEXT("绿色 7 号实际合成二级垂直农田"), Farm && Farm->GetBuildingLevel() == 2
+			if (!Test.TestTrue(TEXT("两张绿色农田实际合成二级垂直农田"), Farm && Farm->GetBuildingLevel() == 2
 				&& Farm == Board.GetBuildingAt(Base + FCastlePCGBoardQuery::Up) && Farm->GetOccupiedCoordinates().Num() == 2))
 			{
 				return false;
 			}
 			Top = Place(Test, Board, *Room, TopCell, 1, ECastleTileColor::Green);
-			Archer = Place(Test, Board, *ArcherDefinition, ArcherStart, 2, ECastleTileColor::Yellow);
-			Corner = Place(Test, Board, *Room, CornerCell, 1, ECastleTileColor::Yellow);
+			Archer = Place(Test, Board, *ArcherDefinition, ArcherStart, 2, ECastleTileColor::Green);
+			Corner = Place(Test, Board, *Room, CornerCell, 1, ECastleTileColor::Green);
 			if (!Top || !Archer || !Corner) { return false; }
-			Test.TestTrue(TEXT("黄色 7 号箭塔沿 X 横跨两格"), Archer->GetOccupiedCoordinates().Contains(ArcherStart + FIntVector(1, 0, 0)));
+			Test.TestTrue(TEXT("绿色箭塔沿 X 横跨两格"), Archer->GetOccupiedCoordinates().Contains(ArcherStart + FIntVector(1, 0, 0)));
 			Test.TestTrue(TEXT("孤立上层房保留可见且可选中的带洞楼板"), CountVisibleParts(*Top, TEXT("CastlePCGGroup=UpperFloor")) > 0);
 			Test.TestTrue(TEXT("上层房可独立捕获合并所需可见零件"), CountVisibleParts(*Top) > 0);
 			Test.TestTrue(TEXT("拐角普通房连通农田和箭塔两侧门洞"), HasOpenPassage(Board, Base, CornerCell)
@@ -879,8 +879,10 @@ namespace CastlePCGTests
 				const auto* Director = World->GetSubsystem<UCastleDirectorSubsystem>();
 				const TActorIterator<ACastleBoard> BoardIt(World);
 				const TActorIterator<ACastlePatrolRoute> RouteIt(World);
-				if (!Test.TestTrue(TEXT("正式 MainMap 导演、棋盘和巡逻入口已启动"),
-					Director && Director->IsRunning() && BoardIt && RouteIt)) { return true; }
+				if (!Test.TestTrue(TEXT("正式 MainMap 提供导演、棋盘和巡逻入口"),
+					Director && BoardIt && RouteIt)) { return true; }
+				// MainMap 在 BeginPlay 后的世界 Tick 启动导演，沿用本用例的总超时时间等待就绪。
+				if (!Director->IsRunning()) { return false; }
 				Board = *BoardIt;
 				Route = *RouteIt;
 				Nav = World->GetSubsystem<UCastleNavigationSubsystem>();
@@ -914,15 +916,15 @@ namespace CastlePCGTests
 		bool Build(const FScenario& Scenario, const FIntVector& Tower, const FIntVector& Base)
 		{
 			FText Reason;
-			const auto* Side = Board->FindTowerSideCell(Tower, ECastleGridFace::NegativeY);
-			if (!Test.TestNotNull(TEXT("正式塔南侧有匹配面"), Side)) { return false; }
+			const auto* Side = Board->FindTowerSideCell(Tower, ECastleGridFace::PositiveX);
+			if (!Test.TestNotNull(TEXT("正式塔正门侧有匹配面"), Side)) { return false; }
 			const ECastleTileColor Color = Side->Color;
-			auto PlaceFrom = [&](EType Type, const FCastleGridCursorTarget& Target, int32 Number)
+			auto PlaceFrom = [&](EType Type, const FCastleGridCursorTarget& Target, ECastleTileColor CardColor)
 			{
 				const auto* Definition = Board->FindBuildingDefinition(Type);
 				if (!Test.TestNotNull(TEXT("棋盘配有正式建筑定义"), Definition)) { return false; }
 				FCastleBuildingDescriptor Card;
-				if (!Definition->CreateDescriptor(1, Color, static_cast<ECastleItemRarity>(Number), Card, Reason)) { Test.AddError(Reason.ToString()); return false; }
+				if (!Definition->CreateDescriptor(1, CardColor, Type == EType::NormalRoom ? ECastleItemRarity::None : ECastleItemRarity::Rare, Card, Reason)) { Test.AddError(Reason.ToString()); return false; }
 				auto* Building = Board->PlaceBuildingAtCursor(Target, Card, false, Reason);
 				if (!Test.TestNotNull(Target.AdjacentCell.ToString(), Building)) { Test.AddError(Reason.ToString()); return false; }
 				Complete(Building);
@@ -939,7 +941,7 @@ namespace CastlePCGTests
 				Target.Cell = Tower;
 				Target.AdjacentCell = Tower + Offset;
 				Target.Face = Face;
-				return PlaceFrom(Type, Target, 3);
+				return PlaceFrom(Type, Target, Panel->Color);
 			};
 			const FIntVector South(0, -1, 0);
 			if (!PlaceAtTower(Scenario.Floors[0], FIntVector(1, 0, 0), ECastleGridFace::PositiveX)
@@ -951,10 +953,13 @@ namespace CastlePCGTests
 				FCastleGridCursorTarget Corner;
 				Corner.bValid = true;
 				Corner.Surface = ECastleGridCursorSurface::Building;
-				Corner.Cell = Tower + South;
-				Corner.AdjacentCell = Corner.Cell + FIntVector(X, 0, 0);
-				Corner.Face = X < 0 ? ECastleGridFace::NegativeX : ECastleGridFace::PositiveX;
-				if (!PlaceFrom(EType::NormalRoom, Corner, 3)) { return false; }
+				// 从两座门房各自向南接出同色普通房，再由普通房的同功能匹配接通中段。
+				Corner.Cell = Tower + FIntVector(X, 0, 0);
+				Corner.AdjacentCell = Corner.Cell + South;
+				Corner.Face = ECastleGridFace::NegativeY;
+				const auto* Source = Board->GetBuildingAt(Corner.Cell);
+				if (!Test.TestNotNull(TEXT("两侧门房已完成放置"), Source)
+					|| !PlaceFrom(EType::NormalRoom, Corner, Source->GetBuildingColor())) { return false; }
 			}
 			for (int32 Floor = 1; Floor < Scenario.Floors.Num(); ++Floor)
 			{

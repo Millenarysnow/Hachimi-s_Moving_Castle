@@ -927,13 +927,12 @@ bool FCastleFortressPopupViewportTest::RunTest(const FString&)
 			auto* CardSlot = Cast<USizeBox>(Picker->GetWidgetFromName(TEXT("PreviewCardSlot")));
 			if (!TestNotNull(TEXT("工坊卡牌槽"), CardSlot)) { return true; }
 			TestNull(TEXT("完全自定义房打开时没有默认预览"), CardSlot->GetContent());
+			// 正式定义池第一项是普通房，选完建筑和颜色即可在实际视口测量卡面。
 			if (!Select(TEXT("DefinitionChoices"), 0) || !Select(TEXT("ColorChoices"), 1)) { return true; }
-			TestNull(TEXT("仍缺数字时保持线稿"), CardSlot->GetContent());
-			if (!Select(TEXT("RarityChoices"), 2)) { return true; }
 			const auto* Card = Cast<UCastleShopCardWidget>(CardSlot->GetContent());
-			if (!TestNotNull(TEXT("完全自定义房三项选齐后挂载实际卡牌"), Card)) { return true; }
+			if (!TestNotNull(TEXT("普通房选完颜色后挂载实际卡牌"), Card)) { return true; }
 			TestEqual(TEXT("完全自定义房显示黄色"), Card->GetDescriptor().Color, ECastleTileColor::Yellow);
-			TestEqual(TEXT("完全自定义房显示选中数字"), Card->GetDescriptor().Rarity, ECastleItemRarity::Rare);
+			TestEqual(TEXT("普通房预览牌面无稀有度"), Card->GetDescriptor().Rarity, ECastleItemRarity::None);
 			const auto Class = LoadClass<UCastleRewardChoiceWidget>(nullptr,
 				TEXT("/Game/MovingCastle/UI/Director/WBP_RewardChoice.WBP_RewardChoice_C"));
 			// 独立挂载同一个正式奖励界面来测几何，奖励事务仍由导演端到端用例覆盖。

@@ -1,5 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "Castle/Automation/CastlePIEAutomation.h"
 #include "CastleHachimisV4PCG.h"
 #include "CastleBoard.h"
 #include "CastleBuildingBase.h"
@@ -43,6 +44,8 @@ namespace CastleV4NavigationTests
 				Cleanup();
 				return true;
 			}
+			// 编辑器专项通过受管 PIE 运行，先等游戏世界创建；保留原来的独立游戏入口。
+			if (!Board && !IsRunningGame() && !GEditor->PlayWorld) { return false; }
 			if (!Board && !Initialize()) { return true; }
 			if (!Navigation->IsNavigationReady()) { return false; }
 			if (Stage == 0)
@@ -109,7 +112,7 @@ namespace CastleV4NavigationTests
 			const UCastleBuildingDefinition* Definition = LoadObject<UCastleBuildingDefinition>(nullptr, *Path);
 			if (!Test.TestNotNull(Path, Definition)) { return false; }
 			FText Error;
-			if (Definition->CreateDescriptor(Level, Color, static_cast<ECastleItemRarity>(Number), Out, Error)) { return true; }
+			if (Definition->CreateDescriptor(Level, Color, Definition->BuildingType == ECastleBuildingType::NormalRoom ? ECastleItemRarity::None : static_cast<ECastleItemRarity>(Number), Out, Error)) { return true; }
 			Test.AddError(Error.ToString());
 			return false;
 		}
@@ -127,7 +130,7 @@ namespace CastleV4NavigationTests
 			// 五级保持单格，正式玩法仍不自动合成五级；夹具直接放置，验证其不会再被旧 PCG 排除。
 			const int32 LowerLevel = Scene == 2 ? 5 : Scene >= 5 ? 2 : Level;
 			if (!MakeCard(LowerName, LowerLevel, ECastleTileColor::Red, 3, LowerCard)
-				|| !MakeCard(UpperName, Level, bRotatedRooms ? ECastleTileColor::Red : ECastleTileColor::Blue,
+				|| !MakeCard(UpperName, Level, bClosed ? ECastleTileColor::Blue : ECastleTileColor::Red,
 					bClosed ? 4 : 3, UpperCard)) { return false; }
 			FCastleGroundGenerationResult Ground = OriginalGround;
 			const FIntVector Side = Center + FIntVector(0, 1, 0);
@@ -149,6 +152,25 @@ namespace CastleV4NavigationTests
 			Lower = Board->PlaceBuilding(Center, LowerCard, false, Error);
 			if (!Lower) { Test.AddError(Error.ToString()); return false; }
 			FinishAnimations();
+			if (Scene >= 5)
+			{
+				// 当前正式规则允许用四分屋顶替换作者整片屋面。拆除后必须恢复叠建前的原件状态。
+				UnstackedRoofVisibility.Reset();
+				TArray<FCastlePCGPartAnnotation> OriginalParts;
+				FString ExtractError;
+				if (!CastleV4PCG::Extract(*Lower, *Board, OriginalParts, ExtractError))
+				{
+					Test.AddError(ExtractError);
+					return false;
+				}
+				for (const auto& Part : OriginalParts)
+				{
+					if (Part.Role == ECastlePCGPartRole::Roof)
+					{
+						UnstackedRoofVisibility.Add(Part.Component.Get(), Part.Component->IsVisible());
+					}
+				}
+			}
 			if (Scene == 2)
 			{
 				Capture(TEXT("Shield-L5-closed"), Board->GetGridWorldLocation(Center) + FVector(0, 0, 0), FVector(980, 1250, 870));
@@ -167,7 +189,7 @@ namespace CastleV4NavigationTests
 			}
 			if (bClosed)
 			{
-				// 上楼从同号侧楼横向落位，下方接触层的颜色与数字均不同。
+				// 上楼从同色侧楼横向落位，下方接触层的颜色与功能均不同。
 				ACastleBuildingBase* Base = Board->PlaceBuilding(Side, UpperCard, false, Error);
 				if (!Base) { Test.AddError(Error.ToString()); return false; }
 				Extra.Add(Base);
@@ -297,8 +319,10 @@ namespace CastleV4NavigationTests
 				const FCastleV4Part& Part = Layout->Parts[Index];
 				if (Part.Group != TEXT("Roof") && Part.Group != TEXT("RoofKeys")) { continue; }
 				++RoofParts;
-				Test.TestEqual(Part.Node.ToString() + TEXT(" 原二级屋面在半坡启用时隐藏，拆楼后恢复"),
-					Parts[Index].Component->IsVisible(), !bCovered);
+				const bool* Unstacked = UnstackedRoofVisibility.Find(Parts[Index].Component.Get());
+				if (!Test.TestNotNull(TEXT("叠建前记录了作者屋面组件"), Unstacked)) { return; }
+				Test.TestEqual(Part.Node.ToString() + TEXT(" 半坡启用时隐藏，拆楼后恢复叠建前显隐"),
+					Parts[Index].Component->IsVisible(), !bCovered && *Unstacked);
 			}
 			Test.TestTrue(TEXT("核对了非空的原装屋面"), RoofParts > 0);
 			const auto* Exposed = Lower->GetOccupiedCoordinates().FindByPredicate([&](const FIntVector& Cell)
@@ -371,7 +395,7 @@ namespace CastleV4NavigationTests
 
 		void VerifySecondUpper()
 		{
-			// 用第一个上层塔的同号侧面延伸到第二格，两个下层接触面均保持封闭。
+			// 用第一个上层塔的同色侧面延伸到第二格，两个下层接触面均保持封闭。
 			const auto* Exposed = Lower->GetOccupiedCoordinates().FindByPredicate([&](const FIntVector& Cell) { return Cell != Center; });
 			if (!Exposed) { Test.AddError(TEXT("第二座上层建筑缺少目标格")); return; }
 			FCastleBuildingDescriptor Card;
@@ -530,15 +554,23 @@ namespace CastleV4NavigationTests
 		ACastleBuildingBase* Upper = nullptr;
 		ACastleBuildingBase* Support = nullptr;
 		TArray<ACastleBuildingBase*> Extra;
+		TMap<const UPrimitiveComponent*, bool> UnstackedRoofVisibility;
 	};
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCastleHachimisV4StackInterfaces, "MovingCastle.Castle.PCG.HachimisV4.StackInterfaces",
-	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 
 bool FCastleHachimisV4StackInterfaces::RunTest(const FString& Parameters)
 {
+	// 受管 Editor 中加载与原独立游戏验收相同的测试地图，并在用例结束后释放 PIE。
+	const bool bStartPIE = !IsRunningGame();
+	if (bStartPIE && !CastlePIEAutomation::StartPIE(*this, TEXT("/Game/MovingCastle/Maps/Test/TestMap1"))) { return false; }
 	ADD_LATENT_AUTOMATION_COMMAND(CastleV4NavigationTests::FStackCases(*this));
+	if (bStartPIE)
+	{
+		FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FFunctionLatentCommand>(CastlePIEAutomation::StopPIE()));
+	}
 	return true;
 }
 #endif

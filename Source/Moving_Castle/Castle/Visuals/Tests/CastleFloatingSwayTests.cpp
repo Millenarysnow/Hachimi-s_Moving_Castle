@@ -92,7 +92,7 @@ namespace
 			const auto* Side = Board.FindTowerSideCell(TowerTarget.Cell, TowerTarget.Face);
 			FCastleBuildingDescriptor Card;
 			if (!Test.TestTrue(TEXT("创建与实际塔格匹配的正式房间牌"), Side
-				&& Definition->CreateDescriptor(1, Side->Color, ECastleItemRarity::Rare, Card, Reason))) { return false; }
+				&& Definition->CreateDescriptor(1, Side->Color, ECastleItemRarity::None, Card, Reason))) { return false; }
 			auto* Seed = Board.PlaceBuildingAtCursor(TowerTarget, Card, false, Reason);
 			if (!Test.TestTrue(TEXT("首间房经过正式飞入并完成放置"), CastleBuildingTests::CompletePlacement(Seed))) { return false; }
 			if (!Test.TestTrue(TEXT("通过生产摆放入口扩建到三间房"), CastleBuildingTests::FillRoomCells(Board, *Seed, Card, 3, Reason)))

@@ -451,7 +451,7 @@ namespace
          && Target.Face == Faces[Side] && Target.Cell == Cell && Target.AdjacentCell == Cell + Offsets[Side])) { return true; }
      const FCastleTowerSideCell* Data = Board->FindTowerSideCell(Cell, Target.Face);
      if (!Test->TestNotNull(TEXT("按塔身坐标及方向取得格子数据"), Data)) { return true; }
-     Test->TestTrue(TEXT("合法玩法色与 1～9 数字"), CastleTileColors::IsPlayable(Data->Color));
+     Test->TestTrue(TEXT("侧格使用合法玩法色"), CastleTileColors::IsPlayable(Data->Color));
      // 高层同样能直接起建，不要求在塔脚先造一根支撑柱。
      Probe.Color = Data->Color;
      Probe.Rarity = ECastleItemRarity::None;
@@ -463,7 +463,7 @@ namespace
          && !Data->Panel->CanEverAffectNavigation() && PanelMaterial != nullptr);
      if (PanelMaterial)
      {
-         Test->TestTrue(TEXT("棋盘贴图数字帧与格子数字一致"), FMath::IsNearlyEqual(
+         Test->TestTrue(TEXT("侧格实例关闭数字层"), FMath::IsNearlyEqual(
              PanelMaterial->K2_GetScalarParameterValue(TEXT("ShowNumber")), 0.0f));
          Test->TestTrue(TEXT("棋盘贴图颜色与格子颜色一致"), CastleTileColors::TryGetGridTint(Data->Color, ExpectedTint)
              && PanelMaterial->K2_GetVectorParameterValue(TEXT("BackgroundColor")).Equals(ExpectedTint, 0.001f));
@@ -487,16 +487,14 @@ namespace
    const FCastleTowerSideCell* BottomCell = Board->FindTowerSideCell(Base, Faces[0]);
    FCastleBuildingDescriptor OffColor = Starter;
    OffColor.Color = BottomCell->Color == ECastleTileColor::Red ? ECastleTileColor::Blue : ECastleTileColor::Red;
-   OffColor.Rarity = ECastleItemRarity::None;
-   Test->TestTrue(TEXT("不同色同数字可放"), Board->CanPlaceBuildingAtCursor(BottomTarget, OffColor, Reason));
-   OffColor.Rarity = ECastleItemRarity::None;
-   Test->TestFalse(TEXT("颜色和数字都不同拒绝"), Board->CanPlaceBuildingAtCursor(BottomTarget, OffColor, Reason));
+   Test->TestFalse(TEXT("塔侧不接受异色卡"), Board->CanPlaceBuildingAtCursor(BottomTarget, OffColor, Reason));
    OffColor.Color = BottomCell->Color;
-   Test->TestTrue(TEXT("同色不同数字可放"), Board->CanPlaceBuildingAtCursor(BottomTarget, OffColor, Reason));
+   Test->TestTrue(TEXT("塔侧接受同色卡"), Board->CanPlaceBuildingAtCursor(BottomTarget, OffColor, Reason));
    Test->TestFalse(TEXT("无来源的坐标入口不能从空中或隐藏地面开始"), Board->CanPlaceBuilding(BottomTarget.AdjacentCell, Starter, Reason));
    FCastleBuildingDescriptor IntoTower = Starter;
    IntoTower.Definition = Board->FindBuildingDefinition(ECastleBuildingType::Farm);
    IntoTower.Level = 2;
+   IntoTower.Rarity = ECastleItemRarity::Common;
    Test->TestTrue(TEXT("多格牌不可侵入塔身"), !Board->CanPlaceBuildingAtCursor(BottomTarget, IntoTower, Reason)
        && Reason.ToString().Contains(TEXT("主塔塔身")));
 

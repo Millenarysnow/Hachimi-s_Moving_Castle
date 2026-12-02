@@ -210,12 +210,12 @@ bool FCastleBoardOverhangTest::RunTest(const FString& Parameters)
  Top.bValid=true; Top.Cell=FIntVector(6,2,0); Top.Face=ECastleGridFace::Up; Top.AdjacentCell=FIntVector(6,2,1);
  TestTrue(TEXT("外围建筑顶面允许上叠"), Board->CanPlaceBuildingAtCursor(Top, Card, Reason));
  FCastleBuildingDescriptor Multi;
- if (!Board->BuildingDefinitions[1]->CreateDescriptor(4, Card.Color, Card.Rarity, Multi, Reason)) { return false; }
+ if (!Board->BuildingDefinitions[1]->CreateDescriptor(4, Card.Color, ECastleItemRarity::Rare, Multi, Reason)) { return false; }
  Top.Cell=FIntVector(4,2,0); Top.AdjacentCell=FIntVector(4,2,1);
  TestTrue(TEXT("跨界四级卡的内部格也允许下方无支撑"), Board->CanPlaceBuildingAtCursor(Top, Multi, Reason));
  // 多格卡横跨边界仍须使用建筑面来源；是否悬空不改变地面来源的边界约束。
  FCastleBuildingDescriptor Level2;
- if (!Board->BuildingDefinitions[1]->CreateDescriptor(2, Card.Color, Card.Rarity, Level2, Reason)) { return false; }
+ if (!Board->BuildingDefinitions[1]->CreateDescriptor(2, Card.Color, ECastleItemRarity::Rare, Level2, Reason)) { return false; }
  TestFalse(TEXT("首层跨界多格卡不能从地面坐标入口伸出"), Board->CanPlaceBuilding(FIntVector(4,4,0), Level2, Reason));
  FCastleGridCursorTarget Cross;
  Cross.bValid=true; Cross.Cell=FIntVector(4,2,0); Cross.Face=ECastleGridFace::PositiveY; Cross.AdjacentCell=FIntVector(4,3,0);

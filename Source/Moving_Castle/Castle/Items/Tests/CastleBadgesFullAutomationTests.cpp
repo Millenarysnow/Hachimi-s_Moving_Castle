@@ -112,7 +112,7 @@ namespace CastleBadgesFullTests
 				*Definition.GetDisplayName().ToString(), *Reason.ToString()), bAdded);
 		}
 
-		bool Ground(const int32 Width = 9, const int32 Height = 5)
+		bool Ground(TConstArrayView<FIntVector> BlueCells = {}, const int32 Width = 9, const int32 Height = 5)
 		{
 			Board->PlacementSurfaceMode = ECastlePlacementSurfaceMode::GroundBoard;
 			Board->GridSize = FIntVector(Width, Height, 5);
@@ -123,8 +123,8 @@ namespace CastleBadgesFullTests
 				{
 					auto& Cell = Result.Cells.AddDefaulted_GetRef();
 					Cell.Coordinate = Board->GridOrigin + FIntVector(X, Y, 0);
-					Cell.Color = ECastleTileColor::Red;
-
+					Cell.Color = BlueCells.Contains(FIntVector(X, Y, 0))
+						? ECastleTileColor::Blue : ECastleTileColor::Red;
 				}
 			}
 			FText Reason;
@@ -137,7 +137,7 @@ namespace CastleBadgesFullTests
 			FText Reason;
 			const auto* Definition = Board->FindBuildingDefinition(Type);
 			FCastleBuildingDescriptor Card;
-			if (!Definition || !Definition->CreateDescriptor(Level, Color, static_cast<ECastleItemRarity>(Number), Card, Reason))
+			if (!Definition || !Definition->CreateDescriptor(Level, Color, Type == ECastleBuildingType::NormalRoom ? ECastleItemRarity::None : static_cast<ECastleItemRarity>(Number), Card, Reason))
 			{
 				Test.AddError(FString::Printf(TEXT("测试塔定义 %s 无法创建描述：%s。"), *GetPathNameSafe(Definition), *Reason.ToString()));
 				return nullptr;
@@ -452,9 +452,9 @@ bool FCastleBadgesFullShopTest::RunTest(const FString&)
 	Game.Director->OnRunStarted.Broadcast();
 	Game.Director->OnEditingPhaseEntered.Broadcast();
 	int32 Slot = INDEX_NONE;
-	const auto* Definition = Game.Board->BuildingDefinitions[0].Get();
+	const auto* Definition = Game.Board->FindBuildingDefinition(ECastleBuildingType::Farm);
 	FCastleBuildingDescriptor Card;
-	if (!TestTrue(TEXT("第一张卡用超出商店等级范围的数字 9"), Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Legendary, Card, Reason)
+	if (!TestTrue(TEXT("首卡用红色传说农田验证采购签仍使用当前权重"), Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Legendary, Card, Reason)
 		&& Backpack->TryAddItem(Card, Slot, Reason))) { return false; }
 	const auto Definitions = Game.Board->BuildingDefinitions;
 	Game.Board->BuildingDefinitions.Reset();
@@ -475,7 +475,9 @@ bool FCastleBadgesFullShopTest::RunTest(const FString&)
 	TestEqual(TEXT("重复开店和奖励不恢复免费配额"), Game.Runtime->GetRemainingFreeShopRefreshes(), 0);
 	TestTrue(TEXT("奖励自动开店不推进采购签次数"), Game.Runtime->IsMatchingShopRefreshDue());
 	TestTrue(TEXT("第十次手动刷新"), Shop->TryRefreshOffers(Reason));
-	TestEqual(TEXT("仅首格锁定数字 9"), Shop->GetOffers()[0].Descriptor.Rarity, ECastleItemRarity::Legendary);
+	const FCastleBuildingDescriptor Locked = Shop->GetOffers()[0].Descriptor;
+	TestTrue(TEXT("首格匹配功能和颜色，稀有度仍受权重限制"), Locked.GetBuildingType() == ECastleBuildingType::Farm
+		&& Locked.Color == ECastleTileColor::Red && Locked.Rarity <= ECastleItemRarity::Uncommon);
 	for (int32 Index = 1; Index < Shop->GetOffers().Num(); ++Index)
 	{
 		TestTrue(TEXT("其余货位依旧按普通等级范围"), Shop->GetOffers()[Index].Descriptor.Rarity <= ECastleItemRarity::Rare);
@@ -513,7 +515,7 @@ bool FCastleBadgesFullShopTest::RunTest(const FString&)
 	TestEqual(TEXT("两枚返利共发两张临时栏卡"), Backpack->GetTempItemCount(), 2);
 	for (const auto& Reward : Backpack->GetTempItems())
 	{
-		TestTrue(TEXT("返利是当前数字区间的一级四色卡"), Reward.Level == 1 && Reward.Rarity == ECastleItemRarity::Epic && CastleTileColors::IsPlayable(Reward.Color) && Definitions.Contains(Reward.Definition));
+		TestTrue(TEXT("返利是当前数字区间的一级四色卡"), Reward.Level == 1 && (Reward.Rarity == ECastleItemRarity::Epic || Reward.GetBuildingType() == ECastleBuildingType::NormalRoom) && CastleTileColors::IsPlayable(Reward.Color) && Definitions.Contains(Reward.Definition));
 	}
 
 	// 纯数据商店可以脱离游戏世界做配置校验和交易，不能误用上述玩家徽章或取消已有购买能力。
@@ -537,7 +539,7 @@ bool FCastleBadgesFullBuildingEntryTest::RunTest(const FString&)
 {
 	using namespace CastleBadgesFullTests;
 	FGame Game(*this);
-	if (!Game.Ground()) { return false; }
+	if (!Game.Ground({FIntVector(6, 0, 0)})) { return false; }
 	for (int32 Count = 0; Count < 2; ++Count)
 	{
 		if (!Game.Equip(EBadge::SpareBowstring) || !Game.Equip(EBadge::ShiftWhistle) || !Game.Equip(EBadge::ChainReaction)) { return false; }
@@ -561,13 +563,13 @@ bool FCastleBadgesFullBuildingEntryTest::RunTest(const FString&)
 	TestTrue(TEXT("普通房间实际经过，但不会消耗功能塔首进"), Room->TriggerBuildingEffect(Entry));
 	const int32 InitialGold = Game.Economy->GetGold();
 	if (!TestTrue(TEXT("正式建筑入口接受首名 NPC"), Source->TriggerBuildingEffect(Entry))) { return false; }
-	TestEqual(TEXT("本次本塔加二，连锁塔以正常数字结算"), Game.Economy->GetGold() - InitialGold, 10);
+	TestEqual(TEXT("本次本塔加二，连锁塔以正常数字结算"), Game.Economy->GetGold() - InitialGold, 19);
 	TestEqual(TEXT("首进数字只放在当次上下文"), Source->BuildingEffect->LastTriggerContext.TriggerAffixBonus, int64{2});
 	TestEqual(TEXT("卡面原样保留"), Source->GetHighestCellRarity(), ECastleItemRarity::Epic);
 	TestEqual(TEXT("来源只触发一次"), Source->BuildingEffect->TriggerCount, int64{1});
 	TestEqual(TEXT("不同等级同组塔只触发一次"), Peer->BuildingEffect->TriggerCount, int64{1});
 	TestTrue(TEXT("同组塔确为子触发"), Peer->BuildingEffect->LastTriggerContext.bChainReactionChild);
-	TestEqual(TEXT("异数字不连锁"), OtherNumber->BuildingEffect->TriggerCount, int64{0});
+	TestEqual(TEXT("异稀有度同功能同色仍连锁"), OtherNumber->BuildingEffect->TriggerCount, int64{1});
 	TestEqual(TEXT("异色不连锁"), OtherColor->BuildingEffect->TriggerCount, int64{0});
 	TestEqual(TEXT("异类型不连锁"), OtherType->BuildingEffect->TriggerCount, int64{0});
 	if (!TestTrue(TEXT("同士兵可再次触发塔本身"), Source->TriggerBuildingEffect(Entry))) { return false; }
@@ -614,7 +616,7 @@ bool FCastleBadgesFullTowerEffectsTest::RunTest(const FString&)
 {
 	using namespace CastleBadgesFullTests;
 	FGame Game(*this);
-	if (!Game.Ground()) { return false; }
+	if (!Game.Ground({FIntVector(0, 0, 0), FIntVector(0, 2, 0)})) { return false; }
 	UCastleMainTowerComponent* Tower = Game.MakeTower();
 	Game.Director->ConfigureForAutomation(NewObject<UCastleDirectorConfigDataAsset>(Game.World), Game.Board, Game.Player, Tower);
 	Game.Director->OnRunStarted.Broadcast();
@@ -632,9 +634,12 @@ bool FCastleBadgesFullTowerEffectsTest::RunTest(const FString&)
 	}
 	auto* Blue = Game.Place(ECastleBuildingType::ArcherTower, {0, 0, 0}, 1, 4, ECastleTileColor::Blue);
 	auto* Red = Game.Place(ECastleBuildingType::CannonTower, {2, 0, 0});
-	if (!Blue || !Red) { return false; }
-	TestEqual(TEXT("蓝房有效数字 +2"), Blue->GetEffectiveAffixValue(), int64{6});
-	TestEqual(TEXT("非蓝色使用原数字"), Red->GetEffectiveAffixValue(), int64{4});
+	// 用独立蓝色地面格放置普通房，验证徽章无法给无词条的房间增加数值。
+	auto* BlueRoom = Game.Place(ECastleBuildingType::NormalRoom, {0, 2, 0}, 1, 0, ECastleTileColor::Blue);
+	if (!Blue || !Red || !BlueRoom) { return false; }
+	TestEqual(TEXT("蓝色功能塔有效词条值 +2"), Blue->GetEffectiveAffixValue(), int64{6});
+	TestEqual(TEXT("红色功能塔使用基础词条值"), Red->GetEffectiveAffixValue(), int64{4});
+	TestEqual(TEXT("蓝色普通房词条值仍为零"), BlueRoom->GetEffectiveAffixValue(), int64{0});
 	auto* Backpack = Game.Board->PrototypeBackpack.Get();
 	TestTrue(TEXT("把主栏余量压到一格"), Backpack->TrySetCapacity(1, Reason));
 	if (!Game.Place(ECastleBuildingType::Farm, {5, 0, 0}, 1, 4, ECastleTileColor::Red, true)

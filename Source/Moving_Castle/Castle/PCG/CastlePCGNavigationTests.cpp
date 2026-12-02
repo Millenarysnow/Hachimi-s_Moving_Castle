@@ -1,4 +1,5 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "Castle/Automation/CastlePIEAutomation.h"
 #include "CastleBuildingPCGSubsystem.h"
 #include "CastleBuildingPCGComponent.h"
 #include "CastleBoard.h"
@@ -46,7 +47,7 @@ namespace CastlePCGNavigationTests
 			if(FPlatformTime::Seconds()>Deadline){Test->AddError(TEXT("PCG正式建筑跨层验收超时120秒。"));Cleanup();return true;}
 			if(!Board)
 			{
-				for(const auto& Context:GEngine->GetWorldContexts()) if(Context.WorldType==EWorldType::Game)
+				for(const auto& Context:GEngine->GetWorldContexts()) if((Context.WorldType==EWorldType::Game || Context.WorldType==EWorldType::PIE) && Context.World())
 				{for(TActorIterator<ACastleBoard> It(Context.World());It;++It){Board=*It;break;}}
 				if(!Board){return false;}
 				World=Board->GetWorld();Nav=World->GetSubsystem<UCastleNavigationSubsystem>();
@@ -71,7 +72,7 @@ namespace CastlePCGNavigationTests
 			FCastleGroundCell Ground;
 			if(!Test->TestTrue(TEXT("读取原点实际地面"),Board->TryGetGroundCell(Board->GridOrigin,Ground))){return true;}
 			FCastleBuildingDescriptor Card;FText Error;
-			Definition->CreateDescriptor(1,Ground.Color,ECastleItemRarity::Rare,Card,Error);
+			Definition->CreateDescriptor(1,Ground.Color,ECastleItemRarity::None,Card,Error);
 			Lower=Board->PlaceBuilding(Board->GridOrigin,Card,false,Error);
 			if(!Test->TestNotNull(TEXT("正式下层房间放置"),Lower)){Test->AddError(Error.ToString());return true;}
 			Stage=5;
@@ -212,6 +213,9 @@ namespace CastlePCGNavigationTests
 			Test->TestTrue(TEXT("路径点直接落在Link锚点也可求解"),Nav->RequestSharedPatrolRoute({AnchorBottom,AnchorTop},Error));
 			const auto AnchorPath=Nav->AcquireSharedPath();
 			Test->TestTrue(TEXT("锚点查询不能发布跨层直线或零长度路线"),AnchorPath&&AnchorPath->bValid&&AnchorPath->LadderRanges.Num()==2&&AnchorPath->Length>=1120.0);
+			Test->TestTrue(TEXT("直接以梯口为起终点的路线能连续闭合"),
+				AnchorPath && AnchorPath->bValid && !AnchorPath->PatrolPoints.IsEmpty()
+				&& AnchorPath->PatrolPoints.Last().Equals(AnchorPath->PatrolPoints[0], 0.01));
 			Test->AddExpectedMessage(TEXT("NPC 导航：共享路线起点或终点附近没有可行走 NavMesh"),ELogVerbosity::Warning,EAutomationExpectedMessageFlags::Contains,1,false);
 			Board->RemoveBuilding(Upper,Error);Upper=nullptr;
 			Stage=3;return false;
@@ -387,9 +391,17 @@ namespace CastlePCGNavigationTests
 	};
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCastlePCGNavigationTest,"MovingCastle.Castle.PCG.NavigationEndToEnd",
-	EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
 bool FCastlePCGNavigationTest::RunTest(const FString& Parameters)
 {
-	ADD_LATENT_AUTOMATION_COMMAND(CastlePCGNavigationTests::FCommand(this));return true;
+	// 受管 Editor 中加载与原独立游戏验收相同的测试地图，并在用例结束后释放 PIE。
+	const bool bStartPIE = !IsRunningGame();
+	if (bStartPIE && !CastlePIEAutomation::StartPIE(*this, TEXT("/Game/MovingCastle/Maps/Test/TestMap1"))) { return false; }
+	ADD_LATENT_AUTOMATION_COMMAND(CastlePCGNavigationTests::FCommand(this));
+	if (bStartPIE)
+	{
+		FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FFunctionLatentCommand>(CastlePIEAutomation::StopPIE()));
+	}
+	return true;
 }
 #endif

@@ -60,7 +60,7 @@ namespace CastleSupportTests
 		}
 		FMassEntityManager& Manager() const { return World->GetSubsystem<UMassEntitySubsystem>()->GetMutableEntityManager(); }
 		/** 使用正式格距和层高，只按测试布局指定棋盘尺寸。 */
-		bool Ground(const int32 Width, const int32 Height, const ECastleTileColor Color, FText& Reason, const int32 Layers = 3)
+		bool Ground(const int32 Width, const int32 Height, const ECastleTileColor Color, FText& Reason, const int32 Layers = 3, TOptional<FIntVector> BlueCell = {})
 		{
 			Board->GridSize = FIntVector(Width, Height, Layers);
 			FCastleGroundGenerationResult Result;
@@ -68,16 +68,15 @@ namespace CastleSupportTests
 			{
 				FCastleGroundCell& Cell = Result.Cells.AddDefaulted_GetRef();
 				Cell.Coordinate = FIntVector(X, Y, 0);
-				Cell.Color = Color;
-
+				Cell.Color = BlueCell.IsSet() && Cell.Coordinate == BlueCell.GetValue() ? ECastleTileColor::Blue : Color;
 			}
 			return Board->ApplyGroundGenerationResult(Result, Reason);
 		}
 		ACastleBuildingBase* Place(UCastleBuildingDefinition* Definition, const FIntVector& Cell, const int32 Level,
-			const ECastleTileColor Color, const int32 Number, FText& Reason, const bool bMerge = false)
+			const ECastleTileColor Color, const int32 AffixValue, FText& Reason, const bool bMerge = false)
 		{
 			FCastleBuildingDescriptor Card;
-			if (!Definition || !Definition->CreateDescriptor(Level, Color, static_cast<ECastleItemRarity>(Number), Card, Reason)) { return nullptr; }
+			if (!Definition || !Definition->CreateDescriptor(Level, Color, static_cast<ECastleItemRarity>(AffixValue), Card, Reason)) { return nullptr; }
 			ACastleBuildingBase* Building = Board->PlaceBuilding(Cell, Card, bMerge, Reason);
 			return CastleBuildingTests::CompletePlacement(Building) ? Building : nullptr;
 		}
@@ -139,7 +138,7 @@ bool FCastleSupportAssetTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("显式区分竖向和水平美术类"), Entry && Entry->VerticalBuildingClass != Entry->BuildingClass);
 		}
 		const int32 Y = Family * 2;
-		if (!TestNotNull(TEXT("放置同色同号的第一张一级卡"), Game.Place(Definition, FIntVector(0, Y, 0), 1, ECastleTileColor::Red, 4, Reason, true))) { AddError(Reason.ToString()); return false; }
+		if (!TestNotNull(TEXT("放置同色的第一张一级卡"), Game.Place(Definition, FIntVector(0, Y, 0), 1, ECastleTileColor::Red, 4, Reason, true))) { AddError(Reason.ToString()); return false; }
 		Game.Place(Definition, FIntVector(1, Y, 0), 1, ECastleTileColor::Red, 4, Reason, true);
 		const auto Buildings = Game.Board->GetPlacedBuildings();
 		TestTrue(TEXT("使用真实美术与合成流程生成同定义二级"), Buildings.ContainsByPredicate([&](const ACastleBuildingBase* Building)
@@ -234,8 +233,8 @@ bool FCastleBalloonCombatTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("二级黄色空投"), Tower) || !TestNotNull(TEXT("下层箭塔"), Archer)) { AddError(Reason.ToString()); return false; }
 	// 叠放正式房间抬高上层箭塔。两座箭塔与落点的水平距离相同，且棋盘仍匹配正式楼板和屋顶。
 	auto* Room = LoadDefinition(TEXT("NormalRoom"));
-	if (!TestNotNull(TEXT("第二层支撑房间"), Game.Place(Room, FIntVector(0, 1, 1), 1, Color, 3, Reason))
-		|| !TestNotNull(TEXT("第三层支撑房间"), Game.Place(Room, FIntVector(0, 1, 2), 1, Color, 3, Reason)))
+	if (!TestNotNull(TEXT("第二层支撑房间"), Game.Place(Room, FIntVector(0, 1, 1), 1, Color, 0, Reason))
+		|| !TestNotNull(TEXT("第三层支撑房间"), Game.Place(Room, FIntVector(0, 1, 2), 1, Color, 0, Reason)))
 	{ AddError(Reason.ToString()); return false; }
 	auto* UpperArcher = Game.Place(ArcherDefinition, UpperArcherCell, 1, Color, 3, Reason);
 	if (!TestNotNull(TEXT("同列上层箭塔"), UpperArcher)) { AddError(Reason.ToString()); return false; }
@@ -272,19 +271,19 @@ bool FCastleBalloonCombatTest::RunTest(const FString& Parameters)
 	const TCHAR* HitCases[] = {TEXT("高空"), TEXT("低空"), TEXT("水平圆周上的高空")};
 	for (int32 Index = 0; Index < UE_ARRAY_COUNT(HitCases); ++Index)
 	{
-		TestEqual(FString::Printf(TEXT("%s敌人落地时扣 4 点生命"), HitCases[Index]), Game.Vital(Enemies[Index]).Health, 996.0f);
-		TestEqual(FString::Printf(TEXT("%s敌人落地时减速 4%%"), HitCases[Index]), Game.Vital(Enemies[Index]).SupportMovementMultiplier, 0.96f);
+		TestEqual(FString::Printf(TEXT("%s敌人落地时扣 8 点生命"), HitCases[Index]), Game.Vital(Enemies[Index]).Health, 992.0f);
+		TestEqual(FString::Printf(TEXT("%s敌人落地时减速 8%%"), HitCases[Index]), Game.Vital(Enemies[Index]).SupportMovementMultiplier, 0.92f);
 	}
 	TestEqual(TEXT("同高圆外敌人无伤害"), Game.Vital(Enemies[3]).Health, 1000.0f);
 	TestEqual(TEXT("同高圆外敌人无减速"), Game.Vital(Enemies[3]).SupportMovementMultiplier, 1.0f);
-	TestTrue(TEXT("黄气球按 4×2 给箭塔提速 8%"), FMath::IsNearlyEqual(Game.Support->GetArcherRateMultiplier(*Archer), 1.08f));
+	TestTrue(TEXT("黄气球按双格词条总和 给箭塔提速 8%"), FMath::IsNearlyEqual(Game.Support->GetArcherRateMultiplier(*Archer), 1.08f));
 	TestEqual(TEXT("同列上层箭塔不获得射速增益"), Game.Support->GetArcherRateMultiplier(*UpperArcher), 1.0f);
 	TestEqual(TEXT("黄色不增加箭塔伤害"), Game.Support->GetTowerDamageMultiplier(*Archer), 1.0f);
 	Game.World->TimeSeconds = LandedAt + 4.99;
 	Game.Support->Tick(0.0f);
 	for (int32 Index = 0; Index < UE_ARRAY_COUNT(HitCases); ++Index)
 	{
-		TestEqual(FString::Printf(TEXT("%s敌人的减速未满 5 秒仍有效"), HitCases[Index]), Game.Vital(Enemies[Index]).SupportMovementMultiplier, 0.96f);
+		TestEqual(FString::Printf(TEXT("%s敌人的减速未满 5 秒仍有效"), HitCases[Index]), Game.Vital(Enemies[Index]).SupportMovementMultiplier, 0.92f);
 	}
 	Game.World->TimeSeconds = LandedAt + 5.0;
 	Game.Support->Tick(0.0f);
@@ -350,32 +349,34 @@ bool FCastleHiveChainTest::RunTest(const FString& Parameters)
 	FFixture Game;
 	FText Reason;
 	const auto Color = ECastleTileColor::Red;
-	if (!TestTrue(TEXT("生成直线房间链棋盘"), Game.Ground(8, 3, Color, Reason))) { return false; }
-	auto* Hive = Game.Place(LoadDefinition(TEXT("BeeHive")), FIntVector(0, 0, 0), 3, Color, 8, Reason);
-	if (!TestNotNull(TEXT("32 只的三级主巢"), Hive)) { AddError(Reason.ToString()); return false; }
-	auto* Room = LoadDefinition(TEXT("NormalRoom"));
-	const int32 Digits[] = {8, 7, 6, 4, 5};
-	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Digits); ++Index)
-	{
-		if (!TestNotNull(TEXT("同色链路使用正式普通房间"), Game.Place(Room, FIntVector(Index + 2, 0, 0), 1, Color, Digits[Index], Reason)))
-		{ AddError(Reason.ToString()); return false; }
-	}
+	// 两座相邻备用巢的距离相同，另一个备用巢需要经过普通房；蓝色蜂巢即使贴主巢也不会参与。
+	const FIntVector BlueCell(2, 1, 0);
+	if (!TestTrue(TEXT("生成带异色支路的棋盘"), Game.Ground(8, 4, Color, Reason, 3, BlueCell))) { return false; }
+	auto* Definition = LoadDefinition(TEXT("BeeHive"));
+	auto* Hive = Game.Place(Definition, FIntVector(0, 0, 0), 3, Color, 4, Reason);
+	if (!TestNotNull(TEXT("16 只的三级主巢"), Hive)
+		|| !TestNotNull(TEXT("同跳数坐标较大的备用巢"), Game.Place(Definition, FIntVector(2, 0, 0), 1, Color, 3, Reason))
+		|| !TestNotNull(TEXT("同跳数坐标较小的备用巢"), Game.Place(Definition, FIntVector(0, 2, 0), 1, Color, 2, Reason))
+		|| !TestNotNull(TEXT("同色普通房桥接"), Game.Place(LoadDefinition(TEXT("NormalRoom")), FIntVector(3, 0, 0), 1, Color, 0, Reason))
+		|| !TestNotNull(TEXT("远端备用巢"), Game.Place(Definition, FIntVector(4, 0, 0), 1, Color, 5, Reason))
+		|| !TestNotNull(TEXT("异色蜂巢支路"), Game.Place(Definition, BlueCell, 1, ECastleTileColor::Blue, 4, Reason)))
+	{ AddError(Reason.ToString()); return false; }
 	TArray<FCastleMassUnitHandle> Enemies;
 	const FVector Target = Hive->GetActorLocation() + FVector(600, 0, 650);
 	if (!Game.Enemies({FTransform(Target)}, Enemies, Reason) || !Game.Support->QueueLaunch(*Hive)) { return false; }
 	Game.Support->Tick(0.5f);
-	TestEqual(TEXT("主巢首次只出 32 只"), Game.BeeCounts(), TArray<int32>({32}));
+	TestEqual(TEXT("主巢首次只出四格合计 16 只"), Game.BeeCounts(), TArray<int32>({16}));
 	Game.Support->Tick(10.0f);
-	TestEqual(TEXT("到时开始返航，但返航途中没有备用蜂群"), Game.BeeCounts(), TArray<int32>({32}));
+	TestEqual(TEXT("主巢返航途中没有备用蜂群"), Game.BeeCounts(), TArray<int32>({16}));
 	Game.Support->Tick(1.0f);
-	TestEqual(TEXT("主巢真正返回才出动 8 只"), Game.BeeCounts(), TArray<int32>({8}));
+	TestEqual(TEXT("主巢全返后先出动同跳数坐标较小的备用巢"), Game.BeeCounts(), TArray<int32>({2}));
 	Game.Vital(Enemies[0]).Health = 0.0f;
 	Game.Support->Tick(1.0f);
-	TestEqual(TEXT("8 返回后出动 7 只"), Game.BeeCounts(), TArray<int32>({7}));
+	TestEqual(TEXT("随后出动同跳数坐标较大的备用巢"), Game.BeeCounts(), TArray<int32>({3}));
 	Game.Support->Tick(1.0f);
-	TestEqual(TEXT("7 返回后出动 6 只"), Game.BeeCounts(), TArray<int32>({6}));
+	TestEqual(TEXT("再出动由普通房接通的远端备用巢"), Game.BeeCounts(), TArray<int32>({5}));
 	Game.Support->Tick(1.0f);
-	TestTrue(TEXT("4 打断链路，之后的 5 也不出蜂"), Game.BeeCounts().IsEmpty());
+	TestTrue(TEXT("异色支路始终不出蜂"), Game.BeeCounts().IsEmpty());
 	return true;
 }
 
@@ -390,11 +391,13 @@ bool FCastleAirdropAmmunitionTest::RunTest(const FString& Parameters)
 	const auto Red = ECastleTileColor::Red;
 	if (!TestTrue(TEXT("建立测试地面"), Game.Ground(7, 4, Red, Reason))) { return false; }
 	auto* Tower = Game.Place(LoadDefinition(TEXT("BalloonTower")), FIntVector(0, 0, 0), 3, Red, 4, Reason);
-	auto* Storage = Game.Place(LoadDefinition(TEXT("NormalRoom")), FIntVector(2, 0, 0), 1, Red, 4, Reason);
+	auto* Storage = Game.Place(LoadDefinition(TEXT("NormalRoom")), FIntVector(2, 0, 0), 1, Red, 0, Reason);
+	auto* Archer = Game.Place(LoadDefinition(TEXT("ArcherTower")), FIntVector(1, 2, 0), 1, Red, 5, Reason);
 	auto* Cannon = Game.Place(LoadDefinition(TEXT("CannonTower")), FIntVector(3, 0, 0), 2, Red, 4, Reason);
 	auto* Shield = Game.Place(LoadDefinition(TEXT("ShieldTower")), FIntVector(0, 2, 0), 1, Red, 5, Reason);
 	if (!TestNotNull(TEXT("三级红色空投"), Tower) || !TestNotNull(TEXT("只把弹药库贴空投塔"), Storage)
-		|| !TestNotNull(TEXT("炮塔离空投塔两格"), Cannon) || !TestNotNull(TEXT("范围内盾塔"), Shield)) { AddError(Reason.ToString()); return false; }
+		|| !TestNotNull(TEXT("炮塔离空投塔两格"), Cannon) || !TestNotNull(TEXT("范围内盾塔"), Shield)
+		|| !TestNotNull(TEXT("紧邻的传说箭塔"), Archer)) { AddError(Reason.ToString()); return false; }
 	TArray<FCastleMassUnitHandle> Enemies;
 	const FVector Target = Game.Board->GetGridWorldLocation(FIntVector(0, 0, 0)) + FVector(0, 0, 410);
 	if (!Game.Enemies({FTransform(Target)}, Enemies, Reason) || !Game.Support->QueueLaunch(*Tower)) { return false; }
@@ -402,8 +405,11 @@ bool FCastleAirdropAmmunitionTest::RunTest(const FString& Parameters)
 	uint64 Id = 0;
 	FVector Location;
 	if (!Game.Support->FindBalloonTarget(Target, Id, Location) || !Game.Support->PopBalloon(Id)) { return false; }
+	// 普通房可入弹药库，词条折半为零时应只留下日志，传说箭塔仍正常从落点发射。
+	AddExpectedMessagePlain(TEXT("词条值折半为 0，跳过落点协击"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 	Game.Support->Tick(3.0f);
-	TestEqual(TEXT("仍按卡面 4 结算基础伤害"), Game.Vital(Enemies[0]).Health, 996.0f);
+	TestEqual(TEXT("按四格词条总和 16 结算基础伤害"), Game.Vital(Enemies[0]).Health, 984.0f);
+	TestEqual(TEXT("按四格词条总和减速 16%"), Game.Vital(Enemies[0]).SupportMovementMultiplier, 0.84f);
 	TestTrue(TEXT("范围内防御塔取得四格总和 16% 的红色增伤"), FMath::IsNearlyEqual(Game.Support->GetTowerDamageMultiplier(*Shield), 1.16f));
 	TestEqual(TEXT("范围外炮塔无红色增伤"), Game.Support->GetTowerDamageMultiplier(*Cannon), 1.0f);
 	FMassEntityManager& Manager = Game.Manager();
@@ -422,12 +428,12 @@ bool FCastleAirdropAmmunitionTest::RunTest(const FString& Parameters)
 		for (FMassExecutionContext::FEntityIterator It = Chunk.CreateEntityIterator(); It; ++It)
 		{
 			++Shots;
-			TestEqual(TEXT("4 号弹药库精确提供一发 2 点炮击，不用炮塔总和"), ShotsData[It].Damage, 2.0f);
-			TestTrue(TEXT("炮弹从气球落点而非炮塔处生成"), FVector::DistSquared2D(Positions[It].GetTransform().GetLocation(), Location) < 1.0);
-			TestTrue(TEXT("炮弹锁定目标敌人"), Targets[It].Target == Enemies[0].Entity);
+			TestEqual(TEXT("传说箭塔 5 点词条折半取整为 2 点协击伤害"), ShotsData[It].Damage, 2.0f);
+			TestTrue(TEXT("协击从气球落点而非炮塔处生成"), FVector::DistSquared2D(Positions[It].GetTransform().GetLocation(), Location) < 1.0);
+			TestTrue(TEXT("协击锁定目标敌人"), Targets[It].Target == Enemies[0].Entity);
 		}
 	});
-	TestEqual(TEXT("同座弹药库只发一枚炮弹"), Shots, 1);
+	TestEqual(TEXT("只产生传说箭塔的一枚协击投射物"), Shots, 1);
 	return true;
 }
 
