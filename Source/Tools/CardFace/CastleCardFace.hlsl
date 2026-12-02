@@ -104,4 +104,13 @@ float glint = exp(-abs(bandCoord) * 58.0);
 float3 iridescent = 0.54 + 0.42 * cos((bandCoord * 2.3 + tilt.x * 0.19 + tilt.y * 0.20 + float3(0.03, 0.35, 0.64)) * 6.283185);
 float3 foilColor = lerp(lerp(float3(0.91, 0.58, 0.24), iridescent, 0.71), float3(1.0, 0.98, 0.83), 0.46 * glint);
 color = lerp(color, foilColor, saturate(foilMask * foil * (0.29 + 0.95 * band + 0.18 * glint)));
+// 词条角标和外圈使用同一稀有度色，普通房的 A 为零，继续显示完整玩法色漆面。
+float rarityRail = 1.0 - smoothstep(0.007, 0.013, abs(edge + 0.024));
+float firstBadge = Shape.RoundedRect(p - float2(-0.386, -0.550), float2(0.071, 0.098), 0.022);
+float secondBadge = Shape.RoundedRect(p - float2(0.338, 0.538), float2(0.071, 0.098), 0.022);
+float badgeEdge = min(firstBadge, secondBadge);
+float badgeCenter = (1.0 - smoothstep(-0.012, -0.003, badgeEdge)) * RarityColor.a;
+float badgeBorder = (1.0 - smoothstep(0.003, 0.009, abs(badgeEdge))) * RarityColor.a;
+color = lerp(color, float3(0.024, 0.030, 0.047), badgeCenter * 0.72);
+color = lerp(color, RarityColor.rgb, max(rarityRail * RarityColor.a, badgeBorder));
 return float4(saturate(color), opacity);
