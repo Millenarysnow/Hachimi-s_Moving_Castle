@@ -159,6 +159,7 @@ bool FCastleGachaConstructionTest::RunTest(const FString& Parameters)
 	if (!Board || !Pool) { return false; }
 	Board->BuildingDefinitions = Pool->BuildingDefinitions;
 	Board->StandaloneRoomLimit = 1;
+	Board->GridSize = FIntVector(1, 1, 2);
 	auto* Economy = NewObject<UCastleEconomyComponent>();
 	auto* Gacha = NewObject<UCastleGachaComponent>();
 	FText Reason;
@@ -201,6 +202,7 @@ bool FCastleDirectorFoundationTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("超出上限的回血成功且封顶"), Tower->ApplyHealing(50.0f));
 	TestEqual(TEXT("生命不超过最大值"), Tower->CurrentHealth, 100.0f);
 	TestEqual(TEXT("过量回血不增加攻击次数"), Tower->AttackCount, AttackCountBeforeHealing);
+	AddExpectedError(TEXT("回血量必须是有限非负数"), EAutomationExpectedErrorFlags::Contains, 2);
 	TestFalse(TEXT("负回血拒绝"), Tower->ApplyHealing(-1.0f));
 	TestFalse(TEXT("非有限回血拒绝"), Tower->ApplyHealing(std::numeric_limits<float>::infinity()));
 	TestEqual(TEXT("失败回血保留生命"), Tower->CurrentHealth, 100.0f);
@@ -212,6 +214,7 @@ bool FCastleDirectorFoundationTest::RunTest(const FString& Parameters)
 	Config->SkyIslandWeights = LoadObject<UCastleSkyIslandWeightsDataAsset>(nullptr,
 		TEXT("/Game/MovingCastle/Data/SkyIslands/DA_SkyIslandWeights.DA_SkyIslandWeights"));
 	if (!TestNotNull(TEXT("加载正式空岛权重资产"), Config->SkyIslandWeights.Get())) { return false; }
+	AddExpectedError(TEXT("字段 NodePortalSystem 值 None 无效"), EAutomationExpectedErrorFlags::Contains, 1);
 	TestFalse(TEXT("缺失资产和界面配置拒绝启动"), Config->ValidateConfig(Reason));
 	// 后续校验使用真实的 Niagara 圆环，保证用户参数也经过导演配置校验。
 	Config->NodePortalSystem = LoadObject<UNiagaraSystem>(nullptr,
@@ -224,6 +227,7 @@ bool FCastleDirectorFoundationTest::RunTest(const FString& Parameters)
 	Config->TowerUpgradeRewardWidgetClass = UCastleTowerUpgradeRewardWidget::StaticClass();
 	Config->WildcardRoomPickerClass = UCastleWildcardRoomPickerWidget::StaticClass();
 	Config->NodeLabelWidgetClass = nullptr;
+	AddExpectedError(TEXT("字段 NodeLabelWidgetClass 值 None 无效"), EAutomationExpectedErrorFlags::Contains, 1);
 	TestFalse(TEXT("缺少NodeLabelWidgetClass拒绝启动"), Config->ValidateConfig(Reason));
 	Config->NodeLabelWidgetClass = UCastleDirectorNodeLabelWidget::StaticClass();
 	AddExpectedError(TEXT("字段 CombatConfig 值 None 无效"), EAutomationExpectedErrorFlags::Contains, 1);
@@ -231,6 +235,7 @@ bool FCastleDirectorFoundationTest::RunTest(const FString& Parameters)
 	Config->CombatConfig = LoadObject<UCastleCombatConfigDataAsset>(nullptr, TEXT("/Game/MovingCastle/Data/Combat/DA_CombatConfig.DA_CombatConfig"));
 	TestTrue(TEXT("完整有效配置通过校验"), Config->ValidateConfig(Reason));
 	Config->NodeCountMin = 1;
+	AddExpectedError(TEXT("字段 NodeCountMin/NodeCountMax 值 1/3 无效"), EAutomationExpectedErrorFlags::Contains, 1);
 	TestFalse(TEXT("非法节点范围拒绝启动"), Config->ValidateConfig(Reason));
 	TestTrue(TEXT("配置错误明确写出字段名"), Reason.ToString().Contains(TEXT("NodeCountMin/NodeCountMax")));
 	Config->NodeCountMin = 2;

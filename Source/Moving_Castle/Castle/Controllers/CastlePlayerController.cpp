@@ -1164,7 +1164,13 @@ void ACastlePlayerController::RefreshModalInput(const bool bForceRefresh)
 	if (bExternalModal)
 	{
 		// 强制关闭背包时也走归还入口，关闭失败时保留会话与光标数据。
-		if (IsInventoryOpen()) { CloseInventory(); }
+		if (IsInventoryOpen())
+		{
+			auto* HUD = GetHUD<ACastleHUD>();
+			FText Reason;
+			if (HUD->GetInventoryWidget()->CloseInventory(Reason)) { HUD->UpdateOverlayVisibility(); }
+			else { ShowDirectorMessage(Reason); }
+		}
 		if (Gacha->IsGachaOpen()) { Gacha->CloseGacha(); }
 	}
 	const bool bHigherModalOpen = Gacha->IsGachaOpen() || IsInventoryOpen() || bExternalModal;
