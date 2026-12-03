@@ -56,7 +56,7 @@
 | `CastleSpendGold 100` | 金额为非负整数，且余额足够。需要项目玩家控制器 | 扣减金币，屏幕显示新余额或金币不足。 |
 | `Castle.Items.UI` | 非 Shipping。需要本地玩家视口、唯一棋盘与背包、徽章子系统 | 挂载徽章栏及替换界面。正式 HUD 已包含这些控件时会在日志提示已挂载。 |
 | `Castle.Items.Fill` | 非 Shipping。需要唯一棋盘、背包和棋盘房间定义 | 每类每色发放一张一级验收牌，日志显示背包总数和存储区张数。 |
-| `Castle.Items.Group 10` | 非 Shipping。编号 `1`～`26`，需要本地城堡玩家控制器、唯一棋盘及背包、对应房间组资产。自定义项需在没有其他模态界面时运行 | 直接发放项优先入主栏，其余进入临时栏，屏幕和日志显示结果。自定义项打开原有属性选择弹窗，确认后入包。编号、资产或发放条件不合法时输出 Error。 |
+| `Castle.Items.Group 10` | 非 Shipping。编号 `1`～`26`，需要本地城堡玩家控制器、唯一棋盘及背包、对应房间组资产。自定义项需在没有其他模态界面时运行 | 直接发放项按规则堆叠进入快捷栏或存储区，屏幕和日志显示结果。自定义项打开原有属性选择弹窗，确认后入包。编号、资产或发放条件不合法时输出 Error。 |
 | `Castle.Items.Badge 1` | 非 Shipping。编号 `1`～`25`，需要徽章子系统及配置完整的对应资产 | 发放指定徽章，栏位满时进入替换流程。徽章栏和替换弹窗展示对应的图标与效果摘要。日志记录发放、待替换或失败原因。 |
 | `Castle.Items.Remove 1` | 非 Shipping。槽位从 `1` 到 `10`，需要唯一棋盘和背包 | 从指定快捷栏槽位消费一张卡，失败原因写入日志。 |
 | `Castle.Items.ResetBadges` | 非 Shipping。需要当前 GameInstance 的徽章子系统 | 清空已持有徽章和待替换徽章，刷新徽章栏。 |
@@ -169,9 +169,8 @@
 | `-NavigationDemoAutomation` | 加载 `L_NPCNavigationDemo` 时保持初始场景，关闭演示就绪后的自动合并计时，让自动化测试控制合并时机。 |
 | `-MergeDemoCapture` | 运行 `BuildingMergeDemo` 地图并开启渲染。请求 25 张逐帧截图，写入 `Saved/Tests/BuildingMergeVisual/`，结束后进程退出。 |
 | `-HachimisV4Capture` | 开启渲染并加载空棋盘的 `TestMap1`。运行 `MovingCastle.Castle.PCG.HachimisV4.StackInterfaces` 时捕获场景图，输出到 `Saved/HachimisV4/`。 |
-| `-CastleCardScreenshots` | 使用真实 RHI 运行 `MovingCastle.Shop.CardPresentation`。测试加载 `MainMap`，把普通牌面与镭射牌面截图写入 `Saved/CardFace/`。 |
 
-实现见 [导航演示](Source/Moving_Castle/Units/Navigation/Demo/CastleNavigationDemo.cpp)、[合并演示](Source/Moving_Castle/Components/Animation/Demo/BuildingMergeDemo.cpp)、[V4 堆叠测试](Source/Moving_Castle/Castle/PCG/HachimisV4/CastleHachimisV4NavigationTests.cpp)和[商店卡牌测试](Source/Moving_Castle/Castle/UI/Cards/Tests/CastleShopCardRenderingTests.cpp)。
+实现见 [导航演示](Source/Moving_Castle/Units/Navigation/Demo/CastleNavigationDemo.cpp)、[合并演示](Source/Moving_Castle/Components/Animation/Demo/BuildingMergeDemo.cpp)、[V4 堆叠测试](Source/Moving_Castle/Castle/PCG/HachimisV4/CastleHachimisV4NavigationTests.cpp)和[抽卡表现测试](Source/Moving_Castle/Castle/UI/Cards/Tests/CastleShopCardRenderingTests.cpp)。
 
 在项目根目录的 PowerShell 可运行以下只读资产校验。校验通过会在 `LogHachimisV4Bind` 输出已检查的装配、蓝图和网格数量。末尾加 `-Shield` 可检查盾塔批次。见 [V4 绑定校验 Commandlet](Source/Moving_Castle/Castle/PCG/HachimisV4/HachimisV4BindCommandlet.cpp)。
 
