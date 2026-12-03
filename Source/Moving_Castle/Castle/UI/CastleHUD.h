@@ -44,7 +44,7 @@ public:
 
 protected:
 	/** 构造时绑定正式 WBP 类；没有原生替代布局。 */
-	UPROPERTY()
+	UPROPERTY(VisibleDefaultsOnly, Category = "界面资产")
 	TSubclassOf<UCastleBuildBarWidget> BuildBarWidgetClass;
 
 	/** 随 HUD 一起销毁的建造栏实例。 */
@@ -59,13 +59,13 @@ protected:
 	TObjectPtr<UCastleEconomyHUDWidget> EconomyWidget;
 
 	/** 商店 WBP 类与覆盖层实例；加载失败或绑定无效直接报错，不回退动态拼树。 */
-	UPROPERTY()
+	UPROPERTY(VisibleDefaultsOnly, Category = "界面资产")
 	TSubclassOf<UCastleGachaWidget> GachaWidgetClass;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UCastleGachaWidget> GachaWidget;
 
-	UPROPERTY()
+	UPROPERTY(VisibleDefaultsOnly, Category = "界面资产")
 	TSubclassOf<UCastleInventoryWidget> InventoryWidgetClass;
 
 	UPROPERTY(Transient)

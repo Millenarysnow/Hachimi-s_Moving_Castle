@@ -56,8 +56,6 @@ private:
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UCastleInventorySlotWidget> CursorCard;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UCastleCardDetailWidget> CardDetail;
 
-	/** 生成类由发布脚本写入 WBP 默认值，Cook 可随该窗口触达槽位包。 */
-	UPROPERTY(EditDefaultsOnly, Category = "背包") TSubclassOf<UCastleInventorySlotWidget> InventorySlotClass;
 	UPROPERTY(Transient) TObjectPtr<UCastleBackpackComponent> Backpack;
 	UPROPERTY(Transient) TObjectPtr<UCastleInventorySession> Session;
 	UPROPERTY(Transient) TArray<TObjectPtr<UCastleInventorySlotWidget>> HotbarWidgets;

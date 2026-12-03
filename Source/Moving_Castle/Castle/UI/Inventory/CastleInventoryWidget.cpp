@@ -18,10 +18,10 @@
 
 bool UCastleInventoryWidget::ValidatePresentation() const
 {
-	if (StorageScroll && StorageGrid && HotbarGrid && CloseButton && CursorCard && CardDetail && InventorySlotClass
-		&& CastleHUDControls::HasHUDKitBrush(Backdrop, TEXT("Panel_Ink"))
+	if (StorageScroll && StorageGrid && HotbarGrid && CloseButton && CursorCard && CardDetail
+		&& CastleHUDControls::HasHUDKitBrush(Backdrop, TEXT("Panel_Ink"), 16, 160, 80)
 		&& CastleHUDControls::HasHUDFont(StatusText) && CursorCard->ValidatePresentation() && CardDetail->ValidatePresentation()
-		&& CursorCard->GetClass() == InventorySlotClass.Get() && Cast<UCanvasPanelSlot>(CursorCard->Slot) && Cast<UCanvasPanelSlot>(CardDetail->Slot))
+		&& Cast<UCanvasPanelSlot>(CursorCard->Slot) && Cast<UCanvasPanelSlot>(CardDetail->Slot))
 	{
 		return true;
 	}
@@ -88,7 +88,7 @@ bool UCastleInventoryWidget::BuildSlots(const FCastleInventoryState& State)
 		// 行数收缩时先复用折叠的子槽，避免拖放或合并时反复分配 Widget。
 		for (int32 Index = Widgets.Num(); Index < ActiveSlots; ++Index)
 		{
-			auto* Widget = CreateWidget<UCastleInventorySlotWidget>(GetOwningPlayer(), InventorySlotClass);
+			auto* Widget = CreateWidget<UCastleInventorySlotWidget>(GetOwningPlayer(), CursorCard->GetClass());
 			if (!Widget || !Widget->ValidatePresentation())
 			{
 				UE_LOG(LogMoving_Castle, Error, TEXT("背包 %s 无法创建有效槽位 %d，存储区=%d。"), *GetClass()->GetPathName(), Index + 1, bStorage);

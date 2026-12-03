@@ -22,8 +22,8 @@ bool UCastleGachaWidget::ValidatePresentation() const
 {
 	const bool bBound = SingleButton && TenButton && CloseButton && BottomCloseButton && FoilButton && PeekButton
 		&& DrawControls && ResultsGrid && SingleResult && CardDetail && CardDetail->ValidatePresentation()
-		&& CastleHUDControls::HasHUDKitBrush(HeaderBg, TEXT("Panel_Ink"))
-		&& CastleHUDControls::HasHUDKitBrush(ControlsBg, TEXT("Panel_Tray"))
+		&& CastleHUDControls::HasHUDKitBrush(HeaderBg, TEXT("Panel_Ink"), 16, 160, 80)
+		&& CastleHUDControls::HasHUDKitBrush(ControlsBg, TEXT("Panel_Tray"), 16, 160, 80)
 		&& CastleHUDControls::HasHUDKitBrush(PeekIcon, TEXT("Icon_peek"));
 	if (bBound)
 	{
