@@ -135,7 +135,7 @@ bool ACastleRestSkyIsland::OnInitializeIsland(const FCastleSkyIslandContext& Con
 	};
 	if (!ConfigureStation(*HealStation, INVTEXT("免费气球回血"))
 		|| !ConfigureStation(*GoldStation, INVTEXT("免费金币"))
-		|| !ConfigureStation(*ShopStation, INVTEXT("免费换批房间商店")))
+		|| !ConfigureStation(*ShopStation, INVTEXT("免费抽卡（单抽×1）")))
 	{
 		OutReason = INVTEXT("休息空岛台座无法创建领取后的灰色材质。");
 		UE_LOG(LogMoving_Castle, Error, TEXT("休息空岛 %s：%s"), *GetPathName(), *OutReason.ToString());
@@ -190,7 +190,7 @@ bool ACastleRestSkyIsland::ClaimStation(const UCastleRestSkyIslandStation& Stati
 		OutReason = INVTEXT("房间商店台或导演上下文无效。");
 		return false;
 	}
-	if (!RequestOpenTemporaryRoomShop(OutReason)) { return false; }
-	OutMessage = INVTEXT("房间商店已免费换批并打开。");
+	if (!RequestFreeGacha(OutReason)) { return false; }
+	OutMessage = INVTEXT("已获得 1 次免费单抽，未用次数可带回主塔。");
 	return true;
 }

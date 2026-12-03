@@ -132,7 +132,6 @@ private:
 	friend class UCastleDirectorSubsystem;
 	friend class UCastleInventorySession;
 	friend class UCastleGachaComponent;
-	friend class UCastleShopComponent;
 	friend struct FCastleInventoryTestAccess;
 
 	struct FPreparedSelfOrbitingRound

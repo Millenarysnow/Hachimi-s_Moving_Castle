@@ -45,7 +45,7 @@ namespace CastleCannonPlayerInputTests
 			}
 			if (Stage==2 || Stage==5)
 			{
-				if (!Test->TestEqual(TEXT("数字键选中真实背包首槽"),Controller->GetSelectedBackpackIndex(),0)) { Cleanup(); return true; }
+				if (!Test->TestEqual(TEXT("数字键选中真实背包首槽"),Controller->GetSelectedHotbarIndex(),0)) { Cleanup(); return true; }
 				// 炮塔放置和后续合成均走玩家当前预设的世界主交互键。
 				Press(Controller->GetPrimaryPlaceInteractKey()); ++Stage; return false;
 			}

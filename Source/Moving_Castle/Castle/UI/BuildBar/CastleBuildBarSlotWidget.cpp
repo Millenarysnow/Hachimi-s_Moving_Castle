@@ -18,7 +18,7 @@ bool UCastleBuildBarSlotWidget::ValidatePresentation() const
 	if (!CastleHUDCardArt::ValidateFrames(CardFrames) || !CastleHUDCardArt::ValidateThumbs(CardThumbs)
 		|| !CastleHUDControls::HasHUDKitBrush(EmptyFrame, TEXT("Card_Empty"))
 		|| !CastleHUDControls::HasHUDKitBrush(SelectedFrame, TEXT("Card_Selected"))
-		|| !CastleHUDControls::HasHUDFont(CardStats))
+		|| !CastleHUDControls::HasHUDFont(CardStats) || !CastleHUDControls::HasHUDFont(StackCountText))
 	{
 		UE_LOG(LogMoving_Castle, Error, TEXT("建造槽位 WBP %s 的卡框、Thumb 切图或标签字体无效。"), *GetClass()->GetPathName());
 		return false;
@@ -26,7 +26,7 @@ bool UCastleBuildBarSlotWidget::ValidatePresentation() const
 	return true;
 }
 
-bool UCastleBuildBarSlotWidget::SetCard(const FCastleBuildingDescriptor* Card)
+bool UCastleBuildBarSlotWidget::SetCard(const FCastleBuildingDescriptor* Card, const int32 Count)
 {
 	if (!ValidatePresentation())
 	{
@@ -72,6 +72,8 @@ bool UCastleBuildBarSlotWidget::SetCard(const FCastleBuildingDescriptor* Card)
 	CardFrames->SetVisibility(FilledVisibility);
 	CardThumbs->SetVisibility(FilledVisibility);
 	CardStats->SetVisibility(FilledVisibility);
+	StackCountText->SetText(Card && Count > 1 ? FText::AsNumber(Count) : FText::GetEmpty());
+	StackCountText->SetVisibility(Card && Count > 1 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	EmptyFrame->SetVisibility(bHasCard ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	return true;
 }

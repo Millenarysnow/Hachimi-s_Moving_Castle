@@ -16,7 +16,7 @@
 #include "Castle/PCG/HachimisV4/CastleHachimisV4Layout.h"
 #include "Castle/SkyIslands/CastleSkyIslandBase.h"
 #include "Castle/Controllers/CastlePlayerController.h"
-#include "Castle/Components/CastleShopComponent.h"
+#include "Castle/Components/CastleGachaComponent.h"
 #include "Castle/Components/CastleMainTowerComponent.h"
 #include "Castle/Components/CastleEconomyComponent.h"
 #include "Castle/Components/CastleBackpackComponent.h"
@@ -399,7 +399,7 @@ public:
 			}
 			FText GateReason;
 			Test->TestFalse(TEXT("战斗编辑门控关闭"), Director->IsEditingAllowed(GateReason));
-			Test->TestFalse(TEXT("战斗阶段仍限制打开普通商店"), Director->IsShopAccessAllowed(GateReason));
+			Test->TestFalse(TEXT("战斗阶段仍限制打开普通商店"), Director->IsGachaAccessAllowed(GateReason));
 			Test->TestFalse(TEXT("战斗保持飞行输入"), Director->Controller->IsMoveInputIgnored());
 			Stage = 5;
 			return false;
@@ -414,7 +414,7 @@ public:
 			if (Director->ClearedSteps == 5)
 			{
 				Test->TestEqual(TEXT("精英胜利自动进入下一步编辑"), Director->GetPhase(), ECastleDirectorPhase::Editing);
-				Test->TestFalse(TEXT("精英胜利未打开商店"), Director->Controller->GetShop()->IsShopOpen());
+				Test->TestTrue(TEXT("精英胜利自动打开抽卡"), Director->Controller->GetGacha()->IsGachaOpen());
 				Test->TestEqual(TEXT("精英奖励发放基础金币"), Director->Controller->GetEconomy()->GetGold() - EliteGoldBefore,
 					Director->Config->RewardGold);
 				Test->TestEqual(TEXT("精英奖励恢复本场损伤"), Director->Tower->CurrentHealth, Director->Tower->MaxHealth);
@@ -499,15 +499,16 @@ public:
 			}
 			if (Director->ClearedSteps == 6)
 			{
-				Test->TestFalse(TEXT("复制奖励在编辑阶段保持商店关闭"), Director->Controller->GetShop()->IsShopOpen());
+				Test->TestTrue(TEXT("复制奖励后自动打开抽卡"), Director->Controller->GetGacha()->IsGachaOpen());
 				Test->TestEqual(TEXT("复制不改变金币"), Director->Controller->GetEconomy()->GetGold(), Gold);
 				Test->TestEqual(TEXT("点击第三项的复制卡实际入包"),
 					Board->PrototypeBackpack->GetItemCount() - BeforeCards,
 					static_cast<int64>(Director->GetCopyRewardCardCount()));
 				Test->TestTrue(TEXT("复制后给出中文获卡提示"), Director->GetStatusMessage().ToString().Contains(TEXT("复制获得")));
 				Test->TestFalse(TEXT("关闭三选一后移动恢复"), Director->Controller->IsMoveInputIgnored());
-				Director->Controller->ToggleShop();
-				Test->TestTrue(TEXT("普通商店仍可手动打开"), Director->Controller->GetShop()->IsShopOpen());
+				Director->Controller->GetGacha()->CloseGacha();
+				Director->Controller->OpenGacha();
+				Test->TestTrue(TEXT("普通商店仍可手动打开"), Director->Controller->GetGacha()->IsGachaOpen());
 			}
 			Stage = Director->ClearedSteps < 6 ? 4 : 6;
 			return false;

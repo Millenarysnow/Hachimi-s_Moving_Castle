@@ -9,7 +9,7 @@
 #include "CastleBackpackComponent.h"
 #include "CastleBoard.h"
 #include "CastlePlayerController.h"
-#include "CastleShopComponent.h"
+#include "CastleGachaComponent.h"
 #include "Components/Image.h"
 #include "Components/TextBlock.h"
 #include "Components/WidgetSwitcher.h"
@@ -54,7 +54,7 @@ namespace
 				return true;
 			}
 			UCastleBackpackComponent& Backpack = *Board->PrototypeBackpack;
-			UCastleShopComponent& Shop = *Controller->GetShop();
+			UCastleGachaComponent& Shop = *Controller->GetGacha();
 			if (!bPreparedInventory)
 			{
 				if (!Test.TestEqual(TEXT("MainMap 开局有五张牌"), Backpack.GetItemCount(), int64{5})) { return true; }
@@ -63,7 +63,7 @@ namespace
 				return false;
 			}
 			const FStep& Previous = Steps[NextStep];
-			if (!Test.TestEqual(Previous.Description, Controller->GetSelectedBackpackIndex(), Previous.ExpectedSlot)
+			if (!Test.TestEqual(Previous.Description, Controller->GetSelectedHotbarIndex(), Previous.ExpectedSlot)
 				|| !CheckPresentation(*World, Backpack.GetItems(), Previous)
 				|| !Test.TestTrue(TEXT("输入步骤期间保持指定操作模式"), Controller->GetControlMode() == ExpectedMode))
 			{
@@ -94,8 +94,8 @@ namespace
 				{
 					// 刻意在 PlayerInput 消费滚轮前关店，复现同帧由模态输入切回游戏的边界。
 					bActionSucceeded = Test.TestTrue(TEXT("滚轮入队前商店拥有模态输入"),
-						Shop.IsShopOpen() && Controller->IsModalInputActive());
-					Shop.CloseShop();
+						Shop.IsGachaOpen() && Controller->IsModalInputActive());
+					Shop.CloseGacha();
 					bActionSucceeded &= Test.TestFalse(TEXT("关闭商店后恢复游戏输入"), Controller->IsModalInputActive());
 				}
 				break;
@@ -152,7 +152,8 @@ namespace
 			{
 				// 直接走正式奖励开店事务，令商店组件驱动实际模态输入；不要求测试等待完整战斗波次。
 				FText Reason;
-				bActionSucceeded = Shop.TryOpenForReward(Controller->GetEconomy(), Board, Reason);
+				Controller->OpenGacha();
+				bActionSucceeded = Shop.IsGachaOpen();
 				if (!bActionSucceeded) { Test.AddError(Reason.ToString()); }
 				break;
 			}
@@ -275,9 +276,9 @@ namespace
 			return true;
 		}
 
-		void Finish(UCastleBackpackComponent& Backpack, UCastleShopComponent& Shop)
+		void Finish(UCastleBackpackComponent& Backpack, UCastleGachaComponent& Shop)
 		{
-			if (Shop.IsShopOpen()) { Shop.CloseShop(); }
+			if (Shop.IsGachaOpen()) { Shop.CloseGacha(); }
 			RestoreCards(Backpack);
 		}
 

@@ -15,7 +15,7 @@
 #include "Castle/UI/Common/CastleBuildingDemolishMenuWidget.h"
 #include "Castle/UI/Common/CastleControlSettingsWidget.h"
 #include "Castle/Visuals/CastleFloatingSwaySubsystem.h"
-#include "CastleShopComponent.h"
+#include "CastleGachaComponent.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "Interaction/CastlePatrolRoute.h"
@@ -216,7 +216,9 @@ void ACastlePlayerController::CloseBuildingDemolishMenu()
 
 void ACastlePlayerController::HandleClosePopup()
 {
-	if (BuildingDemolishMenu) { CloseBuildingDemolishMenu(); }
+	if (IsInventoryOpen()) { CloseInventory(); }
+	else if (Gacha->IsGachaOpen()) { Gacha->CloseGacha(); }
+	else if (BuildingDemolishMenu) { CloseBuildingDemolishMenu(); }
 	else if (ControlSettings) { ToggleControlSettings(); }
 	else if (UGameInstance* GameInstance = GetGameInstance())
 	{
@@ -294,9 +296,9 @@ bool ACastlePlayerController::RequestReturnToMainMenu(FText& OutReason)
 			CloseDialogueAndGuideForWorldEnd();
 			RemoveBuildingDemolishWidget();
 			RemoveControlSettingsWidget();
-			if (IsValid(Shop) && Shop->IsShopOpen())
+			if (IsValid(Gacha) && Gacha->IsGachaOpen())
 			{
-				Shop->CloseShop();
+				Gacha->CloseGacha();
 			}
 			if (UWorld* ActiveWorld = GetWorld())
 			{

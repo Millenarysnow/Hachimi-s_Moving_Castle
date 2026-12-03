@@ -24,7 +24,7 @@
 #include "CastleBoard.h"
 #include "CastlePlayerController.h"
 #include "CastleMainTowerComponent.h"
-#include "CastleShopComponent.h"
+#include "CastleGachaComponent.h"
 #include "CastleBackpackComponent.h"
 #include "CastleEconomyComponent.h"
 #include "CastleBuildingBase.h"
@@ -168,8 +168,7 @@ bool UCastleDirectorSubsystem::StartDirector(FText& OutReason)
 	// 候选节点保持隐藏且无碰撞，只有所有启动依赖准备成功后才一起激活。
 	TArray<TObjectPtr<ACastleDirectorNodeActor>> Candidates;
 	if (!PrepareNodes(1, Candidates, OutReason)) { return false; }
-	if (!Controller->GetShop()->TrySetRoomLimit(Initial.RoomLimit, OutReason)
-		|| !Controller->GetShop()->TrySetOfferRarityWeights(Initial.RarityWeights, OutReason)
+	if (!Controller->GetGacha()->TrySetRarityWeights(Initial.RarityWeights, OutReason)
 		|| !Tower->SetTowerBalloonTier(Initial.BalloonCount, Initial.BaseMaxHealth, true, OutReason)
 		|| !Controller->MountDirectorItemHUD(true, OutReason))
 	{
@@ -196,7 +195,7 @@ bool UCastleDirectorSubsystem::StartDirector(FText& OutReason)
 		*Config->GetPathName(), ActiveRunSeed, Config->bUseFixedRunSeed ? TEXT("是") : TEXT("否"));
 	BattleClearedHandle = Combat->OnBattleCleared.AddUObject(this, &UCastleDirectorSubsystem::HandleBattleCleared);
 	BattleFailedHandle = Combat->OnBattleFailed.AddUObject(this, &UCastleDirectorSubsystem::HandleBattleFailed);
-	Controller->GetShop()->CloseShop();
+	Controller->GetGacha()->CloseGacha();
 	Nodes = MoveTemp(Candidates);
 	Tower->OnHealthChanged.AddUniqueDynamic(this, &UCastleDirectorSubsystem::HandleTowerHealthChanged);
 	if (UCastleBadgeSubsystem* Badges = UCastleBadgeSubsystem::GetForWorld(GetWorld()))
@@ -362,17 +361,17 @@ bool UCastleDirectorSubsystem::IsEditingAllowed(FText& OutReason) const
 	return false;
 }
 
-bool UCastleDirectorSubsystem::IsShopAccessAllowed(FText& OutReason) const
+bool UCastleDirectorSubsystem::IsGachaAccessAllowed(FText& OutReason) const
 {
 	if (Phase == ECastleDirectorPhase::SkyIsland)
 	{
-		OutReason = INVTEXT("请通过空岛商店交互打开房间商店。");
+		OutReason = INVTEXT("请通过休息空岛台座领取免费单抽。");
 		return false;
 	}
 	if (!IsEditingAllowed(OutReason))
 	{
-		OutReason = FText::FromString(Phase == ECastleDirectorPhase::Battle ? TEXT("战斗中无法使用商店")
-			: Phase == ECastleDirectorPhase::Reward ? TEXT("选择奖励时无法使用商店") : TEXT("游戏结束后无法使用商店"));
+		OutReason = FText::FromString(Phase == ECastleDirectorPhase::Battle ? TEXT("战斗中无法抽卡")
+			: Phase == ECastleDirectorPhase::Reward ? TEXT("选择奖励时无法抽卡") : TEXT("游戏结束后无法抽卡"));
 		return false;
 	}
 	return true;
@@ -433,8 +432,8 @@ bool UCastleDirectorSubsystem::TryStartSelectedBattle(ACastleDirectorNodeActor* 
 	if (!PrepareTowerOverview(TowerView, Failure)) { return Reject(Failure.ToString()); }
 	// 显隐校验在撤下商店和巡逻草稿之前，失败不得推进开战事务。
 	if (!Board->SetPlacementSurfacePresentationHidden(true, Failure)) { return Reject(Failure.ToString()); }
-	const bool bShopWasOpen = Controller->GetShop()->IsShopOpen();
-	Controller->GetShop()->CloseShop();
+	const bool bShopWasOpen = Controller->GetGacha()->IsGachaOpen();
+	Controller->GetGacha()->CloseGacha();
 	for (TActorIterator<ACastlePatrolRoute> It(GetWorld()); It; ++It) { It->CancelEditingDraft(); }
 	Controller->HideDirectorEditingPresentation();
 	// 会话只登记待命池。玩家点击主塔或开启自动出兵后，NPC 才沿门到门快照派出。
@@ -445,7 +444,7 @@ bool UCastleDirectorSubsystem::TryStartSelectedBattle(ACastleDirectorNodeActor* 
 		const bool bRecalled = RecallBattleNPCs(CleanupFailure);
 		FText SurfaceFailure;
 		const bool bSurfaceRestored = Board->SetPlacementSurfacePresentationHidden(false, SurfaceFailure);
-		if (bShopWasOpen) { Controller->ToggleShop(); }
+		if (bShopWasOpen) { Controller->OpenGacha(); }
 		return Reject(Failure.ToString() + (bRecalled ? FString() : TEXT("；NPC 回收失败：") + CleanupFailure.ToString())
 			+ (bSurfaceRestored ? FString() : TEXT("；建造面恢复失败：") + SurfaceFailure.ToString()));
 	}
@@ -611,11 +610,11 @@ bool UCastleDirectorSubsystem::TryEnterConfiguredSkyIsland(const UCastleDirector
 	// 传送成功后再处理节点。额外空岛暂时隐藏原节点，正式空岛消耗节点批次。
 	Pawn->GetMovementComponent()->StopMovementImmediately();
 	Controller->SetControlRotation(Arrival.Rotator());
-	Controller->GetShop()->CloseShop();
+	Controller->GetGacha()->CloseGacha();
 	PatrolRoute->CancelEditingDraft();
 	Controller->HideDirectorEditingPresentation();
 	ActiveSkyIsland = Island;
-	bIslandShopGranted = false;
+	bIslandFreeGachaGranted = false;
 	bCurrentIslandIsBonus = PortalRoom != nullptr;
 	Island->OnDepartureRequested.AddWeakLambda(this, [this] { bDepartureRequested = true; });
 	PendingNode.Reset();
@@ -689,11 +688,11 @@ bool UCastleDirectorSubsystem::TryDepartSkyIsland(FText& OutReason)
 		}
 		return false;
 	}
-	Controller->GetShop()->CloseShop();
+	Controller->GetGacha()->CloseGacha();
 	ActiveSkyIsland->Destroy();
 	ActiveSkyIsland = nullptr;
 	// 返塔成功才清除本次岛屿的临时商店领取状态。
-	bIslandShopGranted = false;
+	bIslandFreeGachaGranted = false;
 	bCurrentIslandIsBonus = false;
 	if (!bReturningFromBonusIsland)
 	{
@@ -841,17 +840,17 @@ bool UCastleDirectorSubsystem::TryInteractWithSkyIsland(
 	return bInteracted;
 }
 
-bool UCastleDirectorSubsystem::RequestIslandRoomShop(ACastleSkyIslandBase* Island, FText& OutReason)
+bool UCastleDirectorSubsystem::RequestIslandFreeGacha(ACastleSkyIslandBase* Island, FText& OutReason)
 {
 	if (!ValidateIslandAction(Island, OutReason)) { return false; }
-	if (bIslandShopGranted)
+	if (bIslandFreeGachaGranted)
 	{
-		OutReason = INVTEXT("这座空岛的免费商店批次已领取。");
+		OutReason = INVTEXT("这座休息空岛的免费单抽已领取。");
 		UE_LOG(LogMoving_Castle, Error, TEXT("空岛 %s：%s"), *Island->GetPathName(), *OutReason.ToString());
 		return false;
 	}
-	if (!Controller->GetShop()->TryOpenForReward(Controller->GetEconomy(), Board, OutReason)) { return false; }
-	bIslandShopGranted = true;
+	if (!Controller->OpenIslandGacha(OutReason)) { return false; }
+	bIslandFreeGachaGranted = true;
 	return true;
 }
 
@@ -1243,15 +1242,20 @@ bool UCastleDirectorSubsystem::TryCommitRewards(const bool bGold, const bool bHe
 	}
 	UE_LOG(LogMoving_Castle, Display, TEXT("第 %d 关奖励已提交：实发金币 %d，主塔 %.2f/%.2f。"),
 		RewardStage, GrantedGold, Tower->CurrentHealth, Tower->MaxHealth);
+	// 纯数据测试世界没有视口，正式局在领奖与节点激活后才交出模态焦点。
+	if (UpgradeRewards.IsEmpty() && Controller->GetHUD())
+	{
+		Controller->OpenGacha();
+		UE_LOG(LogMoving_Castle, Display, TEXT("第 %d 关返回编辑阶段，呈现房间抽卡。"), RewardStage);
+	}
 	return true;
 }
 
 int32 UCastleDirectorSubsystem::GetOwnedRoomCount() const
 {
-	int32 Cells = INDEX_NONE;
-	FText Reason;
-	UCastleShopComponent::TryCountOwnedRoomCells(Board, Cells, Reason);
-	return Cells;
+	if (IsValid(Board)) { return Board->GetOccupiedRoomCellCount(); }
+	UE_LOG(LogMoving_Castle, Error, TEXT("导演 %s 缺少有效棋盘，无法读取占格数。"), *GetPathName());
+	return INDEX_NONE;
 }
 
 int32 UCastleDirectorSubsystem::GetCurrentRoomLimit() const
@@ -1274,8 +1278,7 @@ bool UCastleDirectorSubsystem::TryCheckTowerUpgrade(FText& OutReason)
 		FailedTowerUpgradeRoomCount.Reset();
 		return true;
 	}
-	int32 OwnedRooms = INDEX_NONE;
-	const bool bCountedRooms = UCastleShopComponent::TryCountOwnedRoomCells(Board, OwnedRooms, OutReason);
+	const int32 OwnedRooms = GetOwnedRoomCount();
 	// 相同占格和阶段下重用已报告的失败；房间数变化后允许下一次尝试。
 	if (FailedTowerUpgradeRoomCount.IsSet() && FailedTowerUpgradeRoomCount.GetValue() == OwnedRooms)
 	{
@@ -1293,7 +1296,7 @@ bool UCastleDirectorSubsystem::TryCheckTowerUpgrade(FText& OutReason)
 			*GetPathNameSafe(Config), Level, OwnedRooms, *Reason.ToString());
 		return false;
 	};
-	if (!bCountedRooms) { return Reject(OutReason); }
+	if (OwnedRooms == INDEX_NONE) { return Reject(INVTEXT("棋盘无效，无法统计场上占格。")); }
 	const int32 RoomLimit = GetCurrentRoomLimit();
 	if (RoomLimit == INDEX_NONE || Config->TowerLevels.Num() != 4)
 	{
@@ -1301,7 +1304,7 @@ bool UCastleDirectorSubsystem::TryCheckTowerUpgrade(FText& OutReason)
 	}
 	if (Level == Config->TowerLevels.Num() || OwnedRooms < RoomLimit) { return true; }
 	if (!Config->ValidateTowerLevels(OutReason)) { return Reject(OutReason); }
-	if (!IsValid(Controller) || !IsValid(Controller->GetShop()) || !IsValid(Tower) || !Tower->IsAlive()
+	if (!IsValid(Controller) || !IsValid(Controller->GetGacha()) || !IsValid(Tower) || !Tower->IsAlive()
 		|| (!bAutomation && !IsValid(TowerUpgradeWidget)))
 	{
 		return Reject(FText::Format(INVTEXT("控制器、商店、存活主塔或升级面板 {0} 无效。"),
@@ -1354,7 +1357,7 @@ bool UCastleDirectorSubsystem::TryCheckTowerUpgrade(FText& OutReason)
 
 	// 扩层成功后只执行已验证的提交操作。生命事件的观察者能同时看到新等级、上限和待领列表。
 	Level = NewLevel;
-	Controller->GetShop()->CommitValidatedTowerGrowth(Target.RoomLimit, Target.RarityWeights);
+	Controller->GetGacha()->TrySetRarityWeights(Target.RarityWeights, OutReason);
 	UpgradeRewards = MoveTemp(PendingRows);
 	for (const auto& Pending : PendingRooms) { UpgradeRoomRewards.Add(Pending.Get()); }
 	Tower->CommitPreparedBalloonTier(Target.BalloonCount, Target.BaseMaxHealth, true);
@@ -1524,7 +1527,7 @@ ECastleItemRarity UCastleDirectorSubsystem::GetCurrentMaxShopRarity() const
 
 const FCastleShopRarityWeights& UCastleDirectorSubsystem::GetCurrentShopRarityWeights() const
 {
-	return Controller->GetShop()->GetOfferRarityWeights();
+	return Controller->GetGacha()->GetRarityWeights();
 }
 
 void UCastleDirectorSubsystem::EnterGameOver(const FText& Failure)
@@ -1545,7 +1548,7 @@ void UCastleDirectorSubsystem::EnterGameOver(const FText& Failure)
 	PendingNode.Reset();
 	if (ActiveSkyIsland) { ActiveSkyIsland->Destroy(); ActiveSkyIsland = nullptr; }
 	bDepartureRequested = false;
-	Controller->GetShop()->CloseShop();
+	Controller->GetGacha()->CloseGacha();
 	DestroyNodes();
 	SetPhase(ECastleDirectorPhase::GameOver);
 	if (IsValid(Tower) && !Tower->IsAlive()) { UCastleAudioSubsystem::PlaySFX(GetWorld(), ECastleSFXEvent::Defeat); }
@@ -1858,8 +1861,7 @@ void UCastleDirectorSubsystem::ConfigureForAutomation(UCastleDirectorConfigDataA
 	Tower->OnHealthChanged.AddUniqueDynamic(this, &UCastleDirectorSubsystem::HandleTowerHealthChanged);
 	RunNPCCount = Config->InitialNPCCount;
 	PatrolRoute = Cast<ACastlePatrolRoute>(UGameplayStatics::GetActorOfClass(GetWorld(), ACastlePatrolRoute::StaticClass()));
-	Controller->GetShop()->TrySetRoomLimit(Config->TowerLevels[0].RoomLimit, StatusMessage);
-	Controller->GetShop()->TrySetOfferRarityWeights(Config->TowerLevels[0].RarityWeights, StatusMessage);
+	Controller->GetGacha()->TrySetRarityWeights(Config->TowerLevels[0].RarityWeights, StatusMessage);
 	SetPhase(ECastleDirectorPhase::Editing);
 }
 
@@ -1867,7 +1869,7 @@ bool UCastleDirectorSubsystem::SetPhaseForAutomation(const ECastleDirectorPhase 
 {
 	if (!bAutomation) { return false; }
 	if (NewPhase == ECastleDirectorPhase::Reward) { ++ClearedSteps; }
-	if (NewPhase == ECastleDirectorPhase::Battle) { Controller->GetShop()->CloseShop(); DestroyNodes(); }
+	if (NewPhase == ECastleDirectorPhase::Battle) { Controller->GetGacha()->CloseGacha(); DestroyNodes(); }
 	if (NewPhase == ECastleDirectorPhase::GameOver) { EnterGameOver(FText::GetEmpty()); }
 	else { SetPhase(NewPhase); }
 	return true;

@@ -27,7 +27,7 @@ public:
 	bool ValidatePresentation() const;
 
 	/** 有牌时更新玩法色卡框、缩略图、词条值和等级，无牌时显示空槽。 */
-	bool SetCard(const FCastleBuildingDescriptor* Card);
+	bool SetCard(const FCastleBuildingDescriptor* Card, int32 Count = 1);
 
 	/** 选中状态由控制器提供，仅切换独立高亮框。 */
 	void SetSelected(bool bSelected);
@@ -49,6 +49,8 @@ private:
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UImage> SelectedFrame;
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> CardStats;
+	/** 独立角标保留词条、等级和数字键的原位置。 */
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> StackCountText;
 
 	/** 空槽也接收点击以阻止同一次输入进入世界放置。 */
 	bool bHasCard = false;

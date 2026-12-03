@@ -46,13 +46,10 @@ public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 
-	/** 查询下一笔手动刷新。只有成功刷新才扣配额并推进环路采购签计数。 */
-	int32 GetRemainingFreeShopRefreshes() const;
-	bool IsMatchingShopRefreshDue() const;
-	void RecordShopRefresh(bool bUsedFreeRefresh);
-	/** 查询下一笔普通商店购买的赠牌数，与实际事务分开，允许配置失败时原地重试。 */
-	int64 GetNextShopPurchaseRebate() const;
-	void RecordShopPurchase();
+	/** 每十次抽卡触发一次，单抽与十连共用剩余次数。免费单抽同样计数。 */
+	int32 GetRemainingFreeGachaDraws() const;
+	bool IsGachaCycleDue(int32 DrawCount) const;
+	void RecordGachaDraws(int32 DrawCount, bool bUsedBadgeDraw);
 
 	/** 预留本波首次真实进塔事件，避免原生效果尚未完成时重入导致重复增加触发词条值。 */
 	uint64 ReserveFirstTowerEntry(int64& OutAffixBonus);
@@ -94,10 +91,9 @@ private:
 	FDelegateHandle BattleClearedHandle;
 	FDelegateHandle DirectorPhaseHandle;
 	FDelegateHandle WaveStartedHandle;
-	/** 每局的两个商店计数只保存十次周期中的进度，长期游玩也不会溢出。 */
-	int32 ShopPurchases = 0;
-	int32 ShopRefreshes = 0;
-	int32 FreeShopRefreshes = 0;
+	/** 抽卡计数只保存十次周期中的进度，长期游玩也不会溢出。 */
+	int32 DrawsInCycle = 0;
+	int32 FreeGachaDraws = 0;
 	/** 单场结束才清除存续的移速效果；切波只清本波触发资格。 */
 	TMap<FMassEntityHandle, FCastleBadgeNPCMovement> NPCMovement;
 	TSet<FMassEntityHandle> NPCsEnteredThisWave;

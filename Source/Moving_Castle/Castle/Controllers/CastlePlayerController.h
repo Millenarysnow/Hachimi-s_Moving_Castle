@@ -13,7 +13,7 @@ class ACastleBuildingBase;
 class ACastleGridCursor;
 class ACastleSkyIslandBase;
 class UCastleEconomyComponent;
-class UCastleShopComponent;
+class UCastleGachaComponent;
 class ACastleMassSpawner;
 class ACastleMassEnemySpawner;
 class UUserWidget;
@@ -85,31 +85,39 @@ public:
 
 	/** 当前玩家的商店逻辑，未来波次结束时可直接打开此组件。 */
 	UFUNCTION(BlueprintPure, Category = "移动城堡|商店")
-	UCastleShopComponent* GetShop() const { return Shop; }
+	UCastleGachaComponent* GetGacha() const { return Gacha; }
 
 	/** 实际背包槽位索引，空背包时为 INDEX_NONE，UI 使用它显示当前选中卡。 */
 	UFUNCTION(BlueprintPure, Category = "移动城堡|背包")
-	int32 GetSelectedBackpackIndex() const { return SelectedBackpackIndex; }
+	ACastleBoard* GetActiveBoard() const { return ActiveBoard; }
+
+	int32 GetSelectedHotbarIndex() const { return SelectedHotbarIndex; }
 
 	/** 建造栏卡槽通过此入口提交点击选择，和数字键、滚轮共用控制器唯一选中状态。 */
 	void SelectBackpackSlotFromBuildBar(int32 SlotIndex);
 
 	/** B 键切换商店；首次打开初始化商品，关闭后恢复中心指针建造。 */
 	UFUNCTION(BlueprintCallable, Category = "移动城堡|商店")
-	void ToggleShop();
+	void ToggleGacha();
+	void OpenGacha();
+	bool OpenIslandGacha(FText& OutReason);
+	void ToggleInventory();
+	void CloseInventory();
+	bool IsInventoryOpen() const;
+	void SelectHotbarSlot(int32 SlotIndex);
 	/** 响应 HUD 左下角主菜单按钮，通过正式加载界面返回 DA_CastleRuntimeAssets 配置的主菜单地图。 */
 	bool RequestReturnToMainMenu(FText& OutReason);
 	/** 只由教学导演设置，普通关卡继续采用原访问权限。 */
 	/** 教学对话期间暂停现有商店控件的输入，保留货架和本次商店会话。 */
-	void SetTutorialShopAccess(bool bAllowed);
+
 
 	/** 导演界面与商店共用单一输入状态，避免 IgnoreInput 计数叠加或遗漏恢复。 */
 	void SetDirectorModalState(bool bRewardOpen, bool bGameOverOpen, UUserWidget* FocusWidget);
 	/** 对话、图文弹窗与教程奖励使用同一模态输入锁，关闭后按当前操作模式恢复。 */
 	void SetPresentationModalState(bool bOpen, UUserWidget* FocusWidget);
 	/** 已挂载的商店为上层教学模态关闭后的焦点接收者。 */
-	void RegisterShopFocusWidget(UUserWidget& Widget);
-	void UnregisterShopFocusWidget(const UUserWidget& Widget);
+	void RegisterGachaFocusWidget(UUserWidget& Widget);
+	void UnregisterGachaFocusWidget(const UUserWidget& Widget);
 	/** 正式导演启动时挂接道具 HUD；三个 WBP 全部绑定成功才加入视口。 */
 	/** 临时建筑栏总是挂载，徽章栏与替换弹窗由调用方按关卡显式选择。 */
 	bool MountDirectorItemHUD(bool bIncludeBadges, FText& OutReason);
@@ -235,7 +243,7 @@ protected:
 	void StepBackpackSelection(bool bNext);
 
 	/** 数字键与滚轮共用的选中提交入口，负责更新原有索引和玩家提示。 */
-	void SelectBackpackSlot(int32 SlotIndex);
+
 
 	/** 战斗期快捷键入口（T 暂停/继续、F 切换 1x/2x 倍速、R 重试本局），均转交导演唯一状态入口。 */
 	void ToggleBattlePauseShortcut();
@@ -253,11 +261,12 @@ protected:
 
 	/** 商店状态改变后统一切换鼠标、移动、视角和准星，不依赖打开商店的触发来源。 */
 	UFUNCTION()
-	void HandleShopChanged();
+	void HandleGachaChanged();
 
 	/** 从商店和导演界面最终状态计算鼠标、输入模式及忽略计数。 */
 	void RefreshModalInput(bool bForceRefresh = false);
-	TWeakObjectPtr<UUserWidget> ShopFocusWidget;
+	bool PrepareGacha(FText& OutReason);
+	TWeakObjectPtr<UUserWidget> GachaFocusWidget;
 
 	/** 徽章弹窗监听者在 WBP 刷新可见性后更新控制器的唯一输入锁。 */
 	UFUNCTION()
@@ -280,18 +289,17 @@ protected:
 	TObjectPtr<UCastleEconomyComponent> Economy;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "商店")
-	TObjectPtr<UCastleShopComponent> Shop;
+	TObjectPtr<UCastleGachaComponent> Gacha;
 
 	/** 当前测试局开局发放的金币，正式经济规则接入后可在控制器蓝图中调整。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "经济", meta = (ClampMin = "0"))
 	int32 InitialGold = 100;
 
 	/** 当前选中的实际背包槽位，以及已经应用到输入系统的模态界面总状态。 */
-	int32 SelectedBackpackIndex = 0;
+	int32 SelectedHotbarIndex = 0;
 	bool bModalInputActive = false;
 	bool bRewardInputActive = false;
 	bool bGameOverInputActive = false;
-	TOptional<bool> TutorialShopAccess;
 	/** 左 Alt 仅在经典模式临时释放 HUD 指针，模态结束后按真实按住状态恢复。 */
 	bool bHoldingTemporaryHUDPointer = false;
 	ECastleControlMode ControlMode = ECastleControlMode::Classic;

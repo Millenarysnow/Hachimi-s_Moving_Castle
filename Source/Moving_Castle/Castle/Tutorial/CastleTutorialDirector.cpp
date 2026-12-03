@@ -20,7 +20,6 @@
 #include "CastleMassUnitSubsystem.h"
 #include "CastleNavigationSubsystem.h"
 #include "CastlePlayerController.h"
-#include "CastleShopComponent.h"
 #include "CastleTowerDispatchSubsystem.h"
 #include "Components/WidgetComponent.h"
 #include "Engine/GameInstance.h"
@@ -39,11 +38,6 @@ namespace
 	const FIntVector RearOffset(-1, 0, 0);
 	constexpr int32 TutorialStepCount = 14;
 	constexpr const TCHAR* TutorialReturnMap = TEXT("/Game/MovingCastle/Maps/StartMenu");
-
-	bool IsSameTutorialCard(const FCastleBuildingDescriptor& A, const FCastleBuildingDescriptor& B)
-	{
-		return A.Definition == B.Definition && A.Color == B.Color && A.Rarity == B.Rarity && A.Level == B.Level;
-	}
 
 	// 词条出现的阶段与原剧本一致，编辑器漏配时拒绝进入教学。
 	const TMap<int32, TArray<FName>> RequiredTutorialEntries = {
@@ -146,12 +140,11 @@ bool ACastleTutorialDirector::InitializeTutorial(FText& OutReason)
 	Combat = World->GetSubsystem<UCastleCombatSubsystem>();
 	Navigation = World->GetSubsystem<UCastleNavigationSubsystem>();
 	Dispatch = World->GetSubsystem<UCastleTowerDispatchSubsystem>();
-	Shop = Controller->GetShop();
 	auto* Backpack = Board->PrototypeBackpack.Get();
-	if (!Dialogue || !Guide || !Combat || !Navigation || !Dispatch || !Shop || !Backpack
+	if (!Dialogue || !Guide || !Combat || !Navigation || !Dispatch || !Backpack
 		|| Backpack->GetItemCount() != 0)
 	{
-		OutReason = INVTEXT("教程缺少运行子系统、商店或空白且容量足够的开局建筑栏。");
+		OutReason = INVTEXT("教程缺少运行子系统或空的开局背包。");
 		return false;
 	}
 	TArray<FName> GuideIds;
@@ -166,7 +159,7 @@ bool ACastleTutorialDirector::InitializeTutorial(FText& OutReason)
 	}
 	if (!Guide->BeginTutorial(*Controller, GuideIds, OutReason)) { return false; }
 	Route->ConfigureTutorialRoute();
-	if (!Route->SetMaxPlayerWaypoints(2) || !Shop->InitializeShop(Controller->GetEconomy(), Board, OutReason)
+	if (!Route->SetMaxPlayerWaypoints(2)
 		|| !Combat->InitializeCombat(Configuration->GhostBattle, OutReason))
 	{
 		return false;
@@ -188,7 +181,7 @@ bool ACastleTutorialDirector::InitializeTutorial(FText& OutReason)
 			FText::FromString(GetPathNameSafe(Configuration->ObjectiveClass.Get())));
 		return false;
 	}
-	if (!Controller->MountDirectorItemHUD(false, OutReason)) { return false; }
+	HUD->SetTutorialShopButtonEnabled(false);
 	HUD->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 	Objective->SetVisibility(ESlateVisibility::Collapsed);
 	Controller->OnBuildingDemolishedToBackpack.AddUObject(this, &ACastleTutorialDirector::HandleDemolished);
@@ -201,15 +194,7 @@ bool ACastleTutorialDirector::InitializeTutorial(FText& OutReason)
 bool ACastleTutorialDirector::ShowDialogue(UCastleDialogueScriptDataAsset* Script, FText& OutReason)
 {
 	Objective->SetVisibility(ESlateVisibility::Collapsed);
-	SetShopAvailability(false);
 	return Dialogue->PlayScript(Script, Controller, OutReason);
-}
-
-void ACastleTutorialDirector::SetShopAvailability(bool bAvailable)
-{
-	const bool bShopStep = Step == 4 || Step == 5 || Step == 13;
-	Controller->SetTutorialShopAccess(bAvailable && bShopStep);
-	HUD->SetTutorialShopButtonEnabled(bAvailable && bShopStep);
 }
 
 bool ACastleTutorialDirector::EnterStep(const int32 Number, FText& OutReason)
@@ -219,21 +204,17 @@ bool ACastleTutorialDirector::EnterStep(const int32 Number, FText& OutReason)
 	ActiveGuide = NAME_None;
 	bStepInteractionStarted = false;
 	Objective->SetVisibility(ESlateVisibility::Collapsed);
-	SetShopAvailability(false);
 
-	if (Step == 4)
+	// 旧教程的开店与刷新步骤依赖已删除的货架交易。失败由调用方统一交给 Fail。
+	if (Step == 4 || Step == 13)
 	{
-		if (!Shop->SetScriptedOffers(MakeArrayView(&Configuration->Archer, 1), {}, OutReason)
-			|| !Controller->GetEconomy()->TryAddGold(Configuration->StartingGold, OutReason)) { return false; }
+		OutReason = FText::Format(INVTEXT("S{0} 使用已淘汰的房间商店，教程尚未迁移到房间抽卡。"), Step);
+		return false;
 	}
 	else if (Step == 11)
 	{
 		// 战斗结束即收回上一阶段的出兵权限，下一阶段自己的奖励由对话结束后挂载。
 		if (!Dispatch->EndBattleDispatchSession(OutReason)) { return false; }
-	}
-	else if (Step == 13 && !Shop->SetScriptedOffers({}, MakeArrayView(&Configuration->Farm, 1), OutReason))
-	{
-		return false;
 	}
 
 	UE_LOG(LogMoving_Castle, Display, TEXT("教程 %s 进入 S%d。"), *GetPathName(), Step);
@@ -248,7 +229,6 @@ bool ACastleTutorialDirector::UpdatePresentation(FText& OutReason)
 	if (Dialogue->IsDialoguePlaying() || Guide->HasOpenModal())
 	{
 		Objective->SetVisibility(ESlateVisibility::Collapsed);
-		SetShopAvailability(false);
 		return false;
 	}
 	const auto& Row = Configuration->Steps[Step - 1];
@@ -265,7 +245,6 @@ bool ACastleTutorialDirector::UpdatePresentation(FText& OutReason)
 	if (Row.GuideEntries.IsValidIndex(NextGuide))
 	{
 		Objective->SetVisibility(ESlateVisibility::Collapsed);
-		SetShopAvailability(false);
 		ActiveGuide = Row.GuideEntries[NextGuide];
 		if (!Guide->ShowEntryPopup(ActiveGuide, Controller, OutReason)) { return false; }
 		return false;
@@ -281,7 +260,6 @@ bool ACastleTutorialDirector::UpdatePresentation(FText& OutReason)
 		Reward->SetVisibility(ESlateVisibility::Visible);
 		Controller->SetPresentationModalState(true, Reward);
 	}
-	SetShopAvailability(true);
 	Objective->SetTutorialText(UCastleDialogueSubsystem::ResolveInputText(Row.Objective, *Controller));
 	Objective->SetVisibility(ESlateVisibility::HitTestInvisible);
 	return true;
@@ -358,11 +336,6 @@ void ACastleTutorialDirector::Tick(const float DeltaSeconds)
 		}
 		break;
 	case 3: bAdvance = HasDoorCircuit(); break;
-	case 4: bAdvance = Shop->IsShopOpen(); break;
-	case 5:
-		bAdvance = HasPurchased(Configuration->Archer);
-		if (bAdvance) { Shop->CloseShop(); }
-		break;
 	case 6:
 		bAdvance = bRecoveredRoom && HasDoorCircuit() && Board->GetPlacedBuildings().ContainsByPredicate([](const auto* Room)
 		{
@@ -381,23 +354,6 @@ void ACastleTutorialDirector::Tick(const float DeltaSeconds)
 			return Room->CanReceiveBuildingTrigger() && Room->GetBuildingLevel() == 2
 				&& Room->GetBuildingDescriptor().GetBuildingType() == ECastleBuildingType::ArcherTower;
 		});
-		break;
-	case 13:
-		if (ShopLesson == EShopLesson::AwaitingOpen && Shop->IsShopOpen())
-		{
-			if (!ShowDialogue(Configuration->OutOfStockDialogue, Reason)) { Fail(Reason); return; }
-			ShopLesson = EShopLesson::AwaitingRefresh;
-		}
-		else if (ShopLesson == EShopLesson::AwaitingRefresh && !Shop->GetOffers().IsEmpty())
-		{
-			if (!ShowDialogue(Configuration->FarmOfferDialogue, Reason)) { Fail(Reason); return; }
-			ShopLesson = EShopLesson::AwaitingFarm;
-		}
-		else if (ShopLesson == EShopLesson::AwaitingFarm && HasPurchased(Configuration->Farm))
-		{
-			Shop->CloseShop();
-			bAdvance = true;
-		}
 		break;
 	case 14:
 		if (bClosing)
@@ -472,13 +428,6 @@ bool ACastleTutorialDirector::HasRouteWithArcher() const
 {
 	return !Route->IsEditing() && Navigation->GetRequestedWaypoints().Num() == 2
 		&& IsBuildingOnPatrolPath(ECastleBuildingType::ArcherTower);
-}
-
-bool ACastleTutorialDirector::HasPurchased(const FCastleBuildingDescriptor& Descriptor) const
-{
-	// 售罄状态与建筑栏两处均来自正式交易提交，已有同类建筑不会被误认成购买成功。
-	return Shop->GetOffers().ContainsByPredicate([&](const auto& Offer) { return Offer.bSold && IsSameTutorialCard(Descriptor, Offer.Descriptor); })
-		&& Board->PrototypeBackpack->GetItems().ContainsByPredicate([&](const auto& Card) { return IsSameTutorialCard(Descriptor, Card); });
 }
 
 void ACastleTutorialDirector::HandleDemolished(const FCastleBuildingDescriptor& Descriptor)
@@ -578,7 +527,6 @@ bool ACastleTutorialDirector::CompleteTutorial(FText& OutReason)
 	FString Error;
 	const bool bAccepted = Loading->TravelToMap(FName(TutorialReturnMap), Error, FSimpleDelegate::CreateLambda([this]
 	{
-		SetShopAvailability(false);
 		RemoveTutorialPresentation();
 		bCompleted = true;
 		SetActorTickEnabled(false);
@@ -597,14 +545,6 @@ void ACastleTutorialDirector::PrepareForReturnToMainMenu()
 	{
 		Audio->StopDialogueVoice();
 	}
-	if (Controller && HUD)
-	{
-		SetShopAvailability(false);
-	}
-	else if (Controller)
-	{
-		Controller->SetTutorialShopAccess(false);
-	}
 	EndTutorialDispatch();
 	RemoveTutorialPresentation();
 	SetActorTickEnabled(false);
@@ -618,7 +558,6 @@ void ACastleTutorialDirector::Fail(const FText& Reason)
 		*GetPathName(), *GetPathNameSafe(Configuration), Step, *Failure.ToString());
 	if (Controller)
 	{
-		Controller->SetTutorialShopAccess(false);
 		Controller->ShowDirectorMessage(Failure);
 	}
 	RemoveTutorialPresentation();

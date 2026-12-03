@@ -13,7 +13,7 @@ class UCastleGuideSubsystem;
 class UCastleHUDIconButtonWidget;
 class UCastleClippedProgressBarWidget;
 class UCastleMainTowerComponent;
-class UCastleShopComponent;
+class UCastleGachaComponent;
 class UImage;
 class UTextBlock;
 class UWidgetSwitcher;
@@ -202,7 +202,7 @@ private:
 	TWeakObjectPtr<UCastleMainTowerComponent> HealthSource;
 	TWeakObjectPtr<UCastleDirectorSubsystem> BoundDirector;
 	TWeakObjectPtr<ACastlePatrolRoute> BoundPatrolRoute;
-	TWeakObjectPtr<UCastleShopComponent> BoundShop;
+	TWeakObjectPtr<UCastleGachaComponent> BoundShop;
 	TWeakObjectPtr<UCastleGuideSubsystem> BoundGuide;
 	FDelegateHandle DirectorPhaseHandle;
 	FDelegateHandle BattleControlHandle;

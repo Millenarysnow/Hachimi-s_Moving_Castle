@@ -12,7 +12,7 @@
 #include "CastleBuildBarSlotWidget.h"
 #include "CastleBuildingDefinition.h"
 #include "CastlePlayerController.h"
-#include "CastleShopComponent.h"
+#include "CastleGachaComponent.h"
 #include "Components/Image.h"
 #include "Components/TextBlock.h"
 #include "Engine/GameInstance.h"
@@ -94,9 +94,9 @@ void UCastleBuildBarWidget::NativeDestruct()
 		Route->OnEditingStateChanged.Remove(PatrolEditingHandle);
 		BoundPatrolRoute.Reset();
 	}
-	if (UCastleShopComponent* Shop = BoundShop.Get())
+	if (UCastleGachaComponent* Shop = BoundShop.Get())
 	{
-		Shop->OnShopChanged.RemoveDynamic(this, &UCastleBuildBarWidget::HandleShopChanged);
+		Shop->OnGachaChanged.RemoveDynamic(this, &UCastleBuildBarWidget::HandleShopChanged);
 		BoundShop.Reset();
 	}
 	if (UCastleDialogueSubsystem* Dialogue = BoundDialogue.Get())
@@ -130,10 +130,10 @@ void UCastleBuildBarWidget::EnsureModeBindings()
 			PatrolEditingHandle = Route->OnEditingStateChanged.AddUObject(this, &UCastleBuildBarWidget::HandlePatrolEditingChanged);
 		}
 	}
-	if (!BoundShop.IsValid() && Controller.IsValid() && IsValid(Controller->GetShop()))
+	if (!BoundShop.IsValid() && Controller.IsValid() && IsValid(Controller->GetGacha()))
 	{
-		BoundShop = Controller->GetShop();
-		BoundShop->OnShopChanged.AddUniqueDynamic(this, &UCastleBuildBarWidget::HandleShopChanged);
+		BoundShop = Controller->GetGacha();
+		BoundShop->OnGachaChanged.AddUniqueDynamic(this, &UCastleBuildBarWidget::HandleShopChanged);
 	}
 	if (!BoundDialogue.IsValid())
 	{
@@ -158,7 +158,7 @@ bool UCastleBuildBarWidget::ShouldDisplayInCurrentScreen() const
 		return false;
 	}
 	// 透景房间商店打开时自带 10 格备战席，此时隐藏建造栏避免底部重影。
-	if (BoundShop.IsValid() && BoundShop->IsShopOpen())
+	if ((BoundShop.IsValid() && BoundShop->IsGachaOpen()) || (Controller.IsValid() && Controller->IsInventoryOpen()))
 	{
 		return false;
 	}
@@ -257,7 +257,7 @@ bool UCastleBuildBarWidget::SyncBackpack()
 	const auto Slots = GetSlots();
 	constexpr int32 Capacity = UCastleBackpackComponent::HotbarSize;
 	const auto& Cards = Backpack->GetInventory().Hotbar;
-	const int32 Selection = Controller->GetSelectedBackpackIndex();
+	const int32 Selection = Controller->GetSelectedHotbarIndex();
 	if (Slots.Num() != Capacity || Cards.Num() != Capacity)
 	{
 		UE_LOG(LogMoving_Castle, Error, TEXT("建造栏 WBP %s 无法显示背包 %s：卡牌 %d、容量 %d、WBP 键位 %d。"),
@@ -272,8 +272,8 @@ bool UCastleBuildBarWidget::SyncBackpack()
 		const FCastleBuildingDescriptor* Card = Cards[Index].IsEmpty() ? nullptr : &Cards[Index].Descriptor;
 		const bool bHadCard = DisplayedCards.IsValidIndex(Index) && DisplayedCards[Index].Definition != nullptr;
 		const bool bCardChanged = bFirstSync || (Card != nullptr) != bHadCard
-			|| (Card != nullptr && bHadCard && !IsSameCard(*Card, DisplayedCards[Index]));
-		if (bCardChanged && !Slots[Index]->SetCard(Card))
+			|| (Card != nullptr && bHadCard && (!IsSameCard(*Card, DisplayedCards[Index]) || DisplayedCounts[Index] != Cards[Index].Count));
+		if (bCardChanged && !Slots[Index]->SetCard(Card, Cards[Index].Count))
 		{
 			UE_LOG(LogMoving_Castle, Error, TEXT("建造栏 WBP %s 同步 Slot%02d 失败。"), *GetClass()->GetPathName(), Index + 1);
 			return false;
@@ -294,6 +294,8 @@ bool UCastleBuildBarWidget::SyncBackpack()
 				StackCount, Capacity, Cards[Selection].Descriptor.Definition->DisplayName)
 			: FText::Format(NSLOCTEXT("CastleBuildBar", "EmptyStatus", "建造  {0}/{1}"), StackCount, Capacity));
 		DisplayedCards = Backpack->GetItems();
+		DisplayedCounts.Reset(Capacity);
+		for (const FCastleInventorySlot& CardStack : Cards) { DisplayedCounts.Add(CardStack.Count); }
 		DisplayedCapacity = Capacity;
 		DisplayedSelection = Selection;
 	}

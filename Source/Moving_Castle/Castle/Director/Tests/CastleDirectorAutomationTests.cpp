@@ -7,7 +7,7 @@
 #include "CastleBoard.h"
 #include "CastlePlayerController.h"
 #include "CastleMainTowerComponent.h"
-#include "CastleShopComponent.h"
+#include "CastleGachaComponent.h"
 #include "CastleEconomyComponent.h"
 #include "CastleBackpackComponent.h"
 #include "CastleBuildingTestUtilities.h"
@@ -137,7 +137,7 @@ bool FCastleDirectorStateTest::RunTest(const FString& Parameters)
 	Board->GridSize = FIntVector(3, 3, 8);
 	if (!TestTrue(TEXT("导演测试显式生成旧地面建造面"), Board->GenerateGround(Reason))) { AddError(Reason.ToString()); return false; }
 	TestTrue(TEXT("导演未运行时允许编辑"), Director->IsEditingAllowed(Reason));
-	TestTrue(TEXT("导演未运行时允许旧商店"), Director->IsShopAccessAllowed(Reason));
+	TestTrue(TEXT("导演未运行时允许旧商店"), Director->IsGachaAccessAllowed(Reason));
 	Director->ConfigureForAutomation(Config, Board, Controller, Tower);
 	int32 AddedIndex = INDEX_NONE;
 	// 以两张一级卡验证 HUD 独立于商店的数据来源，保持期望的总占格数。
@@ -146,31 +146,31 @@ bool FCastleDirectorStateTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("为 HUD 计数配置一张一级卡"), Board->PrototypeBackpack->TryAddBuilding(
 			Board->FindBuildingDefinition(ECastleBuildingType::ArcherTower), 1, ECastleTileColor::Red, ECastleItemRarity::Rare, AddedIndex, Reason));
 	}
-	TestFalse(TEXT("HUD读取不提前初始化商店"), Controller->GetShop()->IsInitialized());
+	TestFalse(TEXT("HUD读取不提前初始化商店"), Controller->GetGacha()->IsInitialized());
 	TestTrue(TEXT("商店未初始化时 HUD 只计场内，库存两张仍显示零格"), Director->GetHUDSummary().Contains(TEXT("房间 0/30")));
 	// 正式单局的编辑阶段从开局起允许使用普通商店，商店权限与通关奖励独立。
 	TestTrue(TEXT("开局编辑可用"), Director->IsEditingAllowed(Reason));
-	TestTrue(TEXT("正式单局开局即可使用普通商店"), Director->IsShopAccessAllowed(Reason));
-	TestEqual(TEXT("开局房间上限30"), Controller->GetShop()->RoomLimit, 30);
+	TestTrue(TEXT("正式单局开局即可使用普通商店"), Director->IsGachaAccessAllowed(Reason));
+	TestEqual(TEXT("开局房间上限30"), Director->GetCurrentRoomLimit(), 30);
 	Director->SetPhaseForAutomation(ECastleDirectorPhase::Battle);
 	TestFalse(TEXT("战斗禁止编辑"), Director->IsEditingAllowed(Reason));
-	TestFalse(TEXT("战斗阶段仍禁止打开普通商店"), Director->IsShopAccessAllowed(Reason));
+	TestFalse(TEXT("战斗阶段仍禁止打开普通商店"), Director->IsGachaAccessAllowed(Reason));
 	Director->SetPhaseForAutomation(ECastleDirectorPhase::Reward);
 	TestFalse(TEXT("奖励禁止编辑"), Director->IsEditingAllowed(Reason));
-	TestFalse(TEXT("奖励选择期间仍禁止打开普通商店"), Director->IsShopAccessAllowed(Reason));
+	TestFalse(TEXT("奖励选择期间仍禁止打开普通商店"), Director->IsGachaAccessAllowed(Reason));
 	// 独立地面关卡保留原有奖励与失败验证，正式塔身成长由 MainMap 集成测试覆盖。
 	UCastleEconomyComponent* Economy = Controller->GetEconomy();
 	const int32 InitialGold = Economy->GetGold();
 	if (!TestTrue(TEXT("金币奖励成功"), Director->TryChooseReward(ECastleDirectorReward::Gold, Reason))) { AddError(Reason.ToString()); return false; }
-	TestTrue(TEXT("选择金币后普通商店仍可用"), Director->IsShopAccessAllowed(Reason));
+	TestTrue(TEXT("选择金币后普通商店仍可用"), Director->IsGachaAccessAllowed(Reason));
 	TestEqual(TEXT("金币奖励不改变主塔等级"), Director->GetLevel(), 1);
 	TestEqual(TEXT("净发放60金币"), Economy->GetGold() - InitialGold, 60);
-	TestEqual(TEXT("房间上限仍为30"), Controller->GetShop()->RoomLimit, 30);
+	TestEqual(TEXT("房间上限仍为30"), Director->GetCurrentRoomLimit(), 30);
 	Director->SetPhaseForAutomation(ECastleDirectorPhase::Reward);
 	Tower->ApplyDamage(500.0f);
 	const int32 AttackCount = Tower->AttackCount;
 	if (!TestTrue(TEXT("回血奖励成功"), Director->TryChooseReward(ECastleDirectorReward::Healing, Reason))) { AddError(Reason.ToString()); return false; }
-	TestTrue(TEXT("后续编辑阶段仍可使用普通商店"), Director->IsShopAccessAllowed(Reason));
+	TestTrue(TEXT("后续编辑阶段仍可使用普通商店"), Director->IsGachaAccessAllowed(Reason));
 	TestEqual(TEXT("回复最大生命30%"), Tower->CurrentHealth, 800.0f);
 	TestEqual(TEXT("回血不增加攻击次数"), Tower->AttackCount, AttackCount);
 	Director->SetPhaseForAutomation(ECastleDirectorPhase::Reward);
@@ -229,7 +229,7 @@ bool FCastleDirectorStateTest::RunTest(const FString& Parameters)
 			return false;
 		}
 		TestEqual(TEXT("复制直接返回编辑"), Director->GetPhase(), ECastleDirectorPhase::Editing);
-		TestFalse(TEXT("复制奖励不打开商店"), Controller->GetShop()->IsShopOpen());
+		TestFalse(TEXT("复制奖励不打开商店"), Controller->GetGacha()->IsGachaOpen());
 		TestEqual(TEXT("复制卡数量按等级增长"), Backpack->GetItemCount(), MainBefore + Tier);
 		TestEqual(TEXT("新增牌保留定义、颜色与稀有度，且为无特质的一级牌"),
 			Backpack->CountMatchingCards(CopyDescriptor), CopyBefore + Tier);
@@ -273,10 +273,10 @@ bool FCastleDirectorModalInputTest::RunTest(const FString& Parameters)
  TestTrue(TEXT("奖励打开忽略移动"), Controller->IsMoveInputIgnored());
  TestTrue(TEXT("奖励打开忽略视角"), Controller->IsLookInputIgnored());
  Controller->SetDirectorModalState(true, false, nullptr);
- TestTrue(TEXT("奖励期间商店事务打开"), Controller->GetShop()->TryOpenForReward(Controller->GetEconomy(), Board, Reason));
+ TestTrue(TEXT("奖励输入锁保持生效"), Controller->IsModalInputActive());
  Controller->SetDirectorModalState(false, false, nullptr);
  TestTrue(TEXT("奖励关闭但商店仍打开时移动仍锁定"), Controller->IsMoveInputIgnored());
- Controller->GetShop()->CloseShop();
+ Controller->GetGacha()->CloseGacha();
  TestFalse(TEXT("奖励到商店再关闭后移动归零"), Controller->IsMoveInputIgnored());
  TestFalse(TEXT("奖励到商店再关闭后视角归零"), Controller->IsLookInputIgnored());
  Controller->SetDirectorModalState(true, false, nullptr);

@@ -5,8 +5,9 @@
 #include "Blueprint/UserWidget.h"
 #include "BuildBar/CastleBuildBarWidget.h"
 #include "CastlePlayerController.h"
-#include "CastleShopComponent.h"
-#include "CastleShopWidget.h"
+#include "CastleGachaComponent.h"
+#include "Gacha/CastleGachaWidget.h"
+#include "Inventory/CastleInventoryWidget.h"
 #include "Economy/CastleEconomyHUDWidget.h"
 #include "Engine/Canvas.h"
 #include "GameFramework/PlayerController.h"
@@ -19,8 +20,9 @@ namespace
 	constexpr TCHAR BuildBarAssetPath[] = TEXT("/Game/MovingCastle/UI/BuildBar/WBP_BuildBar");
 	/** 金币与快捷键提示的正式 WBP；保留硬引用，保证与 HUD 一同烘焙。 */
 	constexpr TCHAR EconomyHUDAssetPath[] = TEXT("/Game/MovingCastle/UI/Economy/WBP_EconomyHUD");
-	/** 货币战争风格房间商店的正式 WBP；缺失或绑定错误时直接报错拒绝挂载。 */
-	constexpr TCHAR RoomShopAssetPath[] = TEXT("/Game/MovingCastle/UI/Shop/WBP_RoomShop");
+	// HUD 持有明确的 Cook 强引用，槽位和详情则由两个主 WBP 序列化。
+	constexpr TCHAR GachaAssetPath[] = TEXT("/Game/MovingCastle/UI/Gacha/WBP_RoomGacha");
+	constexpr TCHAR InventoryAssetPath[] = TEXT("/Game/MovingCastle/UI/Inventory/WBP_Inventory");
 }
 
 ACastleHUD::ACastleHUD()
@@ -29,8 +31,10 @@ ACastleHUD::ACastleHUD()
 	BuildBarWidgetClass = BuildBarClass.Class;
 	static const ConstructorHelpers::FClassFinder<UCastleEconomyHUDWidget> EconomyHUDClass(EconomyHUDAssetPath);
 	EconomyWidgetClass = EconomyHUDClass.Class;
-	static const ConstructorHelpers::FClassFinder<UCastleShopWidget> RoomShopClass(RoomShopAssetPath);
-	ShopWidgetClass = RoomShopClass.Class;
+	static const ConstructorHelpers::FClassFinder<UCastleGachaWidget> GachaClass(GachaAssetPath);
+	GachaWidgetClass = GachaClass.Class;
+	static const ConstructorHelpers::FClassFinder<UCastleInventoryWidget> InventoryClass(InventoryAssetPath);
+	InventoryWidgetClass = InventoryClass.Class;
 }
 
 void ACastleHUD::BeginPlay()
@@ -44,21 +48,6 @@ void ACastleHUD::BeginPlay()
 			*GetPathName(), BuildBarAssetPath);
 		return;
 	}
-
-	// 商店使用正式 WBP 资产，缺失类或必需 BindWidget 时直接报错，绝不回退旧布局。
-	if (!IsValid(ShopWidgetClass.Get()))
-	{
-		UE_LOG(LogMoving_Castle, Error, TEXT("城堡 HUD 无法找到有效的房间商店 WBP：%s。"), RoomShopAssetPath);
-		return;
-	}
-	ShopWidget = CreateWidget<UCastleShopWidget>(PlayerOwner, ShopWidgetClass);
-	if (!IsValid(ShopWidget) || !ShopWidget->ValidatePresentation())
-	{
-		UE_LOG(LogMoving_Castle, Error, TEXT("城堡 HUD 创建或校验房间商店 WBP 失败：%s。"), RoomShopAssetPath);
-		ShopWidget = nullptr;
-		return;
-	}
-	ShopWidget->AddToViewport(40);
 
 	if (BuildBarWidgetClass == nullptr)
 	{
@@ -97,55 +86,55 @@ void ACastleHUD::BeginPlay()
 	EconomyWidget->SetVisibility(ESlateVisibility::HitTestInvisible);
 	EconomyWidget->AddToViewport(20);
 
-	if (ACastlePlayerController* CastleController = Cast<ACastlePlayerController>(PlayerOwner))
+	auto* CastleController = Cast<ACastlePlayerController>(PlayerOwner);
+	if (!CastleController || !GachaWidgetClass || !InventoryWidgetClass)
 	{
-		if (IsValid(CastleController->GetShop()))
-		{
-			CastleController->GetShop()->OnShopChanged.AddUniqueDynamic(this, &ACastleHUD::HandleShopVisibilityChanged);
-			HandleShopVisibilityChanged();
-		}
-	}
-}
-
-void ACastleHUD::HandleShopVisibilityChanged()
-{
-	if (!IsValid(EconomyWidget))
-	{
+		UE_LOG(LogMoving_Castle, Error, TEXT("城堡 HUD %s 缺少控制器或正式抽卡/背包布局：%s，%s。"),
+			*GetPathName(), GachaAssetPath, InventoryAssetPath);
 		return;
 	}
-	const ACastlePlayerController* CastleController = Cast<ACastlePlayerController>(PlayerOwner);
-	const bool bShopOpen = IsValid(CastleController) && IsValid(CastleController->GetShop())
-		&& CastleController->GetShop()->IsShopOpen();
-	// 透景商店顶部自带金币栏，开店期间隐藏独立金币 HUD 避免重影。
-	EconomyWidget->SetVisibility(bShopOpen ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	auto* NewGacha = CreateWidget<UCastleGachaWidget>(PlayerOwner, GachaWidgetClass);
+	auto* NewInventory = CreateWidget<UCastleInventoryWidget>(PlayerOwner, InventoryWidgetClass);
+	if (!NewGacha || !NewInventory || !NewInventory->ValidatePresentation()
+		|| !NewGacha->BindGacha(CastleController->GetGacha(), CastleController->GetEconomy()))
+	{
+		UE_LOG(LogMoving_Castle, Error, TEXT("城堡 HUD %s 创建或校验抽卡/背包 WBP 失败。"), *GetPathName());
+		return;
+	}
+	GachaWidget = NewGacha;
+	InventoryWidget = NewInventory;
+	InventoryWidget->SetVisibility(ESlateVisibility::Collapsed);
+	InventoryWidget->AddToViewport(38);
+	GachaWidget->AddToViewport(40);
+	CastleController->RegisterGachaFocusWidget(*GachaWidget);
+	CastleController->GetGacha()->OnGachaChanged.AddUniqueDynamic(this, &ACastleHUD::UpdateOverlayVisibility);
+	UpdateOverlayVisibility();
+}
+
+void ACastleHUD::UpdateOverlayVisibility()
+{
+	const auto* Controller = Cast<ACastlePlayerController>(PlayerOwner);
+	const bool bGachaOpen = Controller && Controller->GetGacha()->IsGachaOpen();
+	if (IsValid(EconomyWidget))
+	{
+		EconomyWidget->SetVisibility(bGachaOpen ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	}
+	// 建造栏还需维护导演阶段和空岛是否允许建造，所以通过它自己的刷新契约决定显示。
+	if (IsValid(BuildBarWidget)) { BuildBarWidget->RefreshForOverlay(); }
 }
 
 void ACastleHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	if (ACastlePlayerController* CastleController = Cast<ACastlePlayerController>(PlayerOwner))
+	if (auto* Controller = Cast<ACastlePlayerController>(PlayerOwner))
 	{
-		if (IsValid(CastleController->GetShop()))
-		{
-			CastleController->GetShop()->OnShopChanged.RemoveDynamic(this, &ACastleHUD::HandleShopVisibilityChanged);
-		}
+		if (GachaWidget) { Controller->UnregisterGachaFocusWidget(*GachaWidget); }
+		Controller->GetGacha()->OnGachaChanged.RemoveDynamic(this, &ACastleHUD::UpdateOverlayVisibility);
 	}
-	// 移除视口上的金币 WBP，触发 NativeDestruct 清理账户事件订阅。
-	if (EconomyWidget != nullptr)
+	for (UUserWidget* Widget : {static_cast<UUserWidget*>(GachaWidget.Get()), static_cast<UUserWidget*>(InventoryWidget.Get()),
+		static_cast<UUserWidget*>(BuildBarWidget.Get()), static_cast<UUserWidget*>(EconomyWidget.Get())})
 	{
-		EconomyWidget->RemoveFromParent();
-		EconomyWidget = nullptr;
+		if (Widget) { Widget->RemoveFromParent(); }
 	}
-	if (ShopWidget != nullptr)
-	{
-		ShopWidget->RemoveFromParent();
-		ShopWidget = nullptr;
-	}
-	if (BuildBarWidget != nullptr)
-	{
-		BuildBarWidget->RemoveFromParent();
-		BuildBarWidget = nullptr;
-	}
-
 	Super::EndPlay(EndPlayReason);
 }
 

@@ -6,9 +6,6 @@
 #include "CastleBoard.h"
 #include "CastleBuildingDefinition.h"
 #include "CastleBuildings.h"
-#include "CastleCardPricing.h"
-#include "CastleEconomyComponent.h"
-#include "CastleShopComponent.h"
 #include "Engine/Blueprint.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/SoftObjectPath.h"
@@ -49,7 +46,6 @@ bool FCastleNormalRoomRulesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("普通房间默认对象明确不允许升级"), RoomClass->GetDefaultObject<ACastleBuildingBase>()->IsNormalRoom()
 		&& !RoomClass->GetDefaultObject<ACastleBuildingBase>()->CanMergeToNextLevel());
 
-	UCastleSimpleCardPricing* Pricing = NewObject<UCastleSimpleCardPricing>();
 	FCastleBuildingDescriptor Card;
 	const ECastleTileColor ExpectedColors[] = {
 		ECastleTileColor::Red, ECastleTileColor::Yellow, ECastleTileColor::Blue, ECastleTileColor::Green
@@ -58,11 +54,6 @@ bool FCastleNormalRoomRulesTest::RunTest(const FString& Parameters)
 	{
 		if (!TestTrue(TEXT("四色均可创建无稀有度的普通房间"),
 			Definition->CreateDescriptor(1, Color, ECastleItemRarity::None, Card, Reason))) { return false; }
-		int32 Price = 0;
-		TestTrue(TEXT("普通房间可以购买报价"), Pricing->TryCalculatePrice_Implementation(Card, ECastleCardPriceKind::Buy, Price, Reason));
-		TestEqual(TEXT("普通房间购买价为 5"), Price, 5);
-		TestTrue(TEXT("普通房间可以出售报价"), Pricing->TryCalculatePrice_Implementation(Card, ECastleCardPriceKind::Sell, Price, Reason));
-		TestEqual(TEXT("普通房间出售报价为 2"), Price, 2);
 	}
 	AddExpectedError(TEXT("房间"), EAutomationExpectedErrorFlags::Contains, 5);
 	TestFalse(TEXT("普通房间拒绝灰色"), Definition->CreateDescriptor(1, ECastleTileColor::Gray, ECastleItemRarity::None, Card, Reason));
@@ -83,26 +74,6 @@ bool FCastleNormalRoomRulesTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("棋盘引用正式普通房间 DA"), Defaults->FindBuildingDefinition(ECastleBuildingType::NormalRoom), Definition);
 	}
 
-	// 将商品池限定为正式普通房间，保证每次随机生成都实际覆盖该类别。
-	ACastleBoard* Board = NewObject<ACastleBoard>();
-	Board->BuildingDefinitions = { Definition };
-	UCastleEconomyComponent* Economy = NewObject<UCastleEconomyComponent>();
-	UCastleShopComponent* Shop = NewObject<UCastleShopComponent>();
-	if (!TestTrue(TEXT("绑定仅普通房间商品池"), Shop->InitializeShop(Economy, Board, Reason))) { return false; }
-	Economy->TryAddGold(100, Reason);
-	if (!TestTrue(TEXT("打开普通房间商店"), Shop->TryOpenShop(Reason))) { return false; }
-	for (int32 Refresh = 0; Refresh < 10; ++Refresh)
-	{
-		if (Refresh > 0 && !TestTrue(TEXT("普通房间商品可以连续刷新"), Shop->TryRefreshOffers(Reason))) { return false; }
-		TestEqual(TEXT("每次生成六个商品"), Shop->GetOffers().Num(), 6);
-		for (const FCastleShopOffer& Offer : Shop->GetOffers())
-		{
-			TestTrue(TEXT("普通房间商品保留定义、等级和有效色号"), Offer.Descriptor.Definition == Definition
-				&& Offer.Descriptor.Level == 1 && MakeArrayView(ExpectedColors).Contains(Offer.Descriptor.Color)
-				&& Offer.Descriptor.Rarity == ECastleItemRarity::None);
-			TestEqual(TEXT("商品显示报价符合统一公式"), Offer.Price, 5);
-		}
-	}
 	return true;
 }
 

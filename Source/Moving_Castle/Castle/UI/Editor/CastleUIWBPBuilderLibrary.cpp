@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "CastleShopWBPBuilderLibrary.h"
+#include "CastleUIWBPBuilderLibrary.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
@@ -19,7 +19,7 @@
 #include "WidgetBlueprint.h"
 #endif
 
-bool UCastleShopWBPBuilderLibrary::ResetWidgetTree(UObject* WidgetBlueprintObject)
+bool UCastleUIWBPBuilderLibrary::ResetWidgetTree(UObject* WidgetBlueprintObject)
 {
 #if WITH_EDITOR
 	UWidgetBlueprint* Blueprint = Cast<UWidgetBlueprint>(WidgetBlueprintObject);
@@ -40,7 +40,7 @@ bool UCastleShopWBPBuilderLibrary::ResetWidgetTree(UObject* WidgetBlueprintObjec
 #endif
 }
 
-void UCastleShopWBPBuilderLibrary::ConfigureHUDText(UTextBlock* Text, UFont* Font, const int32 Size, const FLinearColor Color)
+void UCastleUIWBPBuilderLibrary::ConfigureHUDText(UTextBlock* Text, UFont* Font, const int32 Size, const FLinearColor Color)
 {
 	if (!IsValid(Text) || !IsValid(Font) || Size <= 0)
 	{
@@ -51,7 +51,7 @@ void UCastleShopWBPBuilderLibrary::ConfigureHUDText(UTextBlock* Text, UFont* Fon
 	Text->SetColorAndOpacity(FSlateColor(Color));
 }
 
-void UCastleShopWBPBuilderLibrary::ConfigureClippedFill(UProgressBar* Progress, UTexture2D* Texture,
+void UCastleUIWBPBuilderLibrary::ConfigureClippedFill(UProgressBar* Progress, UTexture2D* Texture,
 	const FVector2D ImageSize, const FMargin Margin)
 {
 	if (!IsValid(Progress) || !IsValid(Texture) || !(ImageSize.X > 0 && ImageSize.Y > 0))
@@ -73,7 +73,7 @@ void UCastleShopWBPBuilderLibrary::ConfigureClippedFill(UProgressBar* Progress, 
 	Progress->SetFillColorAndOpacity(FLinearColor::White);
 }
 
-UWidget* UCastleShopWBPBuilderLibrary::ConstructAndAttachWidget(UObject* WidgetBlueprintObject,
+UWidget* UCastleUIWBPBuilderLibrary::ConstructAndAttachWidget(UObject* WidgetBlueprintObject,
 	const TSubclassOf<UWidget> WidgetClass, const FName WidgetName, UPanelWidget* ParentPanel, const bool bIsVariable)
 {
 #if WITH_EDITOR
@@ -115,7 +115,7 @@ UWidget* UCastleShopWBPBuilderLibrary::ConstructAndAttachWidget(UObject* WidgetB
 #endif
 }
 
-void UCastleShopWBPBuilderLibrary::ConfigureImageBrush(UImage* Image, UTexture2D* Texture, const FVector2D ImageSize,
+void UCastleUIWBPBuilderLibrary::ConfigureImageBrush(UImage* Image, UTexture2D* Texture, const FVector2D ImageSize,
 	const bool bUseBox9Slice, const FMargin BoxMargin, const FLinearColor TintColor)
 {
 	if (!IsValid(Image))
@@ -135,7 +135,7 @@ void UCastleShopWBPBuilderLibrary::ConfigureImageBrush(UImage* Image, UTexture2D
 	Image->SetBrush(Brush);
 }
 
-void UCastleShopWBPBuilderLibrary::ConfigureTransparentButton(UButton* Button, const bool bIsFocusable)
+void UCastleUIWBPBuilderLibrary::ConfigureTransparentButton(UButton* Button, const bool bIsFocusable)
 {
 	if (!IsValid(Button))
 	{
@@ -158,7 +158,7 @@ void UCastleShopWBPBuilderLibrary::ConfigureTransparentButton(UButton* Button, c
 	}
 }
 
-void UCastleShopWBPBuilderLibrary::ConfigureProgressBarColors(UProgressBar* ProgressBar,
+void UCastleUIWBPBuilderLibrary::ConfigureProgressBarColors(UProgressBar* ProgressBar,
 	const FLinearColor BackgroundColor, const FLinearColor FillColor)
 {
 	if (!IsValid(ProgressBar))
@@ -175,7 +175,7 @@ void UCastleShopWBPBuilderLibrary::ConfigureProgressBarColors(UProgressBar* Prog
 	ProgressBar->SetFillColorAndOpacity(FLinearColor::White);
 }
 
-bool UCastleShopWBPBuilderLibrary::CompileWidgetBlueprintAsset(UObject* WidgetBlueprintObject)
+bool UCastleUIWBPBuilderLibrary::CompileWidgetBlueprintAsset(UObject* WidgetBlueprintObject)
 {
 #if WITH_EDITOR
 	UWidgetBlueprint* WidgetBlueprint = Cast<UWidgetBlueprint>(WidgetBlueprintObject);

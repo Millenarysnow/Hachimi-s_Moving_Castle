@@ -23,7 +23,7 @@
 #include "CastleEconomyComponent.h"
 #include "CastleMainTowerComponent.h"
 #include "CastlePlayerController.h"
-#include "CastleShopComponent.h"
+#include "CastleGachaComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Editor.h"
 #include "EngineUtils.h"
@@ -87,7 +87,7 @@ namespace
 			auto* Controller = Cast<ACastlePlayerController>(World->GetFirstPlayerController());
 			TActorIterator<ACastleBoard> Board(World);
 			if (!Test.TestTrue(TEXT("MainMap 有实际玩家、建造面、金币账户和商店"),
-				Controller && Controller->GetPawn() && Controller->GetEconomy() && Controller->GetShop() && Board))
+				Controller && Controller->GetPawn() && Controller->GetEconomy() && Controller->GetGacha() && Board))
 			{
 				return true;
 			}
@@ -486,8 +486,8 @@ namespace
 				ClaimedShopHit.Component = Shop;
 				const FCastleSkyIslandInteractContext ClaimedShopContext{&Island, &Controller, ClaimedShopHit};
 				Test.TestFalse(TEXT("已领取的休息岛商店台不再具备悬停交互"), Shop->CanHighlightInteract(ClaimedShopContext));
-				Test.TestTrue(TEXT("休息岛打开真实房间商店"), Controller.GetShop()->IsShopOpen());
-				Controller.GetShop()->CloseShop();
+				Test.TestTrue(TEXT("休息岛打开真实房间商店"), Controller.GetGacha()->IsGachaOpen());
+				Controller.GetGacha()->CloseGacha();
 				break;
 			}
 			case ECastleSkyIslandType::Shop:
@@ -596,9 +596,9 @@ namespace
 			}
 			Test.TestFalse(TEXT("建造面恢复可见"), Board.IsPlacementSurfacePresentationHidden());
 			Test.TestFalse(TEXT("玩家输入和临时商店已关闭"), Controller.IsMoveInputIgnored()
-				|| Controller.IsLookInputIgnored() || Controller.GetShop()->IsShopOpen());
+				|| Controller.IsLookInputIgnored() || Controller.GetGacha()->IsGachaOpen());
 			FText Reason;
-			Test.TestTrue(TEXT("离岛后恢复主塔常驻商店入口"), Director.IsShopAccessAllowed(Reason));
+			Test.TestTrue(TEXT("离岛后恢复主塔常驻商店入口"), Director.IsGachaAccessAllowed(Reason));
 			Test.TestFalse(TEXT("上次空岛 Actor 及世界中的空岛实例均已清除"), ActiveIsland.IsValid()
 				|| static_cast<bool>(TActorIterator<ACastleSkyIslandBase>(World)));
 			// 正式 PIE 已生成本局种子，按同一个种子复算返塔后应发布的完整节点批次。

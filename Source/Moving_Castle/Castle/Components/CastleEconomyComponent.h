@@ -56,7 +56,7 @@ public:
 	FCastleGoldChanged OnGoldChanged;
 
 private:
-	friend class UCastleShopComponent;
+	friend class UCastleGachaComponent;
 	friend class ACastleShopSkyIsland;
 	friend class ACastleGambleSkyIsland;
 

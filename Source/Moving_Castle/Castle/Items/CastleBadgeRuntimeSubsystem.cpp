@@ -20,8 +20,8 @@
 namespace
 {
 	/** 采购签和返利按两种独立的交易计数结算，使用相同的十次周期。 */
-	constexpr int32 ShopCycle = 10;
-	constexpr int32 FreeRefreshesPerEditingPhase = 3;
+	constexpr int32 GachaCycle = 10;
+	constexpr int32 FreeDrawsPerEditingPhase = 3;
 	constexpr int32 WhistleRecipientsPerWave = 3;
 	constexpr double WhistleDuration = 4.0;
 	constexpr double MarchDuration = 3.0;
@@ -72,7 +72,7 @@ void UCastleBadgeRuntimeSubsystem::Deinitialize()
 
 void UCastleBadgeRuntimeSubsystem::HandleRunStarted()
 {
-	ShopPurchases = ShopRefreshes = FreeShopRefreshes = 0;
+	DrawsInCycle = FreeGachaDraws = 0;
 	bLastBalloonClaspUsed = false;
 	ResetBattleEffects();
 	if (ACastleBoard* Board = BattleBoard.Get()) { Board->OnBuildingTriggered.Remove(BuildingTriggeredHandle); }
@@ -115,45 +115,33 @@ void UCastleBadgeRuntimeSubsystem::HandleRunStarted()
 void UCastleBadgeRuntimeSubsystem::HandleEditingPhaseEntered()
 {
 	const UCastleBadgeSubsystem* Badges = UCastleBadgeSubsystem::GetForWorld(GetWorld());
-	FreeShopRefreshes = Badges && Badges->HasBadge(ECastleBadgeType::FreeRefresh) ? FreeRefreshesPerEditingPhase : 0;
-	if (FreeShopRefreshes > 0)
+	FreeGachaDraws = Badges && Badges->HasBadge(ECastleBadgeType::FreeRefresh) ? FreeDrawsPerEditingPhase : 0;
+	if (FreeGachaDraws > 0)
 	{
-		UE_LOG(LogMoving_Castle, Display, TEXT("翻货免单章：进入编辑阶段，获得 %d 次免费刷新。"), FreeShopRefreshes);
+		UE_LOG(LogMoving_Castle, Display, TEXT("免单抽卡章：进入编辑阶段，获得 %d 次免费单抽。"), FreeGachaDraws);
 	}
 }
 
-int32 UCastleBadgeRuntimeSubsystem::GetRemainingFreeShopRefreshes() const
+int32 UCastleBadgeRuntimeSubsystem::GetRemainingFreeGachaDraws() const
 {
 	const UCastleBadgeSubsystem* Badges = UCastleBadgeSubsystem::GetForWorld(GetWorld());
-	return Badges && Badges->HasBadge(ECastleBadgeType::FreeRefresh) ? FreeShopRefreshes : 0;
+	return Badges && Badges->HasBadge(ECastleBadgeType::FreeRefresh) ? FreeGachaDraws : 0;
 }
 
-bool UCastleBadgeRuntimeSubsystem::IsMatchingShopRefreshDue() const
+bool UCastleBadgeRuntimeSubsystem::IsGachaCycleDue(const int32 DrawCount) const
 {
-	const UCastleBadgeSubsystem* Badges = UCastleBadgeSubsystem::GetForWorld(GetWorld());
-	return ShopRefreshes == ShopCycle - 1 && Badges && Badges->HasBadge(ECastleBadgeType::LoopPurchase);
+	return DrawsInCycle + DrawCount >= GachaCycle;
 }
 
-void UCastleBadgeRuntimeSubsystem::RecordShopRefresh(const bool bUsedFreeRefresh)
+void UCastleBadgeRuntimeSubsystem::RecordGachaDraws(const int32 DrawCount, const bool bUsedBadgeDraw)
 {
-	ShopRefreshes = (ShopRefreshes + 1) % ShopCycle;
-	if (bUsedFreeRefresh)
+	DrawsInCycle = (DrawsInCycle + DrawCount) % GachaCycle;
+	if (bUsedBadgeDraw)
 	{
-		check(FreeShopRefreshes > 0);
-		--FreeShopRefreshes;
-		UE_LOG(LogMoving_Castle, Display, TEXT("翻货免单章：本次刷新免费，剩余 %d 次。"), FreeShopRefreshes);
+		check(FreeGachaDraws > 0);
+		--FreeGachaDraws;
+		UE_LOG(LogMoving_Castle, Display, TEXT("免单抽卡章：本次免费，剩余 %d 次。"), FreeGachaDraws);
 	}
-}
-
-int64 UCastleBadgeRuntimeSubsystem::GetNextShopPurchaseRebate() const
-{
-	const UCastleBadgeSubsystem* Badges = UCastleBadgeSubsystem::GetForWorld(GetWorld());
-	return ShopPurchases == ShopCycle - 1 && Badges ? Badges->GetShopRebateCards() : 0;
-}
-
-void UCastleBadgeRuntimeSubsystem::RecordShopPurchase()
-{
-	ShopPurchases = (ShopPurchases + 1) % ShopCycle;
 }
 
 void UCastleBadgeRuntimeSubsystem::ResetBattleEffects()

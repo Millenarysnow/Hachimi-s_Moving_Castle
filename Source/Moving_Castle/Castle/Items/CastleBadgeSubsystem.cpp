@@ -213,12 +213,12 @@ int64 UCastleBadgeSubsystem::GetSpareBowstringBonus() const
 	return static_cast<int64>(SumMagnitude(ECastleBadgeType::SpareBowstring));
 }
 
-int32 UCastleBadgeSubsystem::GetDiscountedShopBuyPrice(const int32 BasePrice) const
+int32 UCastleBadgeSubsystem::GetDiscountedGachaPrice(const int32 BasePrice) const
 {
 	check(BasePrice >= 0);
 	if (BasePrice == 0) { return 0; }
 
-	// 0.85 = 17/20。同一件商品只在全部折扣累乘后截去小数；六槽上限保证乘积在 int64 内。
+	// 0.85 = 17/20。全部折扣累乘后统一四舍五入，六枚徽章以内使用 int64 精确计算。
 	const int32 Count = CountBadges(ECastleBadgeType::ShopDiscount);
 	int64 Numerator = BasePrice;
 	int64 Denominator = 1;
@@ -227,10 +227,10 @@ int32 UCastleBadgeSubsystem::GetDiscountedShopBuyPrice(const int32 BasePrice) co
 		Numerator *= 17;
 		Denominator *= 20;
 	}
-	return FMath::Max(1, static_cast<int32>(Numerator / Denominator));
+	return FMath::Max(1, static_cast<int32>((Numerator + Denominator / 2) / Denominator));
 }
 
-int64 UCastleBadgeSubsystem::GetShopRebateCards() const
+int64 UCastleBadgeSubsystem::GetGachaRebateCards() const
 {
 	return static_cast<int64>(SumMagnitude(ECastleBadgeType::ShopRebate));
 }

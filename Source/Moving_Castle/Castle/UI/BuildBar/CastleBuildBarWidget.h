@@ -14,7 +14,7 @@ class UCastleBackpackComponent;
 class UCastleBuildBarSlotWidget;
 class UCastleDirectorSubsystem;
 class UCastleDialogueSubsystem;
-class UCastleShopComponent;
+class UCastleGachaComponent;
 class UTextBlock;
 class UImage;
 enum class ECastleDirectorPhase : uint8;
@@ -24,6 +24,10 @@ UCLASS(Abstract)
 class MOVING_CASTLE_API UCastleBuildBarWidget : public UUserWidget
 {
 	GENERATED_BODY()
+
+public:
+	/** 视口模态切换后立即应用当前的快捷栏可见性。 */
+	void RefreshForOverlay() { RefreshScreenVisibility(); }
 
 protected:
 	/** 接入当前关卡的背包并做首次同步；输入穿透仍由建造栏 WBP 的根可见性保证。 */
@@ -70,7 +74,7 @@ private:
 	TWeakObjectPtr<ACastlePlayerController> Controller;
 	TWeakObjectPtr<UCastleDirectorSubsystem> BoundDirector;
 	TWeakObjectPtr<ACastlePatrolRoute> BoundPatrolRoute;
-	TWeakObjectPtr<UCastleShopComponent> BoundShop;
+	TWeakObjectPtr<UCastleGachaComponent> BoundShop;
 	TWeakObjectPtr<UCastleDialogueSubsystem> BoundDialogue;
 	FDelegateHandle DirectorPhaseHandle;
 	FDelegateHandle PatrolEditingHandle;
@@ -79,6 +83,7 @@ private:
 	/** 对比所有会影响渲染的字段，避免切换选择时刷新模型。 */
 	UPROPERTY(Transient)
 	TArray<FCastleBuildingDescriptor> DisplayedCards;
+	TArray<int32> DisplayedCounts;
 	int32 DisplayedCapacity = INDEX_NONE;
 	int32 DisplayedSelection = INDEX_NONE;
 

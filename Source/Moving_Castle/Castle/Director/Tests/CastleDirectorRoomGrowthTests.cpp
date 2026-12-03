@@ -7,13 +7,13 @@
 #include "Castle/Director/CastleDirectorSubsystem.h"
 #include "Castle/Placement/CastleTowerSideGridComponent.h"
 #include "Castle/UI/Director/CastleTowerUpgradeRewardWidget.h"
-#include "Castle/UI/Shop/CastleShopWidget.h"
+#include "Castle/UI/Gacha/CastleGachaWidget.h"
 #include "CastleBackpackComponent.h"
 #include "CastleBoard.h"
 #include "CastleBuildingDefinition.h"
 #include "CastleMainTowerComponent.h"
 #include "CastlePlayerController.h"
-#include "CastleShopComponent.h"
+#include "CastleGachaComponent.h"
 #include "Components/Button.h"
 #include "Components/PanelWidget.h"
 #include "Components/ProgressBar.h"
@@ -47,17 +47,6 @@ namespace
 			return CastChecked<TWidget>(Widgets[0]);
 		}
 
-		void CheckProgress(const UCastleShopWidget& Widget, const FString& Label, const float Percent)
-		{
-			const auto* Text = Cast<UTextBlock>(Widget.GetWidgetFromName(TEXT("TowerLevelText")));
-			const auto* Bar = Cast<UProgressBar>(Widget.GetWidgetFromName(TEXT("TowerExpBar")));
-			if (Test.TestNotNull(TEXT("正式商店绑定进度文字"), Text) && Test.TestNotNull(TEXT("正式商店绑定进度条"), Bar))
-			{
-				Test.TestEqual(TEXT("标题使用当前占格与本级容量"), Text->GetText().ToString(), Label);
-				Test.TestTrue(TEXT("正式进度条反映已提交主塔等级"), FMath::IsNearlyEqual(Bar->GetPercent(), Percent));
-			}
-		}
-
 		bool AddCells(UCastleBackpackComponent& Backpack, const FCastleBuildingDescriptor& Card, const int32 Cards)
 		{
 			if (!Test.TestTrue(TEXT("测试补牌数量有效"), Cards > 0)) { return false; }
@@ -78,8 +67,8 @@ namespace
 				|| !Test.TestNotNull(TEXT("正式主塔生命组件"), Tower)) { return; }
 			ACastleBoard& Board = **Boards;
 			UCastleBackpackComponent& Backpack = *Board.PrototypeBackpack;
-			UCastleShopComponent& Shop = *Player->GetShop();
-			auto* ShopWidget = FindViewportWidget<UCastleShopWidget>(World);
+			UCastleGachaComponent& Shop = *Player->GetGacha();
+			auto* ShopWidget = FindViewportWidget<UCastleGachaWidget>(World);
 			auto* Upgrade = FindViewportWidget<UCastleTowerUpgradeRewardWidget>(World);
 			if (!ShopWidget || !Upgrade) { return; }
 			auto* Rows = Cast<UPanelWidget>(Upgrade->GetWidgetFromName(TEXT("RewardRows")));
@@ -99,17 +88,14 @@ namespace
 			if (!Test.TestTrue(TEXT("正式建造面登记一格"), CastleBuildingTests::CompletePlacement(Placed))) { return; }
 			Test.TestEqual(TEXT("只统计棋盘上已建造的一格"), Director.GetOwnedRoomCount(), 1);
 
-			Player->ToggleShop();
-			if (!Test.TestTrue(TEXT("正式商店模态已打开"), Shop.IsShopOpen() && Player->IsModalInputActive())) { return; }
-			CheckProgress(*ShopWidget, TEXT("主塔 Lv.1 (1/30)"), 1.0f / 30.0f);
-			if (!Test.TestTrue(TEXT("卖牌腾一个真实背包槽"), Shop.TrySellBackpackItem(0, Reason))) { return; }
-			CheckProgress(*ShopWidget, TEXT("主塔 Lv.1 (1/30)"), 1.0f / 30.0f);
-			if (!Test.TestTrue(TEXT("购买一格房间"), Shop.TryBuyOffer(0, Reason))) { return; }
-			CheckProgress(*ShopWidget, TEXT("主塔 Lv.1 (1/30)"), 1.0f / 30.0f);
-			Player->ToggleShop();
+			Player->ToggleGacha();
+			if (!Test.TestTrue(TEXT("正式商店模态已打开"), Shop.IsGachaOpen() && Player->IsModalInputActive())) { return; }
+			TArray<FCastleGachaDrawEntry> Results;
+			if (!Test.TestTrue(TEXT("抽卡与占格独立"), Shop.TryDrawSingle(Results, Reason))) { return; }
+			Player->ToggleGacha();
 			// 两栏库存达到阈值的数值时，导演仍须等待真实建造。
-			if (!AddCells(Backpack, OneCell, 25)) { return; }
-			Test.TestEqual(TEXT("二十张待放置的单格房排在临时栏"), Backpack.GetStorageItemCount(), int64{20});
+			if (!AddCells(Backpack, OneCell, 24)) { return; }
+			Test.TestEqual(TEXT("存放三十张卡不计入占格"), Backpack.GetItemCount(), int64{30});
 			Director.Tick(0.0f);
 			Test.TestEqual(TEXT("库存达到30张仍为 Lv1"), Director.GetLevel(), 1);
 			Test.TestEqual(TEXT("库存不计入导演场内占格"), Director.GetOwnedRoomCount(), 1);
@@ -118,20 +104,14 @@ namespace
 				Test.AddError(Reason.ToString());
 				return;
 			}
-			Player->ToggleShop();
-			Test.TestEqual(TEXT("商店读到30格"), Shop.GetOwnedRoomCount(), 30);
+			Player->ToggleGacha();
 			Test.TestEqual(TEXT("导演读到30格"), Director.GetOwnedRoomCount(), 30);
-			CheckProgress(*ShopWidget, TEXT("主塔 Lv.1 (30/30)"), 1.0f);
-			const auto Offers = Shop.GetOffers();
-			const int32 Unsold = Offers.IndexOfByPredicate([](const FCastleShopOffer& Offer) { return !Offer.bSold; });
-			if (!Test.TestTrue(TEXT("留有可购买的商品用于上限判定"), Unsold != INDEX_NONE)) { return; }
-			Test.TestFalse(TEXT("当前已达到容量时禁止购买"), Shop.TryBuyOffer(Unsold, Reason));
-			Test.TestTrue(TEXT("拒绝来自房间总量"), Reason.ToString().Contains(TEXT("房间总量已达到上限")));
+			Test.TestTrue(TEXT("达到建筑上限后仍可抽卡"), Shop.TryDrawSingle(Results, Reason));
 			Director.Tick(0.0f);
 			Test.TestEqual(TEXT("开店时不升级"), Director.GetLevel(), 1);
-			Test.TestTrue(TEXT("商店仍保持打开"), Shop.IsShopOpen());
+			Test.TestTrue(TEXT("商店仍保持打开"), Shop.IsGachaOpen());
 			Test.TestEqual(TEXT("模态期间升级奖励面板收起"), Upgrade->GetVisibility(), ESlateVisibility::Collapsed);
-			Player->ToggleShop();
+			Player->ToggleGacha();
 
 			// 缺少定义池只触发一次错误，既不生成待领条目，也不推进主塔状态。
 			Tower->ApplyDamage(25.0f);
@@ -145,7 +125,7 @@ namespace
 			Test.TestEqual(TEXT("失败保留等级"), Director.GetLevel(), 1);
 			Test.TestEqual(TEXT("失败保留塔层"), Board.GetUnlockedLayerCount(), 3);
 			Test.TestEqual(TEXT("失败保留血量"), Tower->CurrentHealth, 975.0f);
-			Test.TestEqual(TEXT("失败保留房间上限"), Shop.RoomLimit, 30);
+			Test.TestEqual(TEXT("失败保留房间上限"), Director.GetCurrentRoomLimit(), 30);
 			Test.TestEqual(TEXT("失败不发布奖励"), Rows->GetChildrenCount(), 0);
 
 			Player->ToggleControlSettings();
@@ -158,7 +138,7 @@ namespace
 			Test.TestEqual(TEXT("Lv2 奖励面板可见"), Upgrade->GetVisibility(), ESlateVisibility::Visible);
 			Test.TestEqual(TEXT("Lv2 扩为五层"), Board.GetUnlockedLayerCount(), 5);
 			Test.TestEqual(TEXT("Lv2 补满到2000"), Tower->CurrentHealth, 2000.0f);
-			Test.TestEqual(TEXT("Lv2 容量更新到80"), Shop.RoomLimit, 80);
+			Test.TestEqual(TEXT("Lv2 容量更新到80"), Director.GetCurrentRoomLimit(), 80);
 			CastChecked<UButton>(Rows->GetChildAt(1))->OnClicked.Broadcast();
 			Test.TestEqual(TEXT("点击 Lv2 普通 NPC 项后待命池加2"), Director.GetRunNPCCount(), 3);
 			Director.DiscardTowerUpgradeRewards();
@@ -197,12 +177,11 @@ namespace
 			Test.TestEqual(TEXT("达到 Lv4 容量后仍是 Lv4"), Director.GetLevel(), 4);
 			Test.TestEqual(TEXT("满级继续保持九层"), Board.GetUnlockedLayerCount(), 9);
 			Test.TestEqual(TEXT("达到500格没有新奖励面板"), Upgrade->GetVisibility(), ESlateVisibility::Collapsed);
-			Player->ToggleShop();
-			Test.TestEqual(TEXT("满级房间上限500"), Shop.RoomLimit, 500);
-			Test.TestEqual(TEXT("当前已拥有500格"), Shop.GetOwnedRoomCount(), 500);
-			Test.TestFalse(TEXT("Lv4 达上限仍阻止购买"), Shop.TryBuyOffer(Unsold, Reason));
-			CheckProgress(*ShopWidget, TEXT("主塔 Lv.4 (已满级)"), 1.0f);
-			Player->ToggleShop();
+			Player->ToggleGacha();
+			Test.TestEqual(TEXT("满级房间上限500"), Director.GetCurrentRoomLimit(), 500);
+			Test.TestEqual(TEXT("当前已拥有500格"), Director.GetOwnedRoomCount(), 500);
+			Test.TestTrue(TEXT("满级满占格仍允许抽卡"), Shop.TryDrawSingle(Results, Reason));
+			Player->ToggleGacha();
 			Test.TestFalse(TEXT("满500格时预览拒绝"), Board.CanPlaceBuildingAtCursor(Extra, ExtraCard, Reason));
 			Test.TestTrue(TEXT("预览提示容量原因"), Reason.ToString().Contains(TEXT("超过当前主塔房间上限")));
 			Test.TestNull(TEXT("满500格时坐标放置拒绝"), Board.PlaceBuilding(Extra.AdjacentCell, ExtraCard, false, Reason));

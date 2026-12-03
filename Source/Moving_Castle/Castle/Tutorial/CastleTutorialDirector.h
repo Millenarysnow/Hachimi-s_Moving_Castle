@@ -15,7 +15,6 @@ class UCastleDialogueSubsystem;
 class UCastleDirectorHUDWidget;
 class UCastleGuideSubsystem;
 class UCastleNavigationSubsystem;
-class UCastleShopComponent;
 class UCastleTowerDispatchSubsystem;
 class UCastleTutorialConfigDataAsset;
 class UCastleTutorialRewardWidget;
@@ -44,19 +43,16 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 private:
 	/** S13 中缺货与刷新各有一段剧本，状态在成功播放后才推进。 */
-	enum class EShopLesson : uint8 { AwaitingOpen, AwaitingRefresh, AwaitingFarm };
 	bool InitializeTutorial(FText& OutReason);
 	bool EnterStep(int32 Number, FText& OutReason);
 	bool ShowDialogue(UCastleDialogueScriptDataAsset* Script, FText& OutReason);
 	bool UpdatePresentation(FText& OutReason);
-	void SetShopAvailability(bool bAvailable);
 	bool StartStepInteraction(FText& OutReason);
 	bool CompleteTutorial(FText& OutReason);
 	void RemoveTutorialPresentation();
 	bool HasDoorCircuit() const;
 	bool HasRouteWithArcher() const;
 	bool IsBuildingOnPatrolPath(ECastleBuildingType Type) const;
-	bool HasPurchased(const FCastleBuildingDescriptor& Descriptor) const;
 	void Fail(const FText& Reason);
 	void EndTutorialDispatch();
 	void HandleDemolished(const FCastleBuildingDescriptor& Descriptor);
@@ -72,7 +68,6 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UCastleCombatSubsystem> Combat;
 	UPROPERTY(Transient) TObjectPtr<UCastleNavigationSubsystem> Navigation;
 	UPROPERTY(Transient) TObjectPtr<UCastleTowerDispatchSubsystem> Dispatch;
-	UPROPERTY(Transient) TObjectPtr<UCastleShopComponent> Shop;
 	UPROPERTY(Transient) TObjectPtr<UCastleDirectorHUDWidget> HUD;
 	UPROPERTY(Transient) TObjectPtr<UCastleTutorialTextWidget> Objective;
 	UPROPERTY(Transient) TObjectPtr<UCastleTutorialRewardWidget> Reward;
@@ -81,7 +76,6 @@ private:
 	int32 Step = 0;
 	int32 NextGuide = 0;
 	FName ActiveGuide;
-	EShopLesson ShopLesson = EShopLesson::AwaitingOpen;
 	/** S10/S11 的开战和奖励挂载只在本步的第一轮交互前执行一次。 */
 	bool bStepInteractionStarted = false;
 	bool bRecoveredRoom = false;

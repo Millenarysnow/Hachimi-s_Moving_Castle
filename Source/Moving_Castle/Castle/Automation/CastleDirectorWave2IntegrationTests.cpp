@@ -30,7 +30,7 @@
 #include "CastleMassTraits.h"
 #include "MassEntityConfigAsset.h"
 #include "CastlePlayerController.h"
-#include "CastleShopComponent.h"
+#include "CastleGachaComponent.h"
 #include "Interaction/CastlePatrolRoute.h"
 #include "Engine/Engine.h"
 #include "EngineUtils.h"
@@ -76,7 +76,7 @@ private:
 	void VerifyGrowthAndEnter(UCastleDirectorSubsystem& Director)
 	{
 		FText Reason;
-		auto* Shop = Director.Controller->GetShop();
+		auto* Shop = Director.Controller->GetGacha();
 		Test.TestEqual(TEXT("开局 1 名普通 NPC"), Director.RunNPCCount, 1);
 		Test.TestEqual(TEXT("开局可标两个路径点"), Director.PatrolRoute->GetMaxPlayerWaypoints(), 2);
 		const int32 Balloons[] = {5, 10, 20, 40};
@@ -125,7 +125,7 @@ private:
 			}
 			Test.TestEqual(TEXT("主塔等级"), Director.Level, Level);
 			Test.TestEqual(TEXT("开放层数"), Director.Board->GetUnlockedLayerCount(), Level * 2 + 1);
-			Test.TestEqual(TEXT("房间上限"), Shop->RoomLimit, Limits[Level - 1]);
+			Test.TestEqual(TEXT("房间上限"), Director.GetCurrentRoomLimit(), Limits[Level - 1]);
 			Test.TestEqual(TEXT("商店稀有度上限"), Director.GetCurrentMaxShopRarity(), CastleAffixRules::GetMaxRarityForTowerLevel(Level));
 			Test.TestEqual(TEXT("气球容量"), Director.Tower->MaxBalloons, Balloons[Level - 1]);
 			Test.TestEqual(TEXT("最大生命"), Director.Tower->MaxHealth, Health[Level - 1]);
@@ -164,7 +164,7 @@ private:
 				Test.TestEqual(TEXT("金币溢出保留关号"), Director.GetNextStep(), StageNumber);
 				Test.TestEqual(TEXT("金币溢出保留原余额"), Economy->GetGold(), MAX_int32);
 				Test.TestEqual(TEXT("金币溢出不回血"), Director.Tower->CurrentHealth, 7900.0f);
-				Test.TestFalse(TEXT("金币溢出不打开商店"), Shop->IsShopOpen());
+				Test.TestFalse(TEXT("金币溢出不打开商店"), Shop->IsGachaOpen());
 				Test.TestFalse(TEXT("金币溢出不发布首次精英解锁"), Director.Combat->HasUnlockedEnemyTag(TEXT("Unlock.MiasmaWelp")));
 				if (!Test.TestTrue(TEXT("释放余额空间后重新提交"), Economy->TrySpendGold(TopUp, Reason))) { return; }
 			}
@@ -173,14 +173,14 @@ private:
 			Test.TestEqual(TEXT("精英同一笔奖励增加60金币"), Director.Controller->GetEconomy()->GetGold() - BeforeGold, 60);
 			Test.TestEqual(TEXT("精英通关后主塔仍为满级"), Director.Level, 4);
 			Test.TestEqual(TEXT("精英同一笔奖励补血"), Director.Tower->CurrentHealth, 8000.0f);
-			Test.TestFalse(TEXT("没有功能建筑时精英奖励保持商店关闭"), Shop->IsShopOpen());
+			Test.TestFalse(TEXT("没有功能建筑时精英奖励保持商店关闭"), Shop->IsGachaOpen());
 			Test.TestEqual(TEXT("没有功能建筑时不产生复制替代卡"),
 				Backpack->GetItemCount(), BeforeCardCount);
 			Test.TestEqual(TEXT("精英零目标时显示批准的提示"), Director.GetStatusMessage().ToString(),
 				FString(TEXT("场上无功能建筑可复制，仅发放金币与回血")));
 			Test.TestTrue(TEXT("精英解锁标签写入战斗池"), Director.Combat->HasUnlockedEnemyTag(
 				EliteStage == 1 ? FName(TEXT("Unlock.MiasmaWelp")) : FName(TEXT("Unlock.LavaGoliath"))));
-			Shop->CloseShop();
+			Shop->CloseGacha();
 		}
 		VerifyBadgesAndSale(Director);
 		VerifySupportTravel(Director);

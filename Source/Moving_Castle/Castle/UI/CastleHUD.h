@@ -8,7 +8,8 @@
 
 class UCastleBuildBarWidget;
 class UCastleEconomyHUDWidget;
-class UCastleShopWidget;
+class UCastleGachaWidget;
+class UCastleInventoryWidget;
 
 /**
  * 移动城堡的最小中心指针 HUD。
@@ -34,6 +35,13 @@ public:
 	/** 在屏幕中心绘制轻量准星。 */
 	virtual void DrawHUD() override;
 
+	UCastleGachaWidget* GetGachaWidget() const { return GachaWidget; }
+	UCastleInventoryWidget* GetInventoryWidget() const { return InventoryWidget; }
+
+	/** 统一更新受模态影响的视口层。 */
+	UFUNCTION()
+	void UpdateOverlayVisibility();
+
 protected:
 	/** 构造时绑定正式 WBP 类；没有原生替代布局。 */
 	UPROPERTY()
@@ -52,10 +60,16 @@ protected:
 
 	/** 商店 WBP 类与覆盖层实例；加载失败或绑定无效直接报错，不回退动态拼树。 */
 	UPROPERTY()
-	TSubclassOf<UCastleShopWidget> ShopWidgetClass;
+	TSubclassOf<UCastleGachaWidget> GachaWidgetClass;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UCastleShopWidget> ShopWidget;
+	TObjectPtr<UCastleGachaWidget> GachaWidget;
+
+	UPROPERTY()
+	TSubclassOf<UCastleInventoryWidget> InventoryWidgetClass;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCastleInventoryWidget> InventoryWidget;
 
 	/** 准星颜色。 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "中心指针")
@@ -73,8 +87,4 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "中心指针", meta = (ClampMin = "0.5"))
 	float CrosshairThickness = 2.0f;
 
-private:
-	/** 商店打开时隐藏左上角独立金币条，关闭时恢复，避免与商店顶部金币栏重影。 */
-	UFUNCTION()
-	void HandleShopVisibilityChanged();
 };

@@ -149,9 +149,9 @@ FTransform ACastleSkyIslandBase::GetPlayerArrivalTransform() const
 	return ArrivalAnchor->GetComponentTransform();
 }
 
-bool ACastleSkyIslandBase::RequestOpenTemporaryRoomShop(FText& OutFailureReason)
+bool ACastleSkyIslandBase::RequestFreeGacha(FText& OutFailureReason)
 {
-	return IslandContext.Director.IsValid() && IslandContext.Director->RequestIslandRoomShop(this, OutFailureReason);
+	return IslandContext.Director.IsValid() && IslandContext.Director->RequestIslandFreeGacha(this, OutFailureReason);
 }
 
 bool ACastleSkyIslandBase::GrantPendingRoomRewardUI(UCastlePendingRoomReward* Reward, FText& OutFailureReason)

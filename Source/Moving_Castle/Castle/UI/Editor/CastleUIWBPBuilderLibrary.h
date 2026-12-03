@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
-#include "CastleShopWBPBuilderLibrary.generated.h"
+#include "CastleUIWBPBuilderLibrary.generated.h"
 
 class UButton;
 class UImage;
@@ -21,7 +21,7 @@ class UWidget;
  * 不包含任何运行时逻辑，也不会回退或修补资产配置错误。
  */
 UCLASS()
-class MOVING_CASTLE_API UCastleShopWBPBuilderLibrary : public UBlueprintFunctionLibrary
+class MOVING_CASTLE_API UCastleUIWBPBuilderLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 

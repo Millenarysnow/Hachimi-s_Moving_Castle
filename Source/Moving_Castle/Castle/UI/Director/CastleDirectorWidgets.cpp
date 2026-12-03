@@ -9,7 +9,7 @@
 #include "Castle/UI/Common/CastleHUDControls.h"
 #include "Castle/UI/Common/CastleClippedProgressBarWidget.h"
 #include "CastleMainTowerComponent.h"
-#include "CastleShopComponent.h"
+#include "CastleGachaComponent.h"
 #include "Components/Button.h"
 #include "Components/Image.h"
 #include "Components/TextBlock.h"
@@ -202,10 +202,10 @@ bool UCastleDirectorHUDWidget::BindMainTowerHealth(UCastleMainTowerComponent* Ma
 	}
 	if (ACastlePlayerController* CastleController = Cast<ACastlePlayerController>(GetOwningPlayer()))
 	{
-		if (IsValid(CastleController->GetShop()))
+		if (IsValid(CastleController->GetGacha()))
 		{
-			BoundShop = CastleController->GetShop();
-			BoundShop->OnShopChanged.AddUniqueDynamic(this, &UCastleDirectorHUDWidget::HandleShopVisibilityChanged);
+			BoundShop = CastleController->GetGacha();
+			BoundShop->OnGachaChanged.AddUniqueDynamic(this, &UCastleDirectorHUDWidget::HandleShopVisibilityChanged);
 		}
 	}
 	SyncScreenMode();
@@ -220,7 +220,7 @@ void UCastleDirectorHUDWidget::HandleShopVisibilityChanged()
 	{
 		return;
 	}
-	if (BoundShop->IsShopOpen())
+	if (BoundShop->IsGachaOpen())
 	{
 		// 透景房间商店打开时临时收起底层主界面 HUD，避免顶部血条和四角按钮透出重影。
 		SetVisibility(ESlateVisibility::Collapsed);
@@ -487,7 +487,7 @@ void UCastleDirectorHUDWidget::HandleBuildShopClicked()
 {
 	if (ACastlePlayerController* Controller = Cast<ACastlePlayerController>(GetOwningPlayer()))
 	{
-		Controller->ToggleShop();
+		Controller->ToggleGacha();
 	}
 }
 
@@ -562,9 +562,9 @@ void UCastleDirectorHUDWidget::NativeDestruct()
 		Route->OnWaypointDraftChanged.Remove(WaypointDraftHandle);
 		BoundPatrolRoute.Reset();
 	}
-	if (UCastleShopComponent* Shop = BoundShop.Get())
+	if (UCastleGachaComponent* Shop = BoundShop.Get())
 	{
-		Shop->OnShopChanged.RemoveDynamic(this, &UCastleDirectorHUDWidget::HandleShopVisibilityChanged);
+		Shop->OnGachaChanged.RemoveDynamic(this, &UCastleDirectorHUDWidget::HandleShopVisibilityChanged);
 		BoundShop.Reset();
 	}
 	if (UCastleGuideSubsystem* Guide = BoundGuide.Get())

@@ -10,7 +10,7 @@
 #include "Castle/SkyIslands/CastleSkyIslandTypes.h"
 #include "Castle/SkyIslands/Pinball/CastlePinballNPCSkyIsland.h"
 #include "Castle/Support/CastleSupportFlightActors.h"
-#include "CastleShopComponent.h"
+#include "CastleGachaComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -36,7 +36,7 @@ void ACastlePlayerController::ClearHoverHighlight()
 bool ACastlePlayerController::IsHoverHighlightSuppressed() const
 {
 	// 模态、拆除菜单和临时 HUD 指针期间，世界准星不能继续声明可用目标。
-	if (bModalInputActive || (Shop && Shop->IsShopOpen()) || BuildingDemolishMenu || bHoldingTemporaryHUDPointer)
+	if (bModalInputActive || (Gacha && Gacha->IsGachaOpen()) || BuildingDemolishMenu || bHoldingTemporaryHUDPointer)
 	{
 		return true;
 	}

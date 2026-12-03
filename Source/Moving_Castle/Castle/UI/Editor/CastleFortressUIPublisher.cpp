@@ -13,7 +13,7 @@
 #include "Castle/UI/Director/CastleTowerUpgradeRewardWidget.h"
 #include "Castle/UI/Items/CastleBadgeReplaceModalWidget.h"
 #include "Castle/UI/Items/CastleWildcardRoomPickerWidget.h"
-#include "CastleShopWBPBuilderLibrary.h"
+#include "CastleUIWBPBuilderLibrary.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/ButtonSlot.h"
@@ -585,7 +585,7 @@ namespace CastleFortressUI
 		Reward(TEXT("CopyButton"), TEXT("获得复制的随机功能房间"), TEXT("Resources/T_RoomHouse"));
 		L.Place(Canvas, *Choices, {28, 205}, {549, 375});
 		auto* Card = L.Add<UButton>(TEXT("CardButton"));
-		UCastleShopWBPBuilderLibrary::ConfigureTransparentButton(Card, false);
+		UCastleUIWBPBuilderLibrary::ConfigureTransparentButton(Card, false);
 		Card->SetVisibility(ESlateVisibility::Collapsed);
 		L.Place(Canvas, *Card, {176, 215}, {253, 370});
 	}
@@ -846,7 +846,7 @@ namespace CastleFortressUI
 		AnchorFull(*Root, *Scrim, FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
 
 		auto* BackdropClose = H.Add<UButton>(TEXT("BackdropCloseButton"));
-		UCastleShopWBPBuilderLibrary::ConfigureTransparentButton(BackdropClose, false);
+		UCastleUIWBPBuilderLibrary::ConfigureTransparentButton(BackdropClose, false);
 		AnchorFull(*Root, *BackdropClose, FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
 
 		// 2. 居中缩放框架（1920×1080 下为精确 1272×789，小视口自动等比缩小不裁切）。
@@ -1205,7 +1205,7 @@ namespace CastleFortressUI
 		}
 		ContinueSlot->SetZOrder(VisualZOrder + 1);
 		ChoiceSlot->SetZOrder(VisualZOrder + 2);
-		UCastleShopWBPBuilderLibrary::ConfigureTransparentButton(Continue, false);
+		UCastleUIWBPBuilderLibrary::ConfigureTransparentButton(Continue, false);
 		if (auto* Existing = Cast<UOverlay>(Border->GetContent()); Existing && Existing->GetFName() == TEXT("FortressDialogueSkin"))
 		{
 			// 再次生成时直接更新两层笔刷，保留原正文和标题组件。

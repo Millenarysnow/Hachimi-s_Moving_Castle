@@ -530,11 +530,11 @@ public:
 			return true;
 		};
 		if (!PressKey(EKeys::Two) || !PressKey(EKeys::MouseScrollUp)) { return true; }
-		Test.TestEqual(TEXT("数字键后向上滚轮回到首张"), Controller->GetSelectedBackpackIndex(), 0);
+		Test.TestEqual(TEXT("数字键后向上滚轮回到首张"), Controller->GetSelectedHotbarIndex(), 0);
 		if (!PressKey(EKeys::MouseScrollDown)) { return true; }
-		Test.TestEqual(TEXT("向下滚轮选择第二张"), Controller->GetSelectedBackpackIndex(), 1);
+		Test.TestEqual(TEXT("向下滚轮选择第二张"), Controller->GetSelectedHotbarIndex(), 1);
 		if (!PressKey(EKeys::One)) { return true; }
-		const int32 SelectedSlot = Controller->GetSelectedBackpackIndex();
+		const int32 SelectedSlot = Controller->GetSelectedHotbarIndex();
 		Test.TestEqual(TEXT("数字键 1 选中第一张手牌"), SelectedSlot, 0);
 		FCastleGridCursorTarget Target = AimDown(Mismatch->GetActorLocation(), 250.0);
 		Test.TestTrue(TEXT("真实射线命中不合法地块且高亮校验拒绝"),

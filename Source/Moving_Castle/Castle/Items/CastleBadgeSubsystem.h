@@ -73,8 +73,8 @@ public:
 	int64 GetDoubleDoorPassGold() const;
 	int64 GetSpareBowstringBonus() const;
 	/** 普通房间买牌价专用；零价保持零，正数报价向下取整且最低一金。 */
-	int32 GetDiscountedShopBuyPrice(int32 BasePrice) const;
-	int64 GetShopRebateCards() const;
+	int32 GetDiscountedGachaPrice(int32 BasePrice) const;
+	int64 GetGachaRebateCards() const;
 	float GetShiftWhistleSpeedMultiplier() const;
 	double GetStringGloveExtraCells() const;
 	float GetQuickLadderSpeedMultiplier() const;

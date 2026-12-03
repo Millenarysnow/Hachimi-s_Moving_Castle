@@ -48,7 +48,7 @@ public:
 	bool IsRunning() const { return bRunning; }
 	bool IsEditingAllowed(FText& OutReason) const;
 	/** 普通商店在主塔编辑阶段常驻可用；导演阶段门控仍限制战斗、领奖、空岛和结束阶段。 */
-	bool IsShopAccessAllowed(FText& OutReason) const;
+	bool IsGachaAccessAllowed(FText& OutReason) const;
 	ECastleDirectorPhase GetPhase() const { return Phase; }
 	int32 GetLevel() const { return Level; }
 	/** 返回已建造的实际占格数。棋盘失效时报告错误并返回 INDEX_NONE。 */
@@ -70,7 +70,7 @@ public:
 	bool TryInteractWithSkyIsland(const FVector& Start, const FVector& End, FText& OutReason, bool bShowMissPrompt = true);
 	/** 额外空岛使用当前节点的进度；从离岛门返塔后仍停留在同一关。 */
 	bool TryEnterBonusSkyIslandFromPortal(ACastleBuildingBase* PortalRoom, FText& OutReason);
-	bool RequestIslandRoomShop(ACastleSkyIslandBase* Island, FText& OutReason);
+	bool RequestIslandFreeGacha(ACastleSkyIslandBase* Island, FText& OutReason);
 	bool RequestIslandRoomReward(ACastleSkyIslandBase* Island, UCastlePendingRoomReward* Reward, FText& OutReason);
 	/** 保留完整徽章资产到发放边界，便于在库存和界面更新前校验显示资源。 */
 	bool RequestIslandBadgeReward(ACastleSkyIslandBase* Island, const UCastleBadgeDataAsset& Badge, FText& OutReason);
@@ -211,7 +211,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<ACastlePatrolRoute> PatrolRoute;
 	UPROPERTY(Transient) TObjectPtr<ACastleSkyIslandBase> ActiveSkyIsland;
 	bool bDepartureRequested = false;
-	bool bIslandShopGranted = false;
+	bool bIslandFreeGachaGranted = false;
 	bool bEnteringSkyIsland = false;
 	bool bCurrentIslandIsBonus = false;
 	/** 只在传送成功时递增；同一关使用第二张门牌会独立抽取。 */

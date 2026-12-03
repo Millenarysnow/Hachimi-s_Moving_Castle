@@ -96,13 +96,13 @@ FText FCastleBadgeDefinition::GetDisplayName() const
 	case ECastleBadgeType::StartingFunds: return LOCTEXT("StartingFundsName", "充足的启动资金");
 	case ECastleBadgeType::DoubleDoorPass: return LOCTEXT("DoubleDoorPassName", "双门打卡牌");
 	case ECastleBadgeType::SpareBowstring: return LOCTEXT("SpareBowstringName", "门后备用弦");
-	case ECastleBadgeType::ShopDiscount: return LOCTEXT("ShopDiscountName", "商店折扣");
-	case ECastleBadgeType::ShopRebate: return LOCTEXT("ShopRebateName", "商店返利");
+	case ECastleBadgeType::ShopDiscount: return LOCTEXT("ShopDiscountName", "抽卡折扣");
+	case ECastleBadgeType::ShopRebate: return LOCTEXT("ShopRebateName", "抽卡返利");
 	case ECastleBadgeType::ShiftWhistle: return LOCTEXT("ShiftWhistleName", "值班汽笛");
 	case ECastleBadgeType::StringGlove: return LOCTEXT("StringGloveName", "摘绳手套");
-	case ECastleBadgeType::FreeRefresh: return LOCTEXT("FreeRefreshName", "翻货免单章");
+	case ECastleBadgeType::FreeRefresh: return LOCTEXT("FreeRefreshName", "免单抽卡章");
 	case ECastleBadgeType::QuickLadder: return LOCTEXT("QuickLadderName", "快速梯子");
-	case ECastleBadgeType::LoopPurchase: return LOCTEXT("LoopPurchaseName", "环路采购签");
+	case ECastleBadgeType::LoopPurchase: return LOCTEXT("LoopPurchaseName", "同格采购签");
 	case ECastleBadgeType::LateAdvantage: return LOCTEXT("LateAdvantageName", "后手优势");
 	case ECastleBadgeType::SiphonArrow: return LOCTEXT("SiphonArrowName", "虹吸箭簇");
 	case ECastleBadgeType::RapidMarch: return LOCTEXT("RapidMarchName", "急速行军");
@@ -142,20 +142,20 @@ FText FCastleBadgeDefinition::GetEffectSummary() const
 	case ECastleBadgeType::SpareBowstring:
 		return FText::Format(LOCTEXT("SpareBowstringSummary", "每波首次有士兵进入功能塔时，本次触发词条值 +{0}"), FText::AsNumber(Magnitude));
 	case ECastleBadgeType::ShopDiscount:
-		return LOCTEXT("ShopDiscountSummary", "普通商店买牌价乘 85%，正价最低 1 金币");
+		return LOCTEXT("ShopDiscountSummary", "单抽与十连价格乘 85%，累乘后四舍五入，最低 1 金币");
 	case ECastleBadgeType::ShopRebate:
-		return FText::Format(LOCTEXT("ShopRebateSummary", "在普通商店每购买 10 次，获得 {0} 张随机房间卡"), FText::AsNumber(Magnitude));
+		return FText::Format(LOCTEXT("ShopRebateSummary", "累计每抽 10 张，额外获得 {0} 张随机房间卡，免费单抽计入"), FText::AsNumber(Magnitude));
 	case ECastleBadgeType::ShiftWhistle:
 		return FText::Format(LOCTEXT("ShiftWhistleSummary", "每波每名士兵首次进功能塔时移速 +{0}，持续 4 秒，每波最多惠及 3 人"),
 			FText::AsPercent(static_cast<double>(Magnitude)));
 	case ECastleBadgeType::StringGlove:
 		return FText::Format(LOCTEXT("StringGloveSummary", "手动点破空投气球时，落地伤害和减速半径扩大 {0} 格"), FText::AsNumber(Magnitude));
 	case ECastleBadgeType::FreeRefresh:
-		return LOCTEXT("FreeRefreshSummary", "每次进入编辑阶段获得 3 次普通商店免费刷新机会");
+		return LOCTEXT("FreeRefreshSummary", "每次进入编辑阶段获得 3 次免费单抽，不可叠加");
 	case ECastleBadgeType::QuickLadder:
 		return FText::Format(LOCTEXT("QuickLadderSummary", "士兵在梯子上的移速 +{0}"), FText::AsPercent(static_cast<double>(Magnitude)));
 	case ECastleBadgeType::LoopPurchase:
-		return LOCTEXT("LoopPurchaseSummary", "普通商店每刷新 10 次，首件商品与主建筑栏首张牌同功能同色");
+		return LOCTEXT("LoopPurchaseSummary", "累计每抽 10 张，额外获得一张与首个非空快捷栏槽同功能同色的牌，快捷栏全空时随机获得一张");
 	case ECastleBadgeType::LateAdvantage:
 		return LOCTEXT("LateAdvantageSummary", "士兵首圈移速减半，第二圈起每已完成一圈，移速在基础值上增加 20%");
 	case ECastleBadgeType::SiphonArrow:

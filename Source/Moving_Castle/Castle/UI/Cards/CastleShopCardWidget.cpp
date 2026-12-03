@@ -6,7 +6,7 @@
 #include "Blueprint/WidgetTree.h"
 #include "CastleBuildingDefinition.h"
 #include "CastleCardPortraitSubsystem.h"
-#include "CastleShopWidget.h"
+#include "CastleCardInspectionHost.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/Image.h"
@@ -169,20 +169,20 @@ void UCastleShopCardWidget::NativeOnInitialized()
 	PortraitStatus->SetVisibility(ESlateVisibility::Collapsed);
 }
 
-bool UCastleShopCardWidget::Configure(UCastleShopWidget& InShop, const FCastleBuildingDescriptor& Descriptor,
-	const ACastleBoard* Board, bool bSold)
+bool UCastleShopCardWidget::Configure(UObject& Host, const FCastleBuildingDescriptor& Descriptor,
+	const ACastleBoard* Board)
 {
-	return ConfigurePresentation(&InShop, Descriptor, Board, bSold);
+	return ConfigurePresentation(&Host, Descriptor, Board);
 }
 
 bool UCastleShopCardWidget::ConfigureStandalone(const FCastleBuildingDescriptor& Descriptor, const ACastleBoard* Board)
 {
 	// 与商品共用同一取景和拖拽手感，独立牌面只浏览建筑，点击不产生购买意图。
-	return ConfigurePresentation(nullptr, Descriptor, Board, false);
+	return ConfigurePresentation(nullptr, Descriptor, Board);
 }
 
-bool UCastleShopCardWidget::ConfigurePresentation(UCastleShopWidget* InShop, const FCastleBuildingDescriptor& Descriptor,
-	const ACastleBoard* Board, bool bSold)
+bool UCastleShopCardWidget::ConfigurePresentation(UObject* Host, const FCastleBuildingDescriptor& Descriptor,
+	const ACastleBoard* Board)
 {
 	FText Reason;
 	if (!Descriptor.Validate(Reason))
@@ -274,7 +274,7 @@ bool UCastleShopCardWidget::ConfigurePresentation(UCastleShopWidget* InShop, con
 	FaceImage->SetVisibility(ESlateVisibility::HitTestInvisible);
 	Perspective->SetScalarParameterValue(CardAspectParameter, CardHeight / CardWidth);
 	// 售罄样式只在合成的出口施加透明度，不能让卡面先淡一次，再让外层 Slate 淡一次。
-	Perspective->SetScalarParameterValue(CardOpacityParameter, bSold ? 0.40f : 1.0f);
+	Perspective->SetScalarParameterValue(CardOpacityParameter, 1.0f);
 	ApplyProjection();
 	FaceRetainer->SetEffectMaterial(Perspective);
 	// 普通房隐藏两个角标，与卡面材质的稀有度框显隐一致。
@@ -286,10 +286,9 @@ bool UCastleShopCardWidget::ConfigurePresentation(UCastleShopWidget* InShop, con
 	}
 	Title->SetText(Descriptor.Definition->DisplayName);
 	LevelLabel->SetText(FText::Format(NSLOCTEXT("CastleCard", "Level", "等级 {0}"), FText::AsNumber(Descriptor.Level)));
-	ShopOwner = InShop;
+	InspectionHost = Host;
 	DisplayedDescriptor = Descriptor;
-	bIsSold = bSold;
-	bCanInspect = !bSold;
+	bCanInspect = true;
 	RefreshPortrait();
 	ApplyFaceState();
 	return true;
@@ -440,7 +439,7 @@ void UCastleShopCardWidget::FinishInspection()
 {
 	bReturning = false;
 	SetInspectionOffset(FVector2D::ZeroVector);
-	if (UCastleShopWidget* Shop = ShopOwner.Get())
+	if (ICastleCardInspectionHost* Shop = Cast<ICastleCardInspectionHost>(InspectionHost.Get()))
 	{
 		Shop->ReleaseCardInspection(*this);
 	}
@@ -480,11 +479,11 @@ FReply UCastleShopCardWidget::NativeOnMouseButtonDown(const FGeometry& MyGeometr
 	{
 		return Super::NativeOnMouseButtonDown(MyGeometry, InMouseEvent);
 	}
-	UCastleShopWidget* Shop = ShopOwner.Get();
+	ICastleCardInspectionHost* Shop = Cast<ICastleCardInspectionHost>(InspectionHost.Get());
 	const TSharedPtr<SWidget> Captor = GetCachedWidget();
-	if ((!Shop && ShopOwner.IsStale()) || !Captor.IsValid())
+	if ((!Shop && InspectionHost.IsStale()) || !Captor.IsValid())
 	{
-		UE_LOG(LogMoving_Castle, Error, TEXT("建筑卡牌 %s 无法抓取：商店或 Slate 接收控件已经失效。"), *GetPathName());
+		UE_LOG(LogMoving_Castle, Error, TEXT("建筑卡牌 %s 无法抓取：赏牌宿主或 Slate 接收控件已经失效。"), *GetPathName());
 		return FReply::Unhandled();
 	}
 	if (Shop) { Shop->ActivateCardInspection(*this); }
@@ -542,7 +541,6 @@ FReply UCastleShopCardWidget::NativeOnMouseButtonUp(const FGeometry& MyGeometry,
 	{
 		FinishInspection();
 		const FReply Reply = FReply::Handled().ReleaseMouseCapture();
-		if (ShopOwner.IsValid()) { OnCardClicked.Broadcast(*this); }
 		return Reply;
 	}
 	if (InspectionOffset == FVector2D::ZeroVector)
@@ -592,7 +590,7 @@ void UCastleShopCardWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 	// 菜单先完成卡牌配置再挂载，因此只有实际进入视口的独立牌驱动摄影。
-	if (Portraits && Portrait && !ShopOwner.IsValid())
+	if (Portraits && Portrait && !InspectionHost.IsValid())
 	{
 		Portraits->SetStandalonePortraitVisible(this, Portrait, true);
 	}

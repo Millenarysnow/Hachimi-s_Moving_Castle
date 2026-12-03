@@ -4,8 +4,6 @@
 
 #include "CastleBuildingTestUtilities.h"
 #include "CastleBackpackComponent.h"
-#include "CastleEconomyComponent.h"
-#include "CastleShopComponent.h"
 #include "BuildingMergeComponent.h"
 #include "Components/Building/Effects/CastleBuildingEffectComponent.h"
 #include "Components/Building/Effects/Shield/CastleShieldTowerEffectComponent.h"
@@ -40,22 +38,16 @@ bool FCastleShieldTowerFrameworkTest::RunTest(const FString& Parameters)
 	ACastleBoard* Board = World->SpawnActor<ACastleBoard>();
 	if (!TestNotNull(TEXT("创建测试棋盘"), Board)) { return false; }
 	Board->GridSize = FIntVector(2, 1, 2);
-	// 单类型商品池是本测试显式输入，保证每个商品都能验证盾塔的购买路径。
+	// 通过正式建筑定义发放盾塔，随后验证背包、建造、合成和回收。
 	Board->BuildingDefinitions = { Definition };
-	UCastleEconomyComponent* Economy = NewObject<UCastleEconomyComponent>();
-	UCastleShopComponent* Shop = NewObject<UCastleShopComponent>();
-	if (!Economy->TryAddGold(100, Reason) || !Shop->InitializeShop(Economy, Board, Reason)
-		|| !Shop->TryOpenShop(Reason)) { AddError(Reason.ToString()); return false; }
-	if (!TestEqual(TEXT("盾塔参与标准六槽商品生成"), Shop->GetOffers().Num(), 6)) { return false; }
-	for (const FCastleShopOffer& Offer : Shop->GetOffers())
+	FCastleBuildingDescriptor Card;
+	int32 SlotIndex = INDEX_NONE;
+	if (!Definition->CreateDescriptor(1, ECastleTileColor::Blue, ECastleItemRarity::Common, Card, Reason)
+		|| !Board->PrototypeBackpack->TryAddItem(Card, SlotIndex, Reason))
 	{
-		TestTrue(TEXT("商品保留正式盾塔定义和一级身份"), Offer.Descriptor.Definition == Definition && Offer.Descriptor.Level == 1);
+		AddError(Reason.ToString());
+		return false;
 	}
-	const FCastleBuildingDescriptor Card = Shop->GetOffers()[0].Descriptor;
-	const int32 PurchasePrice = Shop->GetOffers()[0].Price;
-	if (!TestTrue(TEXT("盾塔商品可直接购买进背包"), Shop->TryBuyOffer(0, Reason))) { AddError(Reason.ToString()); return false; }
-	TestEqual(TEXT("盾塔使用现有统一定价扣款"), Economy->GetGold(), 100 - PurchasePrice);
-	Shop->CloseShop();
 
 	// 显式提供与已购卡同属性的两格地面及第二张卡，验证同定义合成而非随机碰运气。
 	FCastleGroundGenerationResult Ground;
@@ -101,13 +93,8 @@ bool FCastleShieldTowerFrameworkTest::RunTest(const FString& Parameters)
 	// 回收卡可再次放到同一格，再通过单格入口收回出售。
 	ACastleBuildingBase* Restored = Board->PlaceBuildingFromBackpack(FIntVector::ZeroValue, Board->PrototypeBackpack, 0, false, Reason);
 	if (!TestNotNull(TEXT("回收的一级盾塔可重新放置"), Restored) || !CastleBuildingTests::CompletePlacement(Restored)) { return false; }
-	if (!Board->RemoveBuildingToBackpack(Restored, Board->PrototypeBackpack, Reason) || !Shop->TryOpenShop(Reason)) { AddError(Reason.ToString()); return false; }
-	int32 SellPrice = 0;
-	if (!Shop->TryGetSellPrice(0, SellPrice, Reason)) { AddError(Reason.ToString()); return false; }
-	const int32 GoldBeforeSale = Economy->GetGold();
-	if (!TestTrue(TEXT("盾塔回收卡可按统一规则出售"), Shop->TrySellBackpackItem(0, Reason))) { AddError(Reason.ToString()); return false; }
-	TestEqual(TEXT("出售收益使用展示报价"), Economy->GetGold(), GoldBeforeSale + SellPrice);
-	TestEqual(TEXT("出售后移除对应卡牌"), Board->PrototypeBackpack->GetItemCount(), int64{0});
+	if (!Board->RemoveBuildingToBackpack(Restored, Board->PrototypeBackpack, Reason)) { AddError(Reason.ToString()); return false; }
+	TestEqual(TEXT("回收后保留同款卡牌"), Board->PrototypeBackpack->CountMatchingCards(Card), int64{1});
 	return true;
 }
 

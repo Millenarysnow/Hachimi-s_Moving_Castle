@@ -19,7 +19,7 @@
 #include "CastleMassTraits.h"
 #include "CastleMassUnitSubsystem.h"
 #include "CastleNavigationSubsystem.h"
-#include "CastleShopComponent.h"
+#include "CastleGachaComponent.h"
 #include "CastleTowerDispatchConfigDataAsset.h"
 #include "CastleTowerDispatchSubsystem.h"
 #include "Components/Building/Effects/Attack/CastleTowerAttackEffectComponent.h"
@@ -274,27 +274,27 @@ bool FCastleBadgesFullCatalogueTest::RunTest(const FString&)
 			case EBadge::SpareBowstring: Equal(Game.Badges->GetSpareBowstringBonus(), Count); break;
 			case EBadge::BalloonRack: Equal(Game.Badges->GetMainTowerHealthMultiplier(), 1.0 + 0.2 * Count); break;
 			case EBadge::ShopDiscount:
-				Equal(Game.Badges->GetDiscountedShopBuyPrice(400), Count == 1 ? 340 : 289);
-				Equal(Game.Badges->GetDiscountedShopBuyPrice(0), 0);
-				Equal(Game.Badges->GetDiscountedShopBuyPrice(1), 1);
+				Equal(Game.Badges->GetDiscountedGachaPrice(400), Count == 1 ? 340 : 289);
+				Equal(Game.Badges->GetDiscountedGachaPrice(0), 0);
+				Equal(Game.Badges->GetDiscountedGachaPrice(1), 1);
 				break;
-			case EBadge::ShopRebate: Equal(Game.Badges->GetShopRebateCards(), Count); break;
+			case EBadge::ShopRebate: Equal(Game.Badges->GetGachaRebateCards(), Count); break;
 			case EBadge::ShiftWhistle: Equal(Game.Badges->GetShiftWhistleSpeedMultiplier(), 1.0 + 0.2 * Count); break;
 			case EBadge::StringGlove: Equal(Game.Badges->GetStringGloveExtraCells(), Count); break;
 			case EBadge::QuickstringPass: Equal(Game.Badges->GetArcherFireRateMultiplier(), 1.0 + 0.2 * Count); break;
 			case EBadge::FreeRefresh:
 				Game.Director->OnEditingPhaseEntered.Broadcast();
-				Equal(Game.Runtime->GetRemainingFreeShopRefreshes(), 3);
+				Equal(Game.Runtime->GetRemainingFreeGachaDraws(), 3);
 				break;
 			case EBadge::QuickLadder: Equal(Game.Badges->GetQuickLadderSpeedMultiplier(), 1.0 + 0.5 * Count); break;
 			case EBadge::LoopPurchase:
 				Game.Director->OnRunStarted.Broadcast();
 				for (int32 Refresh = 0; Refresh < 9; ++Refresh)
 				{
-					TestFalse(TEXT("未到第十次刷新不锁定数字"), Game.Runtime->IsMatchingShopRefreshDue());
-					Game.Runtime->RecordShopRefresh(false);
+					TestFalse(TEXT("未到第十次刷新不锁定数字"), Game.Runtime->IsGachaCycleDue(1));
+					Game.Runtime->RecordGachaDraws(1, false);
 				}
-				TestTrue(TEXT("第十次刷新锁定数字"), Game.Runtime->IsMatchingShopRefreshDue());
+				TestTrue(TEXT("第十次刷新锁定数字"), Game.Runtime->IsGachaCycleDue(1));
 				break;
 			case EBadge::LateAdvantage:
 				Equal(Game.Badges->CalculateLateAdvantageSpeedMultiplier(0), 0.5);
@@ -374,7 +374,7 @@ bool FCastleDirectorCoinPurseRewardTest::RunTest(const FString&)
 	TestEqual(TEXT("失败不推进关号"), Game.Director->GetClearedSteps(), Cleared);
 	TestEqual(TEXT("三选一继续保留"), Game.Director->GetPhase(), ECastleDirectorPhase::Reward);
 	TestTrue(TEXT("建造面仍隐藏"), Game.Board->IsPlacementSurfacePresentationHidden());
-	TestFalse(TEXT("金币失败不打开商店"), Game.Player->GetShop()->IsShopOpen());
+	TestFalse(TEXT("金币失败不打开商店"), Game.Player->GetGacha()->IsGachaOpen());
 	return true;
 }
 
@@ -413,115 +413,50 @@ bool FCastleBadgesFullEconomyTest::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCastleBadgesFullShopTest, "MovingCastle.Items.Badges.Full.OrdinaryShop",
-	CastleBadgesFullTests::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCastleBadgesFullGachaTest, "MovingCastle.Items.Badges.Full.GachaBadges",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FCastleBadgesFullShopTest::RunTest(const FString&)
+bool FCastleBadgesFullGachaTest::RunTest(const FString&)
 {
 	using namespace CastleBadgesFullTests;
 	FGame Game(*this);
-	FText Reason;
-	auto* Shop = Game.Player->GetShop();
+	auto* BoardClass = LoadClass<ACastleBoard>(nullptr, TEXT("/Game/MovingCastle/BP/BP_CastleBoard.BP_CastleBoard_C"));
+	if (!TestNotNull(TEXT("正式七类定义的棋盘蓝图"), BoardClass)) { return false; }
+	Game.Board->BuildingDefinitions = BoardClass->GetDefaultObject<ACastleBoard>()->BuildingDefinitions;
+	auto* Gacha = Game.Player->GetGacha();
 	auto* Backpack = Game.Board->PrototypeBackpack.Get();
-	if (!TestTrue(TEXT("开启普通商店"), Game.Economy->TryAddGold(10000, Reason)
-		&& Shop->InitializeShop(Game.Economy, Game.Board, Reason) && Shop->TrySetOfferRarityWeights(CastleAffixRules::GetDefaultTowerLevelRarityWeights(1), Reason)
-		&& Shop->TryOpenShop(Reason))) { return false; }
-	const int32 Original = Shop->GetOffers()[0].Price;
-	if (!Game.Equip(EBadge::ShopDiscount) || !Game.Equip(EBadge::ShopDiscount)
-		|| !Game.Equip(EBadge::CoinPurse)) { return false; }
-	const int32 Discounted = FMath::Max(1, Original * 289 / 400);
-	TestEqual(TEXT("已有货架的显示价立即按两枚折扣计算"), Shop->GetOffers()[0].Price, Discounted);
-	int32 Before = Game.Economy->GetGold();
-	TestTrue(TEXT("按显示价购买"), Shop->TryBuyOffer(0, Reason));
-	TestEqual(TEXT("实际扣费与显示相同"), Game.Economy->GetGold(), Before - Discounted);
-	int32 SellPrice = 0;
-	TestTrue(TEXT("卖牌走原定价策略"), Shop->TryGetSellPrice(0, SellPrice, Reason));
-	TestEqual(TEXT("折扣不改变卖价"), SellPrice, Original / 2);
-	Before = Game.Economy->GetGold();
-	TestTrue(TEXT("卖出卡牌"), Shop->TrySellBackpackItem(0, Reason));
-	TestEqual(TEXT("卖牌收益不应用零钱袋"), Game.Economy->GetGold(), Before + SellPrice);
-	Before = Game.Economy->GetGold();
-	TestTrue(TEXT("普通付费刷新"), Shop->TryRefreshOffers(Reason));
-	TestEqual(TEXT("折扣不作用于刷新费"), Game.Economy->GetGold(), Before - Shop->RefreshCost);
-
-	Game.Badges->ClearAllBadgesForTesting();
-	for (int32 Count = 1; Count <= 2; ++Count)
+	FText Reason;
+	if (!Game.Equip(ECastleBadgeType::ShopDiscount) || !Game.Equip(ECastleBadgeType::ShopRebate)
+		|| !Game.Equip(ECastleBadgeType::FreeRefresh) || !Game.Equip(ECastleBadgeType::LoopPurchase)
+		|| !Game.Economy->TryAddGold(500, Reason) || !Gacha->InitializeGacha(Game.Economy, Game.Board, Reason) || !Gacha->TryOpenGacha(Reason))
 	{
-		if (!Game.Equip(EBadge::FreeRefresh) || !Game.Equip(EBadge::LoopPurchase) || !Game.Equip(EBadge::ShopRebate)) { return false; }
+		AddError(Reason.ToString());
+		return false;
 	}
-	Game.Director->OnRunStarted.Broadcast();
+	TestEqual(TEXT("一枚折扣四舍五入单抽九金"), Gacha->GetSingleDrawCost(), 9);
+	TestEqual(TEXT("一枚折扣十连八十五金"), Gacha->GetTenDrawCost(), 85);
 	Game.Director->OnEditingPhaseEntered.Broadcast();
-	int32 Slot = INDEX_NONE;
-	const auto* Definition = Game.Board->FindBuildingDefinition(ECastleBuildingType::Farm);
-	FCastleBuildingDescriptor Card;
-	if (!TestTrue(TEXT("首卡用红色传说农田验证采购签仍使用当前权重"), Definition->CreateDescriptor(1, ECastleTileColor::Red, ECastleItemRarity::Legendary, Card, Reason)
-		&& Backpack->TryAddItem(Card, Slot, Reason))) { return false; }
-	const auto Definitions = Game.Board->BuildingDefinitions;
-	Game.Board->BuildingDefinitions.Reset();
-	Before = Game.Economy->GetGold();
-	AddExpectedError(TEXT("换批失败"), EAutomationExpectedErrorFlags::Contains, 1);
-	TestFalse(TEXT("坏配置取消刷新"), Shop->TryRefreshOffers(Reason));
-	TestEqual(TEXT("坏配置不消费免费配额"), Game.Runtime->GetRemainingFreeShopRefreshes(), 3);
-	TestEqual(TEXT("坏配置不扣钱"), Game.Economy->GetGold(), Before);
-	Game.Board->BuildingDefinitions = Definitions;
-	for (int32 Refresh = 1; Refresh <= 9; ++Refresh)
+	TestEqual(TEXT("进入编辑阶段提供三次免费单抽"), Gacha->GetBadgeFreeSingleDraws(), 3);
+	TestTrue(TEXT("休息岛累计一次"), Gacha->GrantBonusFreeSingleDraws(1, Reason));
+	TArray<FCastleGachaDrawEntry> Results;
+	const int32 Gold = Game.Economy->GetGold();
+	for (int32 Index = 0; Index < 4; ++Index)
 	{
-		Before = Game.Economy->GetGold();
-		if (!TestTrue(TEXT("成功的手动刷新"), Shop->TryRefreshOffers(Reason))) { return false; }
-		TestEqual(TEXT("前三次免费，之后原价"), Game.Economy->GetGold(), Before - (Refresh <= 3 ? 0 : Shop->RefreshCost));
+		if (!TestTrue(TEXT("免费单抽成功"), Gacha->TryDrawSingle(Results, Reason))) { return false; }
+		TestEqual(TEXT("免费单抽不扣款"), Game.Economy->GetGold(), Gold);
+		TestEqual(TEXT("先消费徽章次数"), Gacha->GetBonusFreeSingleDraws(), Index < 3 ? 1 : 0);
 	}
-	Shop->CloseShop();
-	TestTrue(TEXT("奖励自动开店仍成功"), Shop->TryOpenForReward(Game.Economy, Game.Board, Reason));
-	TestEqual(TEXT("重复开店和奖励不恢复免费配额"), Game.Runtime->GetRemainingFreeShopRefreshes(), 0);
-	TestTrue(TEXT("奖励自动开店不推进采购签次数"), Game.Runtime->IsMatchingShopRefreshDue());
-	TestTrue(TEXT("第十次手动刷新"), Shop->TryRefreshOffers(Reason));
-	const FCastleBuildingDescriptor Locked = Shop->GetOffers()[0].Descriptor;
-	TestTrue(TEXT("首格匹配功能和颜色，稀有度仍受权重限制"), Locked.GetBuildingType() == ECastleBuildingType::Farm
-		&& Locked.Color == ECastleTileColor::Red && Locked.Rarity <= ECastleItemRarity::Uncommon);
-	for (int32 Index = 1; Index < Shop->GetOffers().Num(); ++Index)
-	{
-		TestTrue(TEXT("其余货位依旧按普通等级范围"), Shop->GetOffers()[Index].Descriptor.Rarity <= ECastleItemRarity::Rare);
-	}
-	TestTrue(TEXT("清空建筑栏"), Backpack->TryTakeOneFromHotbarSilent(0, Card, Reason));
-	Game.Director->OnEditingPhaseEntered.Broadcast();
-	TestEqual(TEXT("重新进入编辑阶段补满三次"), Game.Runtime->GetRemainingFreeShopRefreshes(), 3);
-	for (int32 Refresh = 1; Refresh <= 10; ++Refresh)
-	{
-		if (Refresh == 10) { AddExpectedMessagePlain(TEXT("主建筑栏为空，本次首格"), ELogVerbosity::Warning); }
-		TestTrue(TEXT("空栏也可以正常刷新"), Shop->TryRefreshOffers(Reason));
-	}
-	TestTrue(TEXT("空栏首格仍在正常范围"), Shop->GetOffers()[0].Descriptor.Rarity <= ECastleItemRarity::Rare);
-
-	for (int32 Purchase = 1; Purchase <= 9; ++Purchase)
-	{
-		if (!TestTrue(TEXT("完成本周期普通购买"), Shop->TryBuyOffer(0, Reason))) { return false; }
-		TestEqual(TEXT("前九次不发额外卡"), Backpack->GetStorageItemCount(), int64{0});
-		TestFalse(TEXT("尝试重复购买同格不改变计数"), Shop->TryBuyOffer(0, Reason));
-		if (!Backpack->TryTakeOneFromHotbarSilent(0, Card, Reason) || !Shop->TryRefreshOffers(Reason)) { return false; }
-	}
-	Game.Board->BuildingDefinitions.Reset();
-	Before = Game.Economy->GetGold();
-	AddExpectedError(TEXT("无法准备返利"), EAutomationExpectedErrorFlags::Contains, 1);
-	TestFalse(TEXT("第十次返利配置坏时撤销整笔交易"), Shop->TryBuyOffer(0, Reason));
-	TestEqual(TEXT("失败不改变金币"), Game.Economy->GetGold(), Before);
-	TestEqual(TEXT("失败不偷偷加入商品"), Backpack->GetItemCount(), int64{0});
-	TestFalse(TEXT("失败货位保持可购买"), Shop->GetOffers()[0].bSold);
-	Game.Board->BuildingDefinitions = Definitions;
-	// 将当前数字区间切换到明确的单点，验证赠牌同时读取下界与上界。
-	TestTrue(TEXT("设置当前商店数字区间"), Shop->TrySetOfferRarityWeights({0, 0, 0, 100, 0}, Reason));
-	TestTrue(TEXT("修复同一笔可重试"), Shop->TryBuyOffer(0, Reason));
-	TestEqual(TEXT("购买及两张返利一起入包"), Backpack->GetItemCount(), int64{3});
-	// 纯数据商店可以脱离游戏世界做配置校验和交易，不能误用上述玩家徽章或取消已有购买能力。
-	auto* OfflineBoard = NewObject<ACastleBoard>();
-	OfflineBoard->BuildingDefinitions = Definitions;
-	auto* OfflineWallet = NewObject<UCastleEconomyComponent>();
-	auto* OfflineShop = NewObject<UCastleShopComponent>();
-	if (!TestTrue(TEXT("独立商店可按原价初始化、打开并刷新"), OfflineWallet->TryAddGold(100, Reason)
-		&& OfflineShop->InitializeShop(OfflineWallet, OfflineBoard, Reason) && OfflineShop->TryOpenShop(Reason)
-		&& OfflineShop->TryRefreshOffers(Reason))) { return false; }
-	const int32 OfflinePrice = OfflineShop->GetOffers()[0].Price;
-	TestTrue(TEXT("独立商店仍可正常购买"), OfflineShop->TryBuyOffer(0, Reason));
-	TestEqual(TEXT("独立商店的实际刷新和购买均正常扣费"), OfflineWallet->GetGold(), 100 - OfflineShop->RefreshCost - OfflinePrice);
+	Gacha->CloseGacha();
+	TestTrue(TEXT("重开不会刷新免费次数"), Gacha->TryOpenGacha(Reason) && Gacha->GetTotalFreeSingleDraws() == 0);
+	FCastleBuildingDescriptor First;
+	int32 FirstIndex = INDEX_NONE;
+	if (!Backpack->TryGetFirstHotbarCard(FirstIndex, First)) { return false; }
+	const int64 Before = Backpack->GetItemCount();
+	if (!TestTrue(TEXT("十连触发两枚周期徽章"), Gacha->TryDrawTen(Results, Reason))) { return false; }
+	TestEqual(TEXT("含返利和采购签到帐十二张"), Backpack->GetItemCount(), Before + 12);
+	TestEqual(TEXT("十连扣除八十五金"), Game.Economy->GetGold(), Gold - 85);
+	TestTrue(TEXT("采购签牌面继承首槽的定义与颜色"), Results.Last().Source == ECastleGachaDrawSource::SameSlotBadge
+		&& Results.Last().Descriptor.Definition == First.Definition && Results.Last().Descriptor.Color == First.Color);
 	return true;
 }
 

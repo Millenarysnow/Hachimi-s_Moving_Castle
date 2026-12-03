@@ -9,7 +9,10 @@
 #include "CastleBuildingBase.h"
 #include "CastleEconomyComponent.h"
 #include "CastleGridCursor.h"
-#include "CastleShopComponent.h"
+#include "CastleGachaComponent.h"
+#include "Castle/UI/CastleHUD.h"
+#include "Castle/UI/Gacha/CastleGachaWidget.h"
+#include "Castle/UI/Inventory/CastleInventoryWidget.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
@@ -43,7 +46,7 @@ ACastlePlayerController::ACastlePlayerController()
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.TickGroup = TG_PostUpdateWork;
 	Economy = CreateDefaultSubobject<UCastleEconomyComponent>(TEXT("Economy"));
-	Shop = CreateDefaultSubobject<UCastleShopComponent>(TEXT("Shop"));
+	Gacha = CreateDefaultSubobject<UCastleGachaComponent>(TEXT("Gacha"));
 }
 
 bool ACastlePlayerController::InputKey(const FInputKeyEventArgs& Params)
@@ -81,7 +84,7 @@ void ACastlePlayerController::BeginPlay()
 
 	FindActiveBoard();
 	SpawnGridCursor();
-	Shop->OnShopChanged.AddDynamic(this, &ACastlePlayerController::HandleShopChanged);
+	Gacha->OnGachaChanged.AddDynamic(this, &ACastlePlayerController::HandleGachaChanged);
 	FText EconomyReason;
 	if (!Economy->TryAddGold(InitialGold, EconomyReason))
 	{
@@ -227,7 +230,8 @@ void ACastlePlayerController::SetupInputComponent()
 	// 视口每次滚动会同时产生方向键和轴事件；只绑定方向键，避免一次滚动被处理两次。
 	InputComponent->BindKey(EKeys::MouseScrollUp, IE_Pressed, this, &ACastlePlayerController::SelectPreviousBackpackSlot);
 	InputComponent->BindKey(EKeys::MouseScrollDown, IE_Pressed, this, &ACastlePlayerController::SelectNextBackpackSlot);
-	InputComponent->BindKey(EKeys::B, IE_Pressed, this, &ACastlePlayerController::ToggleShop);
+	InputComponent->BindKey(EKeys::B, IE_Pressed, this, &ACastlePlayerController::ToggleGacha);
+	InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &ACastlePlayerController::ToggleInventory);
 	InputComponent->BindKey(EKeys::O, IE_Pressed, this, &ACastlePlayerController::ToggleControlSettings).bExecuteWhenPaused = true;
 	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ACastlePlayerController::HandleClosePopup).bExecuteWhenPaused = true;
 	InputComponent->BindKey(EKeys::LeftAlt, IE_Pressed, this, &ACastlePlayerController::BeginTemporaryHUDPointer).bExecuteWhenPaused = true;
@@ -245,6 +249,7 @@ void ACastlePlayerController::SetupInputComponent()
 
 void ACastlePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	CloseInventory();
 	CloseDialogueAndGuideForWorldEnd();
 	RemoveBuildingDemolishWidget();
 	RemoveControlSettingsWidget();
@@ -260,7 +265,7 @@ void ACastlePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		if (IsValid(Spawner)) { Spawner->Destroy(); }
 	}
 	EnemyPreviewSpawners.Reset();
-	Shop->OnShopChanged.RemoveDynamic(this, &ACastlePlayerController::HandleShopChanged);
+	Gacha->OnGachaChanged.RemoveDynamic(this, &ACastlePlayerController::HandleGachaChanged);
 	if (GridCursor != nullptr)
 	{
 		GridCursor->Destroy();
@@ -334,7 +339,7 @@ void ACastlePlayerController::UpdateGridCursor(ACastleSkyIslandBase* Island)
 		if (Island->TryResolveIslandGridCursorTarget(RayOrigin, RayEnd, NewTarget))
 		{
 			CurrentGridCursorTarget = NewTarget;
-			GridCursor->ApplyTarget(NewTarget, Island->CanPlaceCardAtIslandCursor(NewTarget, SelectedBackpackIndex));
+			GridCursor->ApplyTarget(NewTarget, Island->CanPlaceCardAtIslandCursor(NewTarget, SelectedHotbarIndex));
 		}
 		else
 		{
@@ -351,7 +356,7 @@ void ACastlePlayerController::UpdateGridCursor(ACastleSkyIslandBase* Island)
 		FCastleBuildingDescriptor Descriptor;
 		FText FailureReason;
 		const bool bCanPlace = ActiveBoard->PrototypeBackpack != nullptr
-			&& ActiveBoard->PrototypeBackpack->TryGetItemAt(SelectedBackpackIndex, Descriptor)
+			&& ActiveBoard->PrototypeBackpack->TryGetItemAt(SelectedHotbarIndex, Descriptor)
 			&& ActiveBoard->CanPlaceBuildingAtCursor(CurrentGridCursorTarget, Descriptor, FailureReason);
 		GridCursor->ApplyTarget(CurrentGridCursorTarget, bCanPlace);
 	}
@@ -364,31 +369,31 @@ void ACastlePlayerController::UpdateGridCursor(ACastleSkyIslandBase* Island)
 
 void ACastlePlayerController::SelectPrototypeSlot1()
 {
-	SelectBackpackSlot(0);
+	SelectHotbarSlot(0);
 }
 
 void ACastlePlayerController::SelectPrototypeSlot2()
 {
-	SelectBackpackSlot(1);
+	SelectHotbarSlot(1);
 }
 
 void ACastlePlayerController::SelectPrototypeSlot3()
 {
-	SelectBackpackSlot(2);
+	SelectHotbarSlot(2);
 }
 
 void ACastlePlayerController::SelectPrototypeSlot4()
 {
-	SelectBackpackSlot(3);
+	SelectHotbarSlot(3);
 }
 
 // 每个按键都转到同一个实际槽位选择入口，避免购买新牌后仍只查找四种样例牌。
-void ACastlePlayerController::SelectBackpackSlot5() { SelectBackpackSlot(4); }
-void ACastlePlayerController::SelectBackpackSlot6() { SelectBackpackSlot(5); }
-void ACastlePlayerController::SelectBackpackSlot7() { SelectBackpackSlot(6); }
-void ACastlePlayerController::SelectBackpackSlot8() { SelectBackpackSlot(7); }
-void ACastlePlayerController::SelectBackpackSlot9() { SelectBackpackSlot(8); }
-void ACastlePlayerController::SelectBackpackSlot10() { SelectBackpackSlot(9); }
+void ACastlePlayerController::SelectBackpackSlot5() { SelectHotbarSlot(4); }
+void ACastlePlayerController::SelectBackpackSlot6() { SelectHotbarSlot(5); }
+void ACastlePlayerController::SelectBackpackSlot7() { SelectHotbarSlot(6); }
+void ACastlePlayerController::SelectBackpackSlot8() { SelectHotbarSlot(7); }
+void ACastlePlayerController::SelectBackpackSlot9() { SelectHotbarSlot(8); }
+void ACastlePlayerController::SelectBackpackSlot10() { SelectHotbarSlot(9); }
 
 void ACastlePlayerController::SelectPreviousBackpackSlot()
 {
@@ -416,12 +421,12 @@ void ACastlePlayerController::StepBackpackSelection(bool bNext)
 
 	// 快捷栏按固定键位循环，跨过空槽时一样更新选中框。
 	constexpr int32 SlotCount = UCastleBackpackComponent::HotbarSize;
-	SelectBackpackSlot((SelectedBackpackIndex + SlotCount + (bNext ? 1 : -1)) % SlotCount);
+	SelectHotbarSlot((SelectedHotbarIndex + SlotCount + (bNext ? 1 : -1)) % SlotCount);
 }
 
-void ACastlePlayerController::SelectBackpackSlot(int32 SlotIndex)
+void ACastlePlayerController::SelectHotbarSlot(int32 SlotIndex)
 {
-	if (bModalInputActive || Shop->IsShopOpen())
+	if (bModalInputActive || Gacha->IsGachaOpen())
 	{
 		return;
 	}
@@ -431,12 +436,12 @@ void ACastlePlayerController::SelectBackpackSlot(int32 SlotIndex)
 		UE_LOG(LogMoving_Castle, Error, TEXT("控制器 %s 无法选择快捷栏槽 %d。"), *GetPathName(), SlotIndex + 1);
 		return;
 	}
-	SelectedBackpackIndex = SlotIndex;
+	SelectedHotbarIndex = SlotIndex;
 }
 
 void ACastlePlayerController::SelectBackpackSlotFromBuildBar(const int32 SlotIndex)
 {
-	SelectBackpackSlot(SlotIndex);
+	SelectHotbarSlot(SlotIndex);
 }
 
 bool ACastlePlayerController::TryPopBalloonFromRay(const FVector& Start, const FVector& End, bool& bOutConsumed)
@@ -517,7 +522,7 @@ void ACastlePlayerController::PlacePrototypeBuildingAtCursor()
 			if (Island->TryResolveIslandGridCursorTarget(Origin, End, Target))
 			{
 				FText Reason;
-				if (!Island->TryPlaceBackpackAtIslandCursor(Target, SelectedBackpackIndex, Reason))
+				if (!Island->TryPlaceBackpackAtIslandCursor(Target, SelectedHotbarIndex, Reason))
 				{
 					ShowDirectorMessage(Reason);
 				}
@@ -612,7 +617,7 @@ void ACastlePlayerController::PlacePrototypeBuildingAtCursor()
 	FCastleGridCursorTarget Target;
 	if (bHasRay) { ActiveBoard->TryResolveGridCursorTarget(Origin, End, Target); }
 	FText FailureReason;
-	ActiveBoard->PlaceBackpackBuildingAtCursor(Target, SelectedBackpackIndex, FailureReason);
+	ActiveBoard->PlaceBackpackBuildingAtCursor(Target, SelectedHotbarIndex, FailureReason);
 }
 
 bool ACastlePlayerController::TryGetDispatchAim(FVector& OutStart, FVector& OutEnd) const
@@ -668,43 +673,106 @@ void ACastlePlayerController::ToggleTowerAutoDispatchShortcut()
 	if (Dispatch && Dispatch->IsSessionActive()) { Dispatch->ToggleAutoDispatch(); }
 }
 
-void ACastlePlayerController::SetTutorialShopAccess(const bool bAllowed)
+void ACastlePlayerController::ToggleGacha()
 {
-	TutorialShopAccess = bAllowed;
-	// 商店已打开时同步禁用点击与键盘交互，剧情结束的模态焦点照常由控制器恢复。
-	if (UUserWidget* Widget = ShopFocusWidget.Get(); Widget && Widget->GetIsEnabled() != bAllowed)
+	if (Gacha->IsGachaOpen())
 	{
-		Widget->SetIsEnabled(bAllowed);
-		if (bAllowed) { RefreshModalInput(true); }
+		Gacha->CloseGacha();
+		return;
+	}
+	OpenGacha();
+}
+
+void ACastlePlayerController::OpenGacha()
+{
+	if (bModalInputActive || BuildingDemolishMenu) { return; }
+	FText Reason;
+	const auto* Director = GetWorld()->GetSubsystem<UCastleDirectorSubsystem>();
+	if ((Director && !Director->IsGachaAccessAllowed(Reason)) || !PrepareGacha(Reason) || !Gacha->TryOpenGacha(Reason))
+	{
+		ShowDirectorMessage(Reason);
 	}
 }
 
-void ACastlePlayerController::ToggleShop()
+bool ACastlePlayerController::PrepareGacha(FText& OutReason)
 {
-	// 更高层的剧情和百科面板拥有输入，B 不会关闭它们下方的教学商店。
-	if (!PresentationModals.IsEmpty()) { return; }
-	if (Shop->IsShopOpen())
+	auto* HUD = GetHUD<ACastleHUD>();
+	if (!HUD || !HUD->GetGachaWidget())
 	{
-		Shop->CloseShop();
+		OutReason = INVTEXT("抽卡界面尚未绑定到玩家视口。");
+		UE_LOG(LogMoving_Castle, Error, TEXT("控制器 %s：%s"), *GetPathName(), *OutReason.ToString());
+		return false;
+	}
+	return Gacha->IsInitialized() || Gacha->InitializeGacha(Economy, ActiveBoard, OutReason);
+}
+
+bool ACastlePlayerController::OpenIslandGacha(FText& OutReason)
+{
+	if (bModalInputActive || BuildingDemolishMenu)
+	{
+		OutReason = INVTEXT("请先关闭当前界面再领取免费单抽。");
+		return false;
+	}
+	if (!PrepareGacha(OutReason) || !Gacha->GrantBonusFreeSingleDraws(1, OutReason)) { return false; }
+	return Gacha->TryOpenGacha(OutReason);
+}
+
+bool ACastlePlayerController::IsInventoryOpen() const
+{
+	const auto* HUD = GetHUD<ACastleHUD>();
+	return HUD && HUD->GetInventoryWidget() && HUD->GetInventoryWidget()->IsInventoryOpen();
+}
+
+void ACastlePlayerController::ToggleInventory()
+{
+	if (IsInventoryOpen())
+	{
+		CloseInventory();
 		return;
 	}
-	FText AccessReason;
-	if (TutorialShopAccess.IsSet() && !TutorialShopAccess.GetValue())
+	if (bModalInputActive || BuildingDemolishMenu) { return; }
+	const auto* Director = GetWorld()->GetSubsystem<UCastleDirectorSubsystem>();
+	const auto* Route = Cast<ACastlePatrolRoute>(UGameplayStatics::GetActorOfClass(GetWorld(), ACastlePatrolRoute::StaticClass()));
+	const FText Blocked = Route && Route->IsEditing() ? INVTEXT("路径编辑期间无法打开背包")
+		: Director && Director->IsRunning() && Director->GetPhase() != ECastleDirectorPhase::Editing
+			&& Director->GetPhase() != ECastleDirectorPhase::SkyIsland ? INVTEXT("当前阶段无法打开背包") : FText::GetEmpty();
+	if (!Blocked.IsEmpty())
 	{
-		ShowDirectorMessage(INVTEXT("当前教学步骤尚未开放商店。"));
+		ShowDirectorMessage(Blocked);
+		UE_LOG(LogMoving_Castle, Display, TEXT("控制器 %s：%s"), *GetPathName(), *Blocked.ToString());
 		return;
 	}
-	if (const UCastleDirectorSubsystem* Director = GetWorld()->GetSubsystem<UCastleDirectorSubsystem>();
-		Director && !Director->IsShopAccessAllowed(AccessReason)) { ShowDirectorMessage(AccessReason); return; }
-	if (ActiveBoard == nullptr)
+	auto* HUD = GetHUD<ACastleHUD>();
+	auto* Inventory = HUD ? HUD->GetInventoryWidget() : nullptr;
+	if (!Inventory || !IsValid(ActiveBoard) || !IsValid(ActiveBoard->PrototypeBackpack))
 	{
-		FindActiveBoard();
+		UE_LOG(LogMoving_Castle, Error, TEXT("控制器 %s 缺少正式背包 WBP、棋盘或背包组件。"), *GetPathName());
+		ShowDirectorMessage(INVTEXT("背包界面不可用"));
+		return;
 	}
 	FText Reason;
-	if ((!Shop->IsInitialized() && !Shop->InitializeShop(Economy, ActiveBoard, Reason)) || !Shop->TryOpenShop(Reason))
+	if (!Inventory->OpenInventory(ActiveBoard->PrototypeBackpack, Reason))
 	{
-		ShowGameplayMessage(Reason.ToString(), false);
+		ShowDirectorMessage(Reason);
+		return;
 	}
+	HUD->UpdateOverlayVisibility();
+	RefreshModalInput(true);
+}
+
+void ACastlePlayerController::CloseInventory()
+{
+	auto* HUD = GetHUD<ACastleHUD>();
+	auto* Inventory = HUD ? HUD->GetInventoryWidget() : nullptr;
+	if (!Inventory || !Inventory->IsInventoryOpen()) { return; }
+	FText Reason;
+	if (!Inventory->CloseInventory(Reason))
+	{
+		ShowDirectorMessage(Reason);
+		return;
+	}
+	HUD->UpdateOverlayVisibility();
+	RefreshModalInput(true);
 }
 
 void ACastlePlayerController::ToggleBattlePauseShortcut()
@@ -752,7 +820,7 @@ void ACastlePlayerController::RetryBattleShortcut()
 	}
 }
 
-void ACastlePlayerController::HandleShopChanged()
+void ACastlePlayerController::HandleGachaChanged()
 {
 	RefreshModalInput();
 }
@@ -873,7 +941,7 @@ void ACastlePlayerController::CastleEndTowerDispatch()
 void ACastlePlayerController::SetDirectorModalState(const bool bRewardOpen, const bool bGameOverOpen, UUserWidget* FocusWidget)
 {
 	// 所有模态入口共享同一商店事件处理器，重复接线不会叠加监听者。
-	Shop->OnShopChanged.AddUniqueDynamic(this, &ACastlePlayerController::HandleShopChanged);
+	Gacha->OnGachaChanged.AddUniqueDynamic(this, &ACastlePlayerController::HandleGachaChanged);
 	bRewardInputActive = bRewardOpen;
 	bGameOverInputActive = bGameOverOpen;
 	DirectorFocusWidget = FocusWidget;
@@ -924,7 +992,7 @@ ACastleSkyIslandBase* ACastlePlayerController::GetInteractiveSkyIsland() const
 	// 初始化成功才登记，离岛时注销，普通编辑期间没有空岛引用可供转发。
 	const bool bPhaseAllowsIsland = !Director || Director->GetPhase() == ECastleDirectorPhase::SkyIsland
 		|| Director->GetPhase() == ECastleDirectorPhase::Editing;
-	return bPhaseAllowsIsland && !bModalInputActive && !Shop->IsShopOpen() ? ActiveSkyIsland.Get() : nullptr;
+	return bPhaseAllowsIsland && !bModalInputActive && !Gacha->IsGachaOpen() ? ActiveSkyIsland.Get() : nullptr;
 }
 
 void ACastlePlayerController::RetractIslandPlacement()
@@ -1092,8 +1160,14 @@ void ACastlePlayerController::RefreshModalInput(const bool bForceRefresh)
 	const auto* Badges = UCastleBadgeSubsystem::GetForWorld(GetWorld());
 	// 使用库存真相源，避免依赖多个动态委托监听者的刷新顺序。
 	const bool bBadgeReplaceOpen = BadgeReplaceWidget && Badges && Badges->TryGetPendingBadge(PendingBadge);
-	const bool bHigherModalOpen = Shop->IsShopOpen() || bRewardInputActive || bGameOverInputActive
-		|| bBadgeReplaceOpen || !PresentationModals.IsEmpty();
+	const bool bExternalModal = bRewardInputActive || bGameOverInputActive || bBadgeReplaceOpen || !PresentationModals.IsEmpty();
+	if (bExternalModal)
+	{
+		// 强制关闭背包时也走归还入口，关闭失败时保留会话与光标数据。
+		if (IsInventoryOpen()) { CloseInventory(); }
+		if (Gacha->IsGachaOpen()) { Gacha->CloseGacha(); }
+	}
+	const bool bHigherModalOpen = Gacha->IsGachaOpen() || IsInventoryOpen() || bExternalModal;
 	if (bHigherModalOpen) { RemoveControlSettingsWidget(); }
 	const bool bNewOpen = bHigherModalOpen || ControlSettings != nullptr;
 	if (bNewOpen) { RemoveBuildingDemolishWidget(); }
@@ -1129,7 +1203,8 @@ void ACastlePlayerController::RefreshModalInput(const bool bForceRefresh)
 		if (bBadgeReplaceOpen) { Mode.SetWidgetToFocus(BadgeReplaceWidget->TakeWidget()); }
 		else if (bRewardInputActive && DirectorFocusWidget) { Mode.SetWidgetToFocus(DirectorFocusWidget->TakeWidget()); }
 		else if (!PresentationModals.IsEmpty()) { Mode.SetWidgetToFocus(PresentationModals.Last()->TakeWidget()); }
-		else if (Shop->IsShopOpen() && ShopFocusWidget.IsValid()) { Mode.SetWidgetToFocus(ShopFocusWidget->TakeWidget()); }
+		else if (Gacha->IsGachaOpen() && GachaFocusWidget.IsValid()) { Mode.SetWidgetToFocus(GachaFocusWidget->TakeWidget()); }
+		else if (IsInventoryOpen()) { Mode.SetWidgetToFocus(GetHUD<ACastleHUD>()->GetInventoryWidget()->TakeWidget()); }
 		SetInputMode(Mode);
 	}
 	else
@@ -1140,14 +1215,14 @@ void ACastlePlayerController::RefreshModalInput(const bool bForceRefresh)
 	}
 }
 
-void ACastlePlayerController::RegisterShopFocusWidget(UUserWidget& Widget)
+void ACastlePlayerController::RegisterGachaFocusWidget(UUserWidget& Widget)
 {
-	ShopFocusWidget = &Widget;
+	GachaFocusWidget = &Widget;
 }
 
-void ACastlePlayerController::UnregisterShopFocusWidget(const UUserWidget& Widget)
+void ACastlePlayerController::UnregisterGachaFocusWidget(const UUserWidget& Widget)
 {
-	if (ShopFocusWidget.Get() == &Widget) { ShopFocusWidget.Reset(); }
+	if (GachaFocusWidget.Get() == &Widget) { GachaFocusWidget.Reset(); }
 }
 
 void ACastlePlayerController::ShowGameplayMessage(const FString& Message, bool bSuccess) const

@@ -24,7 +24,7 @@
 #include "Components/TextBlock.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/WidgetSwitcher.h"
-#include "CastleShopComponent.h"
+#include "CastleGachaComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -108,11 +108,11 @@ namespace
 			&& Start->GetActorLocation().Equals(FVector(2680, 580, 1882), 1.0));
 		FText Reason;
 		// 真实 MainMap 开局通过控制器的统一开关入口打开商店，再关闭后继续验证 HUD。
-		Test->TestTrue(TEXT("正式开局即可使用普通商店"), Director->IsShopAccessAllowed(Reason));
-		Controller->ToggleShop();
-		Test->TestTrue(TEXT("正式开局的B键入口可打开商店"), Controller->GetShop()->IsShopOpen());
-		Controller->ToggleShop();
-		Test->TestFalse(TEXT("关闭后商店界面收起"), Controller->GetShop()->IsShopOpen());
+		Test->TestTrue(TEXT("正式开局即可使用普通商店"), Director->IsGachaAccessAllowed(Reason));
+		Controller->ToggleGacha();
+		Test->TestTrue(TEXT("正式开局的B键入口可打开商店"), Controller->GetGacha()->IsGachaOpen());
+		Controller->ToggleGacha();
+		Test->TestFalse(TEXT("关闭后商店界面收起"), Controller->GetGacha()->IsGachaOpen());
 		Test->TestTrue(TEXT("真实 HUD 显示开局场内占格 0/30"), Director->GetHUDSummary().Contains(TEXT("房间 0/30")));
 		if (UCastleEconomyHUDWidget* Balance = FindMainMapWidget<UCastleEconomyHUDWidget>(*Test, World))
 		{
@@ -277,10 +277,10 @@ namespace
  };
 #if !UE_BUILD_SHIPPING
 	/** 在正式 MainMap 领取战斗奖励后，通过休息岛交互验证常驻商店及建造栏。 */
- class FCheckIslandShopAndBuildBar final : public IAutomationLatentCommand
+ class FCheckIslandGachaAndBuildBar final : public IAutomationLatentCommand
  {
  public:
-  explicit FCheckIslandShopAndBuildBar(FAutomationTestBase& InTest) : Test(InTest) {}
+  explicit FCheckIslandGachaAndBuildBar(FAutomationTestBase& InTest) : Test(InTest) {}
 
   bool Update() override
   {
@@ -324,7 +324,7 @@ namespace
 			Test.AddError(Reason.ToString());
 			return true;
 		}
-		Test.TestTrue(TEXT("进岛前已拥有主塔商店权限"), Director->IsShopAccessAllowed(Reason));
+		Test.TestTrue(TEXT("进岛前已拥有主塔商店权限"), Director->IsGachaAccessAllowed(Reason));
 		if (!Test.TestTrue(TEXT("休息岛调试命令已执行"),
 			IConsoleManager::Get().ProcessUserConsoleInput(TEXT("CastleEnterSkyIsland Rest"), Output, World))
 			|| !Test.TestEqual(TEXT("当前为空岛阶段"), Director->GetPhase(), ECastleDirectorPhase::SkyIsland))
@@ -342,14 +342,14 @@ namespace
 		if (!BuildBar || !Test.TestTrue(TEXT("正式休息岛已生成"), static_cast<bool>(Island))) { return true; }
 		ACastleRestSkyIsland* RestIsland = *Island;
 		Test.TestEqual(TEXT("入岛后建造栏可见"), BuildBar->GetVisibility(), ESlateVisibility::SelfHitTestInvisible);
-		Test.TestFalse(TEXT("岛内主塔商店权限不可用"), Director->IsShopAccessAllowed(Reason));
-		Controller->ToggleShop();
-		Test.TestFalse(TEXT("岛内 B 键入口无法打开主塔商店"), Controller->GetShop()->IsShopOpen());
+		Test.TestFalse(TEXT("岛内主塔商店权限不可用"), Director->IsGachaAccessAllowed(Reason));
+		Controller->ToggleGacha();
+		Test.TestFalse(TEXT("岛内 B 键入口无法打开主塔商店"), Controller->GetGacha()->IsGachaOpen());
 		auto* Shop = FindObjectFast<UCastleRestSkyIslandStation>(RestIsland, TEXT("ShopStation"));
 		if (!Interact(*Director, Shop, TEXT("休息岛免费商店台"))) { return true; }
-		Test.TestTrue(TEXT("空岛商店已打开"), Controller->GetShop()->IsShopOpen());
+		Test.TestTrue(TEXT("空岛商店已打开"), Controller->GetGacha()->IsGachaOpen());
 		Test.TestEqual(TEXT("空岛商店打开时折叠建造栏"), BuildBar->GetVisibility(), ESlateVisibility::Collapsed);
-		Controller->GetShop()->CloseShop();
+		Controller->GetGacha()->CloseGacha();
 		Test.TestEqual(TEXT("空岛商店关闭后恢复建造栏"), BuildBar->GetVisibility(), ESlateVisibility::SelfHitTestInvisible);
 		if (!Interact(*Director, RestIsland->FindComponentByClass<UCastleSkyIslandDepartureComponent>(), TEXT("离开传送门")))
 		{
@@ -361,10 +361,11 @@ namespace
 	case EStage::Returned:
 		if (Director->GetPhase() == ECastleDirectorPhase::SkyIsland) { return WaitForDirector(TEXT("未完成离岛")); }
 		Test.TestEqual(TEXT("返塔进入编辑阶段"), Director->GetPhase(), ECastleDirectorPhase::Editing);
-		Test.TestTrue(TEXT("返塔后普通商店仍可用"), Director->IsShopAccessAllowed(Reason));
-		Controller->ToggleShop();
-		Test.TestTrue(TEXT("返塔后 B 键入口可打开主塔商店"), Controller->GetShop()->IsShopOpen());
-		Controller->GetShop()->CloseShop();
+		Test.TestTrue(TEXT("返塔后普通商店仍可用"), Director->IsGachaAccessAllowed(Reason));
+		Controller->ToggleGacha();
+		Test.TestTrue(TEXT("返塔后 B 键可打开抽卡"), Controller->GetGacha()->IsGachaOpen());
+		Test.TestEqual(TEXT("未使用的休息岛免费单抽保留"), Controller->GetGacha()->GetBonusFreeSingleDraws(), 1);
+		Controller->GetGacha()->CloseGacha();
 		return true;
 	}
 	return true;
@@ -543,13 +544,13 @@ bool FCastleDirectorMainMapTest::RunTest(const FString& Parameters)
  return true;
 }
 #if !UE_BUILD_SHIPPING
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCastleDirectorIslandShopAndBuildBarTest, "MovingCastle.Director.IslandShopAndBuildBar",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCastleDirectorIslandGachaAndBuildBarTest, "MovingCastle.Director.IslandGachaAndBuildBar",
  EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FCastleDirectorIslandShopAndBuildBarTest::RunTest(const FString& Parameters)
+bool FCastleDirectorIslandGachaAndBuildBarTest::RunTest(const FString& Parameters)
 {
  if (!CastlePIEAutomation::StartPIE(*this, TEXT("/Game/MovingCastle/Maps/MainMap"))) { return false; }
  ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(0.1f));
- ADD_LATENT_AUTOMATION_COMMAND(FCheckIslandShopAndBuildBar(*this));
+ ADD_LATENT_AUTOMATION_COMMAND(FCheckIslandGachaAndBuildBar(*this));
  FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FFunctionLatentCommand>(CastlePIEAutomation::StopPIE()));
  return true;
 }

@@ -36,7 +36,7 @@ public:
 	/** 读取初始化时由导演传入的空岛类型，供调用方查询玩法身份。 */
 	ECastleSkyIslandType GetIslandType() const { return IslandContext.Type; }
 	FSimpleMulticastDelegate OnDepartureRequested;
-	bool RequestOpenTemporaryRoomShop(FText& OutFailureReason);
+	bool RequestFreeGacha(FText& OutFailureReason);
 	bool GrantPendingRoomRewardUI(UCastlePendingRoomReward* Reward, FText& OutFailureReason);
 	/** 导演验证岛上交互，并将完整徽章资产交给发放入口与替换界面。 */
 	bool GrantBadgeWithReplaceUI(const UCastleBadgeDataAsset& Badge, FText& OutFailureReason);

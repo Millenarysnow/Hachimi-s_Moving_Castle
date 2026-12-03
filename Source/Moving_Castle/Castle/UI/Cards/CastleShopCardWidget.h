@@ -11,7 +11,6 @@
 class ACastleBoard;
 class UCastleCardPortrait;
 class UCastleCardPortraitSubsystem;
-class UCastleShopWidget;
 class UImage;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
@@ -29,7 +28,6 @@ public:
 };
 
 /** 卡面短点（位移小于阈值松手）时通知所属商品槽执行购买。 */
-DECLARE_MULTICAST_DELEGATE_OneParam(FCastleShopCardClicked, UCastleShopCardWidget&);
 /** 卡面鼠标悬停状态变化时通知父级展示或隐藏战术详情浮卡。 */
 DECLARE_MULTICAST_DELEGATE_TwoParams(FCastleShopCardHovered, UCastleShopCardWidget&, bool);
 
@@ -43,8 +41,7 @@ public:
 	UCastleShopCardWidget(const FObjectInitializer& ObjectInitializer);
 
 	/** 用商品原始描述设置色号与取景；错误以明确的卡面消息及日志呈现，不替换商品。 */
-	bool Configure(UCastleShopWidget& InShop, const FCastleBuildingDescriptor& Descriptor, const ACastleBoard* Board,
-		bool bSold);
+	bool Configure(UObject& Host, const FCastleBuildingDescriptor& Descriptor, const ACastleBoard* Board);
 
 	/** 场上建筑使用同一静态和互动摄影服务，独立展示的短点不触发购买。 */
 	bool ConfigureStandalone(const FCastleBuildingDescriptor& Descriptor, const ACastleBoard* Board);
@@ -59,10 +56,8 @@ public:
 	const FCastleBuildingDescriptor& GetDescriptor() const { return DisplayedDescriptor; }
 
 	/** 返回当前是否处于已售罄态（已售罄禁止拖转与短点购买）。 */
-	bool IsSold() const { return bIsSold; }
 
 	/** 短点卡面触发购买事件（方案 A：位移未超过拖拽阈值且在卡面内松手）。 */
-	FCastleShopCardClicked OnCardClicked;
 
 	/** 悬停进入/离开通知，供商店显示左侧建筑机制浮卡。 */
 	FCastleShopCardHovered OnCardHovered;
@@ -104,8 +99,8 @@ private:
 	void RequestFaceRender();
 	bool ReportSetupError(const FCastleBuildingDescriptor& Descriptor, const FText& Reason);
 	void SetPortraitStatus(const FText& Message, const FText& Details);
-	bool ConfigurePresentation(UCastleShopWidget* InShop, const FCastleBuildingDescriptor& Descriptor,
-		const ACastleBoard* Board, bool bSold);
+	bool ConfigurePresentation(UObject* Host, const FCastleBuildingDescriptor& Descriptor,
+		const ACastleBoard* Board);
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> FaceMaterial;
@@ -150,7 +145,7 @@ private:
 	TObjectPtr<UTextBlock> PortraitStatus;
 
 	/** 商店只授予一张牌动态摄影权；投影和内部效果则都使用本卡的 Tilt。 */
-	TWeakObjectPtr<UCastleShopWidget> ShopOwner;
+	TWeakObjectPtr<UObject> InspectionHost;
 	FCastleBuildingDescriptor DisplayedDescriptor;
 	TOptional<FCardGrab> Grab;
 	FVector2D InspectionOffset = FVector2D::ZeroVector;
@@ -162,5 +157,4 @@ private:
 	bool bReturning = false;
 	bool bFoilPreview = false;
 	bool bCanInspect = false;
-	bool bIsSold = false;
 };

@@ -13,7 +13,7 @@
 #include "Castle/Items/CastleItemGrantLibrary.h"
 #include "CastleSkyIslandAcceptance.h"
 #include "CastlePlayerController.h"
-#include "CastleShopComponent.h"
+#include "CastleGachaComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Editor.h"
 #include "Engine/Engine.h"
@@ -85,13 +85,13 @@ public:
 		Test.TestEqual(TEXT("离岛恢复编辑阶段"), Director->GetPhase(), ECastleDirectorPhase::Editing);
 		Test.TestEqual(TEXT("离岛只推进一步"), Director->GetClearedSteps(), BeforeIsland + 1);
 		// 返塔关闭本次补给商店，恢复主塔编辑阶段的常驻商店入口。
-		Test.TestTrue(TEXT("返塔后主塔普通商店可用"), Director->IsShopAccessAllowed(Reason));
+		Test.TestTrue(TEXT("返塔后主塔普通商店可用"), Director->IsGachaAccessAllowed(Reason));
 		Test.TestFalse(TEXT("离岛销毁休息岛"), static_cast<bool>(TActorIterator<ACastleRestSkyIsland>(World)));
 		Test.TestTrue(TEXT("离岛生成下一批节点"), static_cast<bool>(TActorIterator<ACastleDirectorNodeActor>(World)));
 		const auto* Controller = Cast<ACastlePlayerController>(World->GetFirstPlayerController());
-		if (Controller && Controller->GetPawn() && Controller->GetShop())
+		if (Controller && Controller->GetPawn() && Controller->GetGacha())
 		{
-			Test.TestFalse(TEXT("离岛后房间商店已关闭"), Controller->GetShop()->IsShopOpen());
+			Test.TestFalse(TEXT("离岛后房间商店已关闭"), Controller->GetGacha()->IsGachaOpen());
 			const TActorIterator<ACastleBoard> Board(World);
 			if (Test.TestTrue(TEXT("返塔世界仍有主棋盘"), static_cast<bool>(Board)))
 			{
@@ -127,7 +127,7 @@ private:
 		auto* ShopStation = FindObjectFast<UCastleRestSkyIslandStation>(Island, TEXT("ShopStation"));
 		auto* Departure = FindObjectFast<UCastleSkyIslandDepartureComponent>(Island, TEXT("DeparturePortal"));
 		auto* Economy = Controller->GetEconomy();
-		auto* Shop = Controller->GetShop();
+		auto* Shop = Controller->GetGacha();
 		if (Test.TestNotNull(TEXT("回血台"), Heal) && Test.TestNotNull(TEXT("金币台"), Gold)
 			&& Test.TestNotNull(TEXT("商店台"), ShopStation) && Test.TestNotNull(TEXT("离开门"), Departure)
 			&& Test.TestNotNull(TEXT("本局金币账户"), Economy) && Test.TestNotNull(TEXT("本局房间商店"), Shop))
@@ -159,12 +159,13 @@ private:
 			Test.TestFalse(TEXT("金币台拒绝重复领取"), Interact(*Gold));
 			Test.TestEqual(TEXT("50 金币奖励只领取一次，零钱袋加成后到账 55"), Economy->GetGold(), OldGold + 55);
 			Test.TestTrue(TEXT("首次交互打开免费房间商店"), Interact(*ShopStation));
-			Test.TestTrue(TEXT("房间商店已打开"), Shop->IsShopOpen());
-			Test.TestEqual(TEXT("换批免费"), Economy->GetGold(), OldGold + 55);
-			Shop->CloseShop();
-			Test.TestFalse(TEXT("岛上不允许通过 B 重新打开商店"), Director.IsShopAccessAllowed(Reason));
+			Test.TestTrue(TEXT("房间商店已打开"), Shop->IsGachaOpen());
+			Test.TestEqual(TEXT("领取免费单抽不扣款"), Economy->GetGold(), OldGold + 55);
+			Test.TestEqual(TEXT("台座增加一次免费单抽"), Shop->GetBonusFreeSingleDraws(), 1);
+			Shop->CloseGacha();
+			Test.TestFalse(TEXT("岛上不允许通过 B 重新打开商店"), Director.IsGachaAccessAllowed(Reason));
 			Test.TestFalse(TEXT("商店台拒绝重复换批"), Interact(*ShopStation));
-			Test.TestFalse(TEXT("重复交互不打开房间商店"), Shop->IsShopOpen());
+			Test.TestFalse(TEXT("重复交互不打开房间商店"), Shop->IsGachaOpen());
 			return Test.TestTrue(TEXT("离开门登记启程"), Interact(*Departure));
 		}
 		return false;
