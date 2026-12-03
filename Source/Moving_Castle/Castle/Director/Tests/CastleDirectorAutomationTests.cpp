@@ -275,10 +275,8 @@ bool FCastleDirectorModalInputTest::RunTest(const FString& Parameters)
  Controller->SetDirectorModalState(true, false, nullptr);
  TestTrue(TEXT("奖励输入锁保持生效"), Controller->IsModalInputActive());
  Controller->SetDirectorModalState(false, false, nullptr);
- TestTrue(TEXT("奖励关闭但商店仍打开时移动仍锁定"), Controller->IsMoveInputIgnored());
- Controller->GetGacha()->CloseGacha();
- TestFalse(TEXT("奖励到商店再关闭后移动归零"), Controller->IsMoveInputIgnored());
- TestFalse(TEXT("奖励到商店再关闭后视角归零"), Controller->IsLookInputIgnored());
+ TestFalse(TEXT("奖励关闭后移动忽略计数归零"), Controller->IsMoveInputIgnored());
+ TestFalse(TEXT("奖励关闭后视角忽略计数归零"), Controller->IsLookInputIgnored());
  Controller->SetDirectorModalState(true, false, nullptr);
  Controller->SetDirectorModalState(false, false, nullptr);
  TestFalse(TEXT("单独奖励关闭移动归零"), Controller->IsMoveInputIgnored());

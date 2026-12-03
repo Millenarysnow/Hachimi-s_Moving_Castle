@@ -172,10 +172,12 @@ private:
 		const ECastleItemRarity SourceRarity = Level == 3 ? ECastleItemRarity::Legendary : ECastleItemRarity::None;
 		FCastleBuildingDescriptor Card;
 		// 清空本次测试的库存并布置一个确定首槽，隔离四种交易的牌面断言。
-		while (Pack.GetItemCount() > 0)
+		TArray<TPair<FCastleInventorySlotRef, FCastleInventorySlot>> ClearSlots;
+		for (int32 Index = 0; Index < Pack.GetHotbarSlots().Num(); ++Index)
 		{
-			if (!Test.TestTrue(TEXT("清空上一档买入的房间"), Pack.TryConsumeOneFromHotbar(0, Card, Reason))) { return true; }
+			ClearSlots.Emplace(FCastleInventorySlotRef{false, Index}, FCastleInventorySlot{});
 		}
+		if (!Test.TestTrue(TEXT("清空上一档买入的房间"), Pack.TryApplySlotEdits(ClearSlots, Reason))) { return true; }
 		int32 Slot = INDEX_NONE;
 		if (!Test.TestTrue(TEXT("准备确定的红色首牌与余额"),
 			SourceDefinition && Pack.TryAddBuilding(SourceDefinition, 1, ECastleTileColor::Red, SourceRarity, Slot, Reason) && Wallet.TryAddGold(1000, Reason))) { return true; }

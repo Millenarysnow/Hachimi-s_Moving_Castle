@@ -254,7 +254,7 @@ bool FCastleRoomGroupRulesTest::RunTest(const FString& Parameters)
 		FCastleBuildingDescriptor RedRoom;
 		auto* Session = NewObject<UCastleInventorySession>();
 		if (!Backpack->TryGetItemAt(1, RedRoom) || !Backpack->TryAddItem(RedRoom, Slot, Reason)
-			|| !Session->Open(Backpack, Reason) || !Session->QuickMove({false, 1}, false, Reason) || !Session->Close(Reason))
+			|| !Session->Open(Backpack, Reason) || !Session->QuickMove({false, 1}, false, Reason) || !Session->CloseAndReturnCursor(Reason))
 		{
 			AddError(Reason.ToString());
 			return false;
@@ -435,8 +435,13 @@ bool FCastleRoomGroupRulesTest::RunTest(const FString& Parameters)
 		auto ExpectedStorage = StorageBefore[0];
 		if (Ordinal == 26) { ExpectedHotbar.Color = NewColor; }
 		ExpectedStorage.Color = NewColor;
-		TestTrue(TEXT("染色保留两区原来的槽位、数量和其余牌面"),
-			Inventory.Hotbar[0].Count == 1 && Inventory.Storage[0].Count == 2
+		// 染色快照保留旧栈数量，随后发放的同款新牌沿用标准入包顺序并入变色后的栈。
+		const int32 AddedToStorage = Cards.FilterByPredicate([&ExpectedStorage](const FCastleBuildingDescriptor& Card)
+		{
+			return CastleRoomCards::HaveSameIdentity(Card, ExpectedStorage);
+		}).Num();
+		TestTrue(TEXT("染色保留两区的槽位和牌面，只由发牌增加原栈数量"),
+			Inventory.Hotbar[0].Count == 1 && Inventory.Storage[0].Count == 2 + AddedToStorage
 			&& CastleRoomCards::HaveSameIdentity(Inventory.Hotbar[0].Descriptor, ExpectedHotbar)
 			&& CastleRoomCards::HaveSameIdentity(Inventory.Storage[0].Descriptor, ExpectedStorage));
 	}
@@ -492,7 +497,7 @@ bool FCastleRoomGroupRejectedTransactionTest::RunTest(const FString& Parameters)
 		const auto* Group = LoadGroup(Ordinal);
 		if (!TestNotNull(TEXT("正式房间组"), Group)) { return false; }
 		FCastlePreparedRoomGroup Prepared;
-		const TCHAR* Expected = Ordinal == 24 ? TEXT("场上没有任何功能塔") : TEXT("主建筑栏为空");
+		const TCHAR* Expected = Ordinal == 24 ? TEXT("场上没有任何功能塔") : TEXT("需要可消耗的快捷栏首卡或可染色的库存");
 		AddExpectedError(Expected, EAutomationExpectedErrorFlags::Contains, 1);
 		TestFalse(TEXT("购买前拒绝前置未满足的房间组"),
 			UCastleItemGrantLibrary::TryPrepareRoomGroup(Group, Backpack, Scene.Board, Pool, Random, Prepared, Reason));
@@ -556,8 +561,8 @@ bool FCastleRoomGroupRejectedTransactionTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	const auto Current = Backpack->GetItems();
-	AddExpectedError(TEXT("主建筑栏已变化"), EAutomationExpectedErrorFlags::Contains, 1);
-	TestFalse(TEXT("拒绝使用过期主栏快照"), UCastleItemGrantLibrary::TryCommitPreparedRoomGroup(Prepared, Backpack, Reason));
+	AddExpectedError(TEXT("背包已变化"), EAutomationExpectedErrorFlags::Contains, 1);
+	TestFalse(TEXT("拒绝使用过期背包快照"), UCastleItemGrantLibrary::TryCommitPreparedRoomGroup(Prepared, Backpack, Reason));
 	TestTrue(TEXT("过期失败保留新牌且不广播"), EqualCards(Current, Backpack->GetItems()) && Observer->ObservedCounts.IsEmpty());
 	if (!UCastleItemGrantLibrary::TryPrepareRoomGroup(Shift, Backpack, Scene.Board, Pool, Random, Prepared, Reason)
 		|| !UCastleItemGrantLibrary::TryCommitPreparedRoomGroup(Prepared, Backpack, Reason))
@@ -887,7 +892,7 @@ bool FCastleSelfOrbitingRoomTraitTest::RunTest(const FString& Parameters)
 	Cards.Add(StoredOrbit);
 	auto* Session = NewObject<UCastleInventorySession>();
 	if (!Backpack->TryAddCards(Cards, Reason) || !Session->Open(Backpack, Reason)
-		|| !Session->QuickMove({false, 2}, false, Reason) || !Session->Close(Reason))
+		|| !Session->QuickMove({false, 2}, false, Reason) || !Session->CloseAndReturnCursor(Reason))
 	{
 		AddError(Reason.ToString());
 		return false;

@@ -42,7 +42,6 @@ namespace CastleBuildingColorTests
 				Board = World->SpawnActor<ACastleBoard>();
 				Studio = World->GetSubsystem<UCastleCardPortraitSubsystem>();
 				if (!Test.TestNotNull(TEXT("创建棋盘"),Board) || !Test.TestNotNull(TEXT("创建正式卡图摄影棚"),Studio)) { return true; }
-				Studio->SetShopVisible(Board,true);
 				if (!IFileManager::Get().MakeDirectory(*Output,true)) { Test.AddError(Output); return true; }
 			}
 			const auto Playable = CastleTileColors::GetPlayable();
@@ -66,6 +65,8 @@ namespace CastleBuildingColorTests
 				}
 				Current = Studio->RequestPortrait(Card,Board,Reason);
 				if (!Test.TestNotNull(Family + Reason.ToString(),Current)) { return true; }
+				// 本用例在独立测试世界读回图像，以棋盘持有当前待拍牌的摄影登记。
+				Studio->SetCardPortraitVisible(Board, Current, true);
 				// 稀有度只影响卡面框色及角标，两张同色功能牌应共用同一张模型卡图。
 				if (!bNormalRoom)
 				{

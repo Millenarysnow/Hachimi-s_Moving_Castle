@@ -85,34 +85,21 @@ UCastleCardPortrait* UCastleCardPortraitSubsystem::RequestPortrait(const FCastle
 	return Portrait;
 }
 
-void UCastleCardPortraitSubsystem::SetShopVisible(UObject* Shop, bool bVisible)
-{
-	if (bVisible)
-	{
-		VisibleShop = Shop;
-	}
-	else if (VisibleShop.Get() == Shop)
-	{
-		VisibleShop.Reset();
-		if (!VisibleStandalonePortraits.Contains(DynamicConsumer)) { ResetDynamicView(); }
-	}
-}
-
-void UCastleCardPortraitSubsystem::SetStandalonePortraitVisible(UObject* Consumer, UCastleCardPortrait* Portrait, bool bVisible)
+void UCastleCardPortraitSubsystem::SetCardPortraitVisible(UObject* Consumer, UCastleCardPortrait* Portrait, bool bVisible)
 {
 	if (!bVisible)
 	{
-		VisibleStandalonePortraits.Remove(Consumer);
+		VisibleCardPortraits.Remove(Consumer);
 		ClearDynamicView(Consumer);
 		return;
 	}
 	if (!IsValid(Consumer) || !IsValid(Portrait))
 	{
-		UE_LOG(LogMoving_Castle, Error, TEXT("无法登记独立卡牌摄影：卡牌 %s 或摄影请求 %s 已失效。"),
+		UE_LOG(LogMoving_Castle, Error, TEXT("无法登记可见卡牌摄影：卡牌 %s 或摄影请求 %s 已失效。"),
 			*GetPathNameSafe(Consumer), *GetPathNameSafe(Portrait));
 		return;
 	}
-	VisibleStandalonePortraits.Add(Consumer, Portrait);
+	VisibleCardPortraits.Add(Consumer, Portrait);
 }
 
 void UCastleCardPortraitSubsystem::SetDynamicView(UObject* Consumer, UCastleCardPortrait* Portrait, const FVector2D& Tilt)
@@ -354,11 +341,10 @@ bool UCastleCardPortraitSubsystem::IsTickable() const
 
 int32 UCastleCardPortraitSubsystem::FindPendingCaptureIndex() const
 {
-	// 拆除菜单优先用自己的待拍牌；只有商店可见时才继续拍摄其货架批次。
+	// 已换掉的结果牌仍可保留缓存请求，只有当前可见持有者能驱动它拍摄。
 	return PendingPortraits.IndexOfByPredicate([this](const TObjectPtr<UCastleCardPortrait>& Pending)
 	{
-		if (VisibleShop.IsValid()) { return true; }
-		for (const auto& Pair : VisibleStandalonePortraits)
+		for (const auto& Pair : VisibleCardPortraits)
 		{
 			if (Pair.Key.IsValid() && Pair.Value.Get() == Pending.Get()) { return true; }
 		}
@@ -369,7 +355,7 @@ int32 UCastleCardPortraitSubsystem::FindPendingCaptureIndex() const
 bool UCastleCardPortraitSubsystem::HasDynamicCaptureRequest() const
 {
 	return bDynamicNeedsCapture && DynamicFailure.IsEmpty() && DynamicConsumer.IsValid()
-		&& (VisibleShop.IsValid() || VisibleStandalonePortraits.Contains(DynamicConsumer))
+		&& VisibleCardPortraits.Contains(DynamicConsumer)
 		&& IsValid(DynamicPortrait) && DynamicPortrait->State == ECastleCardPortraitState::Ready;
 }
 
@@ -404,8 +390,7 @@ void UCastleCardPortraitSubsystem::DropStage()
 void UCastleCardPortraitSubsystem::Deinitialize()
 {
 	// 镜头先断开纹理和入镜物体，再销毁摄影场景，防止结束 PIE 时残留世界上下文。
-	VisibleShop.Reset();
-	VisibleStandalonePortraits.Reset();
+	VisibleCardPortraits.Reset();
 	ResetDynamicView();
 	DropStage();
 	Camera = nullptr;

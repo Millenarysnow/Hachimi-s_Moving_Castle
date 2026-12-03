@@ -67,10 +67,10 @@ bool UCastleInventorySession::Publish(FCastleInventoryState&& Candidate, const F
 	return true;
 }
 
-bool UCastleInventorySession::Close(FText& OutReason)
+bool UCastleInventorySession::CloseAndReturnCursor(FText& OutReason)
 {
 	if (!CheckReady(OutReason)) { return false; }
-	CancelDrag();
+	CancelDragDistribute();
 	if (!Cursor.IsEmpty())
 	{
 		FCastleInventoryState Candidate = Backpack->Inventory;
@@ -187,7 +187,7 @@ bool UCastleInventorySession::QuickMove(const FCastleInventorySlotRef Ref, const
 	return !bMoved || Publish(MoveTemp(Candidate), Cursor, Origin, OutReason);
 }
 
-bool UCastleInventorySession::SwapHotbar(const FCastleInventorySlotRef Ref, const int32 HotbarIndex, FText& OutReason)
+bool UCastleInventorySession::HandleHotbarSwapKey(const FCastleInventorySlotRef Ref, const int32 HotbarIndex, FText& OutReason)
 {
 	const FCastleInventorySlotRef Target{false, HotbarIndex};
 	if (!CheckReady(OutReason) || !FindSlot(Backpack->Inventory, Ref, OutReason)
@@ -198,7 +198,7 @@ bool UCastleInventorySession::SwapHotbar(const FCastleInventorySlotRef Ref, cons
 	return Publish(MoveTemp(Candidate), {}, {}, OutReason);
 }
 
-bool UCastleInventorySession::BeginDrag(const FCastleInventorySlotRef Ref, const bool bRight, FText& OutReason)
+bool UCastleInventorySession::BeginDragDistribute(const bool bRight, const FCastleInventorySlotRef Ref, FText& OutReason)
 {
 	if (!CheckReady(OutReason) || !FindSlot(Backpack->Inventory, Ref, OutReason)) { return false; }
 	DragSlots.Reset();
@@ -208,7 +208,7 @@ bool UCastleInventorySession::BeginDrag(const FCastleInventorySlotRef Ref, const
 	return true;
 }
 
-void UCastleInventorySession::VisitDragSlot(const FCastleInventorySlotRef Ref)
+void UCastleInventorySession::AddDragDistributeSlot(const FCastleInventorySlotRef Ref)
 {
 	FText Reason;
 	if (!HasDrag() || Cursor.IsEmpty() || !CheckReady(Reason)) { return; }
@@ -246,7 +246,7 @@ bool UCastleInventorySession::PreviewDrag(FCastleInventoryState& OutInventory, F
 	return true;
 }
 
-bool UCastleInventorySession::ReleaseDrag(FText& OutReason)
+bool UCastleInventorySession::CommitDragDistribute(FText& OutReason)
 {
 	if (!CheckReady(OutReason)) { return false; }
 	if (!HasDrag()) { return true; }
@@ -255,13 +255,13 @@ bool UCastleInventorySession::ReleaseDrag(FText& OutReason)
 	FCastleInventoryState Candidate;
 	FCastleInventorySlot NewCursor;
 	const bool bPrepared = PreviewDrag(Candidate, NewCursor, OutReason);
-	CancelDrag();
+	CancelDragDistribute();
 	if (!bPrepared) { return false; }
 	if (NewCursor.Count == Cursor.Count) { return Click(Start, bRight, OutReason); }
 	return Publish(MoveTemp(Candidate), NewCursor, Origin, OutReason);
 }
 
-void UCastleInventorySession::CancelDrag()
+void UCastleInventorySession::CancelDragDistribute()
 {
 	DragSlots.Reset();
 }

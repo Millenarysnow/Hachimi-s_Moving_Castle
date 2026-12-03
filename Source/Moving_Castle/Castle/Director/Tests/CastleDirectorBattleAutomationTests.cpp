@@ -354,8 +354,11 @@ public:
 			Test->TestFalse(TEXT("选择奖励后显示塔侧格"), Board->IsPlacementSurfacePresentationHidden());
 			Test->TestEqual(TEXT("实际发放60金币"), Director->Controller->GetEconomy()->GetGold() - GoldBeforeReward, 60);
 			Test->TestTrue(TEXT("下一关节点已生成"), Director->Nodes.Num() >= 2);
-			Test->TestFalse(TEXT("奖励关闭恢复移动"), Director->Controller->IsMoveInputIgnored());
-			Test->TestFalse(TEXT("奖励关闭恢复视角"), Director->Controller->IsLookInputIgnored());
+			Test->TestTrue(TEXT("清场领奖后抽卡自动打开并继承模态锁"), Director->Controller->GetGacha()->IsGachaOpen()
+				&& Director->Controller->IsMoveInputIgnored() && Director->Controller->IsLookInputIgnored());
+			Director->Controller->GetGacha()->CloseGacha();
+			Test->TestFalse(TEXT("抽卡关闭恢复移动"), Director->Controller->IsMoveInputIgnored());
+			Test->TestFalse(TEXT("抽卡关闭恢复视角"), Director->Controller->IsLookInputIgnored());
 			Stage = 4;
 			return false;
 		}
@@ -505,8 +508,9 @@ public:
 					Board->PrototypeBackpack->GetItemCount() - BeforeCards,
 					static_cast<int64>(Director->GetCopyRewardCardCount()));
 				Test->TestTrue(TEXT("复制后给出中文获卡提示"), Director->GetStatusMessage().ToString().Contains(TEXT("复制获得")));
-				Test->TestFalse(TEXT("关闭三选一后移动恢复"), Director->Controller->IsMoveInputIgnored());
+				Test->TestTrue(TEXT("三选一交接给抽卡后仍保持模态锁"), Director->Controller->IsMoveInputIgnored());
 				Director->Controller->GetGacha()->CloseGacha();
+				Test->TestFalse(TEXT("关闭抽卡后移动恢复"), Director->Controller->IsMoveInputIgnored());
 				Director->Controller->OpenGacha();
 				Test->TestTrue(TEXT("普通商店仍可手动打开"), Director->Controller->GetGacha()->IsGachaOpen());
 			}

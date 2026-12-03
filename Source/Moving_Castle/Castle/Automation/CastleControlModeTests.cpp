@@ -727,7 +727,10 @@ namespace
 					}
 					const FVector Target = Board->GetGridWorldLocation(RoomCell);
 					Camera->SetActorLocationAndRotation(Target + FVector(0, -400, 1500), FRotator(-90, 0, 0));
-					Press(*Player, EKeys::Zero);
+					const FKey Hotkeys[] = {EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five,
+						EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine, EKeys::Zero};
+					if (!Test.TestTrue(TEXT("用于设计模式回放的牌已入快捷栏"), Index >= 0 && Index < UE_ARRAY_COUNT(Hotkeys))) { return true; }
+					Press(*Player, Hotkeys[Index]);
 				}
 				++Stage;
 				return false;

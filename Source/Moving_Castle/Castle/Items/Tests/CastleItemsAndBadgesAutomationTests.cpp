@@ -79,13 +79,21 @@ bool FCastleInfiniteBackpackTest::RunTest(const FString& Parameters)
 	int32 Slot = INDEX_NONE;
 	TestTrue(TEXT("同款存储栈优先于快捷栏空槽"), Backpack->TryAddItem(Cards[10], Slot, Reason));
 	TestEqual(TEXT("同身份进入存储区原栈"), Backpack->GetInventory().Storage[0].Count, 2);
-	FCastleInventoryTestAccess::SetCount(*Backpack, {true, 0}, MAX_int32);
+	TestTrue(TEXT("单格能容纳二十亿叠牌"), Backpack->TryAddCard(Cards[10], 1999999998, Reason));
+	TestEqual(TEXT("同格恰有二十亿张且不拆栈"), Backpack->GetStorageSlots()[0].Count, 2000000000);
+	TestTrue(TEXT("支持从二十亿继续增长到整数上限"), Backpack->TryAddCard(Cards[10], MAX_int32 - 2000000000, Reason));
 	const int64 Before = Backpack->GetItemCount();
 	const FCastleBuildingDescriptor Overflow[] = {Cards[0], Cards[10]};
 	AddExpectedError(TEXT("堆叠张数无效或超过整数上限"), EAutomationExpectedErrorFlags::Contains, 1);
 	TestFalse(TEXT("第二项溢出使第一项一起回滚"), Backpack->TryAddCards(Overflow, Reason));
 	TestEqual(TEXT("失败不增加任何牌"), Backpack->GetItemCount(), Before);
 	TestTrue(TEXT("第一项候选槽仍为空"), Backpack->GetInventory().Hotbar[0].IsEmpty());
+	TestTrue(TEXT("移走末两行实际占用后收缩至四行"),
+		Backpack->TrySetSlot({true, 49}, {}, Reason));
+	TArray<TPair<FCastleInventorySlotRef, FCastleInventorySlot>> TailEdits;
+	for (int32 Index = 30; Index < 49; ++Index) { TailEdits.Emplace(FCastleInventorySlotRef{true, Index}, FCastleInventorySlot{}); }
+	TestTrue(TEXT("整批移除尾端占用"), Backpack->TryApplySlotEdits(TailEdits, Reason));
+	TestEqual(TEXT("尾空行规范化到四行"), Backpack->GetStorageRowCount(), 4);
 	return true;
 }
 
@@ -108,34 +116,45 @@ bool FCastleInventoryInteractionsTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	FCastleInventoryTestAccess::SetCount(*Backpack, {false, 0}, 13);
-	TestTrue(TEXT("右击拿起向上取整一半"), Session->Click({false, 0}, true, Reason));
-	TestEqual(TEXT("光标七张"), Session->GetCursor().Count, 7);
-	TestTrue(TEXT("开始左键分摊"), Session->BeginDrag({true, 0}, false, Reason));
-	Session->VisitDragSlot({true, 1});
-	Session->VisitDragSlot({true, 2});
+	TestTrue(TEXT("右击拿起向上取整一半"), Session->HandleRightClick({false, 0}, Reason));
+	TestEqual(TEXT("光标七张"), Session->GetCursorStack().Count, 7);
+	TestTrue(TEXT("开始左键分摊"), Session->BeginDragDistribute(false, {true, 0}, Reason));
+	Session->AddDragDistributeSlot({true, 1});
+	Session->AddDragDistributeSlot({true, 2});
 	FCastleInventoryState Preview;
 	FCastleInventorySlot PreviewCursor;
 	TestTrue(TEXT("预览候选库存"), Session->PreviewDrag(Preview, PreviewCursor, Reason));
 	TestEqual(TEXT("左键均分后光标剩一张"), PreviewCursor.Count, 1);
 	TestEqual(TEXT("预览时未修改真实库存"), Backpack->GetStorageItemCount(), int64{0});
-	TestTrue(TEXT("原子提交分摊"), Session->ReleaseDrag(Reason));
+	TestTrue(TEXT("原子提交分摊"), Session->CommitDragDistribute(Reason));
 	TestEqual(TEXT("存储区三格各获得两张"), Backpack->GetStorageItemCount(), int64{6});
 	TestTrue(TEXT("双击从两区聚合同款"), Session->Collect({true, 1}, Reason));
-	TestEqual(TEXT("重新收集全部十三张"), Session->GetCursor().Count, 13);
-	TestTrue(TEXT("开始右键分摊"), Session->BeginDrag({true, 0}, true, Reason));
-	Session->VisitDragSlot({true, 1});
-	Session->VisitDragSlot({true, 2});
-	TestTrue(TEXT("右拖每个划过槽只放一张"), Session->ReleaseDrag(Reason));
+	TestEqual(TEXT("重新收集全部十三张"), Session->GetCursorStack().Count, 13);
+	TestTrue(TEXT("开始右键分摊"), Session->BeginDragDistribute(true, {true, 0}, Reason));
+	Session->AddDragDistributeSlot({true, 1});
+	Session->AddDragDistributeSlot({true, 2});
+	TestTrue(TEXT("右拖每个划过槽只放一张"), Session->CommitDragDistribute(Reason));
 	TestEqual(TEXT("右拖总计放三张"), Backpack->GetStorageItemCount(), int64{3});
-	TestTrue(TEXT("关闭后归还光标牌"), Session->Close(Reason));
+	TestTrue(TEXT("关闭后归还光标牌"), Session->CloseAndReturnCursor(Reason));
 	TestEqual(TEXT("关闭后数量守恒"), Backpack->GetItemCount(), int64{13});
 	TestTrue(TEXT("重新打开继续调整"), Session->Open(Backpack, Reason));
 	TestTrue(TEXT("Shift 双击同款全部跨区"), Session->QuickMove({true, 0}, true, Reason));
 	TestEqual(TEXT("全部进入快捷栏原栈"), Backpack->GetInventory().Hotbar[0].Count, 13);
 	TestTrue(TEXT("Shift 点击转回存储区"), Session->QuickMove({false, 0}, false, Reason));
-	TestTrue(TEXT("悬停数字键允许换至空快捷栏槽"), Session->SwapHotbar({true, 0}, 9, Reason));
+	TestTrue(TEXT("悬停数字键允许换至空快捷栏槽"), Session->HandleHotbarSwapKey({true, 0}, 9, Reason));
 	TestEqual(TEXT("数字键 0 对应第十槽"), Backpack->GetInventory().Hotbar[9].Count, 13);
-	TestTrue(TEXT("关闭会话"), Session->Close(Reason));
+	const FCastleInventorySlotRef Ninth{false, 9};
+	TestTrue(TEXT("左键从第十槽拿整组"), Session->HandleLeftClick(Ninth, Reason));
+	TestTrue(TEXT("右键向空槽只放一张"), Session->HandleRightClick({true, 4}, Reason));
+	TestEqual(TEXT("留在光标上的十二张"), Session->GetCursorStack().Count, 12);
+	FCastleBuildingDescriptor Other = Card;
+	Other.Color = ECastleTileColor::Green;
+	TestTrue(TEXT("准备异款槽位"), Backpack->TrySetSlot({true, 5}, {Other, 2}, Reason));
+	TestTrue(TEXT("右键点异款时整组交换"), Session->HandleRightClick({true, 5}, Reason));
+	TestTrue(TEXT("光标拿到两张异款"), Session->GetCursorStack().Count == 2
+		&& CastleRoomCards::HaveSameIdentity(Session->GetCursorStack().Descriptor, Other));
+	TestTrue(TEXT("关闭会话"), Session->CloseAndReturnCursor(Reason));
+	TestEqual(TEXT("新增两张样本，关闭后同款总数守恒"), Backpack->GetItemCount(), int64{15});
 	return true;
 }
 

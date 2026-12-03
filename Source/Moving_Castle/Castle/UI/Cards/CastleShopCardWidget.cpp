@@ -589,16 +589,16 @@ void UCastleShopCardWidget::NativeTick(const FGeometry& MyGeometry, float InDelt
 void UCastleShopCardWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
-	// 菜单先完成卡牌配置再挂载，因此只有实际进入视口的独立牌驱动摄影。
-	if (Portraits && Portrait && !InspectionHost.IsValid())
+	// 抽卡与拆除菜单都先配置再挂载，只为实际进入 Slate 的牌登记摄影请求。
+	if (Portraits && Portrait)
 	{
-		Portraits->SetStandalonePortraitVisible(this, Portrait, true);
+		Portraits->SetCardPortraitVisible(this, Portrait, true);
 	}
 }
 
 void UCastleShopCardWidget::NativeDestruct()
 {
 	CancelInspection();
-	if (Portraits) { Portraits->SetStandalonePortraitVisible(this, Portrait, false); }
+	if (Portraits) { Portraits->SetCardPortraitVisible(this, Portrait, false); }
 	Super::NativeDestruct();
 }

@@ -184,27 +184,26 @@ bool FCastleGambleIslandAutomationTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("微缩房间外侧盒使用完整 98% 微缩格体积"),
 		(MiniRoomTarget.IndicatorTransform.GetScale3D() * 100.0).Equals(
 			ExpectedMiniBoxSize * IslandTransform.GetScale3D(), 1.0));
-	TestFalse(TEXT("异色且异功能被拒"), Island->TryPlaceCard(0, FIntVector(1, 0, 0), Reason));
+	// 红牌叠在第一格，绿塔和蓝房仍各自在第二、三格。
+	TestFalse(TEXT("异色且异功能被拒"), Island->TryPlaceCard(1, FIntVector(1, 0, 0), Reason));
 	TestEqual(TEXT("拒绝后仍有三张"), Backpack.GetItemCount(), int64{3});
 	// 两个光标指向同一落点。黄色底板拒绝红牌，红色邻房侧面允许同一张牌。
 	FCastleGridCursorTarget AdjacentGround = MiniGroundTarget;
 	AdjacentGround.Cell = FIntVector(1, 0, 0);
 	AdjacentGround.AdjacentCell = AdjacentGround.Cell;
-	TestFalse(TEXT("指向黄色底板时不可借红色邻房"), Island->CanPlaceCardAtIslandCursor(AdjacentGround, 1));
-	TestFalse(TEXT("实际点击也拒绝异色底板"), Island->TryPlaceBackpackAtIslandCursor(AdjacentGround, 1, Reason));
-	TestTrue(TEXT("改指同色邻房侧面即可预览"), Island->CanPlaceCardAtIslandCursor(MiniRoomTarget, 1));
-	TestTrue(TEXT("从同色邻房面点击成功"), Island->TryPlaceBackpackAtIslandCursor(MiniRoomTarget, 1, Reason));
-	TestTrue(TEXT("异色同功能垂直相邻"), Island->TryPlaceCard(1, FIntVector(0, 0, 1), Reason));
+	TestFalse(TEXT("指向黄色底板时不可借红色邻房"), Island->CanPlaceCardAtIslandCursor(AdjacentGround, 0));
+	TestFalse(TEXT("实际点击也拒绝异色底板"), Island->TryPlaceBackpackAtIslandCursor(AdjacentGround, 0, Reason));
+	TestTrue(TEXT("改指同色邻房侧面即可预览"), Island->CanPlaceCardAtIslandCursor(MiniRoomTarget, 0));
+	TestTrue(TEXT("从同色邻房面点击成功"), Island->TryPlaceBackpackAtIslandCursor(MiniRoomTarget, 0, Reason));
+	TestTrue(TEXT("异色同功能垂直相邻"), Island->TryPlaceCard(2, FIntVector(0, 0, 1), Reason));
 	TestTrue(TEXT("撤回最后一张"), Island->TryReturnLastCard(Reason));
-	FCastleBuildingDescriptor Returned;
-	TestTrue(TEXT("撤回保留完整牌面"), Backpack.TryGetItemAt(1, Returned) && IsSameGambleCard(Returned, BlueOne));
+	TestEqual(TEXT("撤回保留完整蓝房牌面"), Backpack.CountMatchingCards(BlueOne), int64{1});
 	TestFalse(TEXT("拦截复制张数溢出"), Island->MiniBoard.CanSettle(MAX_int32, Reason));
 
 	Island->EndPlay(EEndPlayReason::Destroyed);
 	TestEqual(TEXT("EndPlay 清空未下注暂存"), Island->MiniBoard.GetPlacements().Num(), 0);
 	TestEqual(TEXT("EndPlay 全量退回"), Backpack.GetItemCount(), int64{4});
-	TestTrue(TEXT("离岛退回第一张原牌"), Backpack.TryGetItemAt(2, Returned) && IsSameGambleCard(Returned, RedOne));
-	TestTrue(TEXT("离岛退回第二张原牌"), Backpack.TryGetItemAt(3, Returned) && IsSameGambleCard(Returned, RedTwo));
+	TestEqual(TEXT("离岛退回两张同款红房"), Backpack.CountMatchingCards(RedOne), int64{2});
 
 	const auto VerifyRoulette = [&](ECastleRouletteColor Bet, ECastleRouletteColor Result, int32 Expected)
 	{
@@ -553,15 +552,13 @@ public:
 		Target = AimDown(Room->GetComponentLocation(), Island->MiniLayerHeight);
 		if (!Test.TestTrue(TEXT("控制器准星命中已放房间顶面并定位上一层"),
 			Target.bValid && Target.AdjacentCell == MatchingCell + FIntVector(0, 0, 1))) { return true; }
-		const int64 OriginalCount = Backpack->GetItemCount();
+		const int64 OriginalCount = Backpack->CountMatchingCards(Card);
 		int32 SlotIndex = INDEX_NONE;
 		if (!Test.TestTrue(TEXT("添加同牌验证垂直叠放"), Backpack->TryAddItem(Card, SlotIndex, Reason)
 			&& Island->TryPlaceBackpackAtIslandCursor(Target, SlotIndex, Reason))) { return true; }
 		if (!PressKey(Controller->GetDemolishKey())) { return true; }
 		Test.TestFalse(TEXT("右键撤回从微缩棋盘移除叠放房间"), Island->MiniRooms.Contains(Target.AdjacentCell));
-		FCastleBuildingDescriptor Returned;
-		Test.TestTrue(TEXT("撤回叠放房间后原卡还回手牌"),
-			Backpack->TryGetItemAt(OriginalCount, Returned) && IsSameGambleCard(Returned, Card));
+		Test.TestEqual(TEXT("撤回叠放房间后原卡还回手牌"), Backpack->CountMatchingCards(Card), OriginalCount + 1);
 		const FVector RouletteCenter = Island->Roulette->GetComponentLocation();
 		FHitResult Hit;
 		const FCollisionQueryParams Query(SCENE_QUERY_STAT(CastleGambleAcceptanceAutomation), false, Controller->GetPawn());

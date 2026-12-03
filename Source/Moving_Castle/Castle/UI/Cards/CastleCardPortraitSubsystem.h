@@ -62,11 +62,8 @@ public:
 	UCastleCardPortrait* RequestPortrait(const FCastleBuildingDescriptor& Descriptor, const ACastleBoard* Board,
 		FText& OutFailureReason);
 
-	/** 商店显式声明可见性；收起时停止相机，缓存的静止图可在再次打开时复用。 */
-	void SetShopVisible(UObject* Shop, bool bVisible);
-
-	/** 独立卡只在挂载期间驱动它自己的拍摄请求，关闭时不会继续处理商店的积压请求。 */
-	void SetStandalonePortraitVisible(UObject* Consumer, UCastleCardPortrait* Portrait, bool bVisible);
+	/** 仅已挂载的卡牌驱动对应的摄影请求。脱离视口后保留静止缓存，停止动态摄影。 */
+	void SetCardPortraitVisible(UObject* Consumer, UCastleCardPortrait* Portrait, bool bVisible);
 
 	/** 当前持牌者独占动态纹理。变更倾角只排队，不在输入事件里阻塞渲染。 */
 	void SetDynamicView(UObject* Consumer, UCastleCardPortrait* Portrait, const FVector2D& Tilt);
@@ -121,8 +118,7 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UCastleCardPortrait> DynamicPortrait;
 
-	TWeakObjectPtr<UObject> VisibleShop;
-	TMap<TWeakObjectPtr<UObject>, TWeakObjectPtr<UCastleCardPortrait>> VisibleStandalonePortraits;
+	TMap<TWeakObjectPtr<UObject>, TWeakObjectPtr<UCastleCardPortrait>> VisibleCardPortraits;
 	TWeakObjectPtr<UObject> DynamicConsumer;
 	FVector2D DynamicTilt = FVector2D::ZeroVector;
 	FText DynamicFailure;

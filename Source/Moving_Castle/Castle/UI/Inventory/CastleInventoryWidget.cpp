@@ -45,6 +45,8 @@ bool UCastleInventoryWidget::OpenInventory(UCastleBackpackComponent* InBackpack,
 	Session = NewObject<UCastleInventorySession>(this);
 	if (!Session->Open(InBackpack, OutReason)) { return false; }
 	Backpack = InBackpack;
+	// 右键拖动留给槽位逐格分牌，存储区仍通过滚轮和滚动条浏览。
+	StorageScroll->SetAllowRightClickDragScrolling(false);
 	SetIsFocusable(true);
 	CloseButton->OnClicked.AddUniqueDynamic(this, &UCastleInventoryWidget::ClickClose);
 	Backpack->OnBackpackChanged.AddUniqueDynamic(this, &UCastleInventoryWidget::RefreshInventory);
@@ -58,7 +60,7 @@ bool UCastleInventoryWidget::CloseInventory(FText& OutReason)
 {
 	if (!IsInventoryOpen()) { return true; }
 	// 自然关闭与外部模态都走同一归还入口。失败时保留会话和可见错误。
-	if (!Session->Close(OutReason)) { return false; }
+	if (!Session->CloseAndReturnCursor(OutReason)) { return false; }
 	Backpack->OnBackpackChanged.RemoveDynamic(this, &UCastleInventoryWidget::RefreshInventory);
 	Backpack = nullptr;
 	Session = nullptr;
@@ -128,7 +130,7 @@ void UCastleInventoryWidget::RefreshInventory()
 {
 	if (!Backpack) { return; }
 	const auto& State = Backpack->GetInventory();
-	if (!BuildSlots(State) || !UpdatePresentation(State, Session->GetCursor()))
+	if (!BuildSlots(State) || !UpdatePresentation(State, Session->GetCursorStack()))
 	{
 		StatusText->SetText(INVTEXT("库存已更新，背包槽位显示失败"));
 	}
@@ -162,7 +164,7 @@ void UCastleInventoryWidget::PositionFloating(const FGeometry& Geometry, const F
 void UCastleInventoryWidget::ShowHovered(UCastleInventorySlotWidget* Hovered)
 {
 	const auto* Stack = Hovered ? Backpack->GetInventory().Find(Hovered->GetAddress()) : nullptr;
-	if (Stack && !Stack->IsEmpty() && Session->GetCursor().IsEmpty())
+	if (Stack && !Stack->IsEmpty() && Session->GetCursorStack().IsEmpty())
 	{
 		CardDetail->ShowCardDetail(Stack->Descriptor, Backpack->CountMatchingCards(Stack->Descriptor));
 	}
@@ -191,7 +193,7 @@ FReply UCastleInventoryWidget::NativeOnKeyDown(const FGeometry& Geometry, const 
 		if (auto* Widget = HitSlot(LastPointer); Widget && !Event.IsRepeat() && !Session->HasDrag())
 		{
 			FText Reason;
-			ReportInteraction(Session->SwapHotbar(Widget->GetAddress(), Index, Reason), Reason);
+			ReportInteraction(Session->HandleHotbarSwapKey(Widget->GetAddress(), Index, Reason), Reason);
 			ShowHovered(Widget);
 		}
 		return FReply::Handled();
@@ -215,12 +217,12 @@ FReply UCastleInventoryWidget::NativeOnMouseButtonDown(const FGeometry& Geometry
 		const auto* Stack = Backpack->GetInventory().Find(Address);
 		ShiftClickIdentity = Stack ? Stack->Descriptor : FCastleBuildingDescriptor{};
 		ShiftClickAddress = Address;
-		ReportInteraction(Session->QuickMove(Address, false, Reason), Reason);
+		ReportInteraction(Session->HandleShiftLeftClick(Address, Reason), Reason);
 		ShowHovered(Widget);
 		return FReply::Handled();
 	}
 	ShiftClickIdentity = {};
-	const bool bStarted = Session->BeginDrag(Address, Button == EKeys::RightMouseButton, Reason);
+	const bool bStarted = Session->BeginDragDistribute(Button == EKeys::RightMouseButton, Address, Reason);
 	ReportInteraction(bStarted, Reason);
 	if (!bStarted) { return FReply::Handled(); }
 	HeldButton = Button;
@@ -236,11 +238,11 @@ FReply UCastleInventoryWidget::NativeOnMouseButtonDoubleClick(const FGeometry& G
 	if (Event.IsShiftDown() && (Widget || ShiftClickIdentity.Definition))
 	{
 		const auto* Original = Address == ShiftClickAddress && ShiftClickIdentity.Definition ? &ShiftClickIdentity : nullptr;
-		ReportInteraction(Session->QuickMove(Address, true, Reason, Original), Reason);
+		ReportInteraction(Session->HandleDoubleClick(Address, true, Reason, Original), Reason);
 	}
 	else if (Widget)
 	{
-		ReportInteraction(Session->Collect(Address, Reason), Reason);
+		ReportInteraction(Session->HandleDoubleClick(Address, false, Reason), Reason);
 	}
 	ShowHovered(Widget);
 	return FReply::Handled();
@@ -252,7 +254,7 @@ FReply UCastleInventoryWidget::NativeOnMouseButtonUp(const FGeometry& Geometry, 
 	{
 		FText Reason;
 		HeldButton = EKeys::Invalid;
-		ReportInteraction(Session->ReleaseDrag(Reason), Reason);
+		ReportInteraction(Session->CommitDragDistribute(Reason), Reason);
 		RefreshInventory();
 		ShowHovered(HitSlot(Event.GetScreenSpacePosition()));
 		return FReply::Handled().ReleaseMouseCapture();
@@ -262,12 +264,13 @@ FReply UCastleInventoryWidget::NativeOnMouseButtonUp(const FGeometry& Geometry, 
 
 FReply UCastleInventoryWidget::NativeOnMouseMove(const FGeometry& Geometry, const FPointerEvent& Event)
 {
+	if (!Session) { return FReply::Unhandled(); }
 	LastPointer = Event.GetScreenSpacePosition();
 	PositionFloating(Geometry, LastPointer);
 	auto* Widget = HitSlot(LastPointer);
 	if (Session->HasDrag() && Widget)
 	{
-		Session->VisitDragSlot(Widget->GetAddress());
+		Session->AddDragDistributeSlot(Widget->GetAddress());
 		FCastleInventoryState Preview;
 		FCastleInventorySlot PreviewCursor;
 		FText Reason;
@@ -282,7 +285,7 @@ void UCastleInventoryWidget::NativeOnMouseCaptureLost(const FCaptureLostEvent& E
 {
 	if (Session && Session->HasDrag())
 	{
-		Session->CancelDrag();
+		Session->CancelDragDistribute();
 		HeldButton = EKeys::Invalid;
 		RefreshInventory();
 	}
