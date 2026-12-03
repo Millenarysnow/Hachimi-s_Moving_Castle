@@ -1,5 +1,6 @@
 """在受管 UE Editor 中创建并配置玩法核心引用链资产（纯数据蓝图与 DataAsset，零蓝图逻辑节点）。"""
 from collections import deque
+from pathlib import Path
 import unreal
 
 
@@ -81,8 +82,8 @@ def configure_runtime_assets_data_asset():
     return da
 
 
-def configure_controller_and_gamemode(runtime_assets):
-    """创建纯数据蓝图 BP_CastlePlayerController 与 BP_CastleGameMode，串起控制器 HUD 与全局资产表。"""
+def configure_player_controller():
+    """保存当前控制器类的四个原生界面引用并清除废弃临时栏序列化依赖。"""
     pc_bp, _pc_class, pc_cdo = create_or_load_pure_blueprint(
         "/Game/MovingCastle/BP",
         "BP_CastlePlayerController",
@@ -90,11 +91,15 @@ def configure_controller_and_gamemode(runtime_assets):
     )
     pc_cdo.set_editor_property("control_settings_class", load_class_strict("/Game/MovingCastle/UI/Common/WBP_ControlSettings.WBP_ControlSettings_C"))
     pc_cdo.set_editor_property("building_demolish_menu_class", load_class_strict("/Game/MovingCastle/UI/Common/WBP_BuildingDemolishMenu.WBP_BuildingDemolishMenu_C"))
-    pc_cdo.set_editor_property("temp_build_bar_widget_class", load_class_strict("/Game/MovingCastle/UI/Items/WBP_TempBuildBar.WBP_TempBuildBar_C"))
     pc_cdo.set_editor_property("badge_bar_widget_class", load_class_strict("/Game/MovingCastle/UI/Items/WBP_BadgeBar.WBP_BadgeBar_C"))
     pc_cdo.set_editor_property("badge_replace_modal_widget_class", load_class_strict("/Game/MovingCastle/UI/Items/WBP_BadgeReplaceModal.WBP_BadgeReplaceModal_C"))
     pc_class = compile_and_save_blueprint(pc_bp, "BP_CastlePlayerController")
+    return pc_class
 
+
+def configure_controller_and_gamemode(runtime_assets):
+    """记录纯数据控制器与全局资产表的强类型引用。"""
+    pc_class = configure_player_controller()
     gm_bp, _gm_class, gm_cdo = create_or_load_pure_blueprint(
         "/Game/MovingCastle/BP",
         "BP_CastleGameMode",
@@ -250,7 +255,6 @@ def verify_reference_graph():
         "/Game/MovingCastle/Data/Director/DA_DirectorConfig",
         "/Game/MovingCastle/UI/Director/WBP_DirectorHUD",
         "/Game/MovingCastle/Data/DA_CastleCombat",
-        "/Game/MovingCastle/UI/Items/WBP_TempBuildBar",
         "/Game/MovingCastle/UI/Items/WBP_BadgeBar",
         "/Game/MovingCastle/UI/Items/WBP_BadgeReplaceModal",
         "/Game/MovingCastle/UI/Common/WBP_ControlSettings",
@@ -276,6 +280,121 @@ def verify_reference_graph():
     unreal.log(f"三张正式地图原生引用图总计触达 /Game/ 包数={len(visited)}，其中 Data/Items={items_count}")
     require(not missing, f"以下资产未进入正式地图原生引用链: {missing}")
     unreal.log("引用链全量核验通过：所有预期运行时资产均已可从正式地图原生引用图触达。")
+
+
+def verify_gacha_inventory_chain():
+    """跟踪 MainMap 的包依赖，再检查原生 HUD CDO 自带的强引用与子控件依赖。"""
+    registry = unreal.AssetRegistryHelpers.get_asset_registry()
+    opts = unreal.AssetRegistryDependencyOptions(include_soft_package_references=False,
+        include_hard_package_references=True, include_searchable_names=False,
+        include_soft_management_references=False, include_hard_management_references=False)
+    roots = ["/Game/MovingCastle/Maps/MainMap"]
+    visited = set(roots)
+
+    def walk(packages):
+        queue = deque(packages)
+        while queue:
+            package = queue.popleft()
+            for dep in registry.get_dependencies(package, opts) or []:
+                dep = str(dep)
+                if dep.startswith("/Game/") and dep not in visited:
+                    visited.add(dep)
+                    queue.append(dep)
+
+    walk(roots)
+    gm_package = "/Game/MovingCastle/BP/BP_CastleGameMode"
+    require(gm_package in visited, "MainMap 未强引用 BP_CastleGameMode")
+    gm = unreal.get_default_object(load_class_strict(gm_package + ".BP_CastleGameMode_C"))
+    hud_class = require(gm.get_editor_property("hud_class"), "BP_CastleGameMode 缺少城堡 HUD")
+    require(hud_class.get_path_name() == "/Script/Moving_Castle.CastleHUD", "正式 GameMode 使用了其他 HUD")
+    hud = unreal.get_default_object(hud_class)
+    roots = []
+    for prop, expected in {
+        "gacha_widget_class": "/Game/MovingCastle/UI/Gacha/WBP_RoomGacha",
+        "inventory_widget_class": "/Game/MovingCastle/UI/Inventory/WBP_Inventory",
+        "build_bar_widget_class": "/Game/MovingCastle/UI/BuildBar/WBP_BuildBar",
+    }.items():
+        cls = require(hud.get_editor_property(prop), f"原生 HUD CDO 未绑定 {prop}")
+        require(cls.get_path_name().split(".")[0] == expected, f"{prop} 引用了其他蓝图类")
+        roots.append(expected)
+    visited.update(roots)
+    walk(roots)
+    required = {
+        "/Game/MovingCastle/UI/Inventory/WBP_InventorySlot",
+        "/Game/MovingCastle/UI/Cards/WBP_CardDetail",
+        "/Game/MovingCastle/UI/BuildBar/WBP_BuildBarSlot",
+        "/Game/MovingCastle/UI/Director/WBP_DirectorHUD",
+    }
+    for asset in registry.get_assets_by_path("/Game/MovingCastle/Data/Items/Badges", recursive=False):
+        if str(asset.asset_name).startswith("DA_Badge_"):
+            required.add(str(asset.package_name))
+    require(required <= visited, f"Cook 强引用缺失：{sorted(required - visited)}")
+    for package in sorted(required | set(roots)):
+        asset = require(registry.get_assets_by_package_name(package), f"引用目标没有资产：{package}")
+        require(all(str(row.asset_class_path.asset_name) != "ObjectRedirector" for row in asset),
+                f"目标包仍含重定向器：{package}")
+        unreal.log(f"Cook 引用通过：{package}")
+    return sorted(required | set(roots))
+
+
+def remove_obsolete_gacha_inventory_assets(previously_deleted=()):
+    """重新扫描后逐个核对零引用，再以持久化包记录删除结果。"""
+    registry = unreal.AssetRegistryHelpers.get_asset_registry()
+    packages = [
+        "/Game/MovingCastle/UI/Items/WBP_TempBuildBar",
+        "/Game/MovingCastle/UI/Shop/WBP_RoomShop",
+        "/Game/MovingCastle/UI/Shop/WBP_ShopOfferSlot",
+        "/Game/MovingCastle/UI/Shop/WBP_ShopBenchSlot",
+        "/Game/MovingCastle/UI/Shop/WBP_ShopCardDetail",
+        "/Game/MovingCastle/UI/BuildBar/T_BuildBarAtlas",
+    ]
+    for folder, prefix in (
+        ("/Game/MovingCastle/UI/Shop/Textures", "T_Shop_"),
+        ("/Game/MovingCastle/UI/BuildBar/Icons", "T_BuildBarIcon_"),
+    ):
+        packages.extend(str(asset.package_name) for asset in registry.get_assets_by_path(folder, recursive=False)
+                        if str(asset.asset_name).startswith(prefix))
+    # 先移除上游窗口，再检查它原先引用的槽位和贴图。这些包之间也不得忽略引用。
+    opts = unreal.AssetRegistryDependencyOptions(include_soft_package_references=True,
+        include_hard_package_references=True, include_searchable_names=True,
+        include_soft_management_references=True, include_hard_management_references=True)
+    content = Path(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir())).resolve()
+    deleted = list(previously_deleted)
+
+    def package_file(package):
+        require(package.startswith("/Game/MovingCastle/"), f"拒绝删除项目目录之外的包：{package}")
+        result = (content / (package.removeprefix("/Game/") + ".uasset")).resolve()
+        require(result.is_relative_to(content), f"包路径越出 Content：{result}")
+        return result
+
+    for package in previously_deleted:
+        require(package in packages and not package_file(package).exists(), f"此前清理的包仍存在：{package}")
+    for package in packages:
+        if package in previously_deleted:
+            unreal.log(f"已复核此前完成删除的包：{package}")
+            continue
+        require(registry.get_assets_by_package_name(package), f"待清理包不在 AssetRegistry：{package}")
+        refs = []
+        for ref in registry.get_referencers(package, opts) or []:
+            ref = str(ref)
+            if ref == package:
+                continue
+            if ref in deleted:
+                # 磁盘删除后的同帧注册表仍可报告入边，逐一确认来源包已不存在。
+                require(not package_file(ref).exists(), f"已清理的引用来源重新出现：{ref}")
+                unreal.log(f"已删除的引用来源 {ref} 仍处于 AssetRegistry 更新队列。")
+            else:
+                refs.append(ref)
+        require(not refs, f"禁止删除仍被引用的资产 {package}：{refs}")
+        unreal.log(f"AssetRegistry 零现存引用：{package}")
+        path = package_file(package)
+        require(path.is_file(), f"待清理资产文件不存在：{path}")
+        # 旧 WBP 的 C++ 父类已经在前期删除，编辑器无法加载蓝图对象进行移除。
+        # 本清理只针对经过 AssetRegistry 预检的精确包文件，避免创建重定向器。
+        path.unlink()
+        require(not path.exists(), f"资产文件仍存在：{path}")
+        deleted.append(package)
+    return deleted
 
 
 def main():

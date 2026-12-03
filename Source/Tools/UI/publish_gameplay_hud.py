@@ -1,22 +1,10 @@
-"""在托管 Unreal Editor 的 Python 环境中导入 HUD 切图、发布纯表现 WBP。
-
-在 Unreal Python 控制台执行本文件前，通过环境变量 CASTLE_GAMEPLAY_HUD_ART
-设置同时包含 Hachimis_Gameplay_HUD_Progress 和 Hachimis_Monster_Progress_UI 的目录。
-也可以用 runpy.run_path 后调用 publish(目录)。不会保存地图或其他已修改资产。
-"""
-
-import json
-import os
-import struct
-from pathlib import Path
+"""在受管 Editor 中用已入库 HUDKit 发布抽卡、背包与建造栏 WBP。"""
 
 import unreal as ue
-
 
 UI = "/Game/MovingCastle/UI"
 KIT = f"{UI}/HUDKit"
 FONT = "/Game/MovingCastle/Fonts/MicrosoftYaHei_Font"
-BADGE = f"{UI}/Textures/T_UI_BadgeSlot"
 def srgb(red, green, blue):
     """设计稿给出的 sRGB 色值转换为 Slate 使用的线性色。"""
     return ue.LinearColor(*(((value / 255 + .055) / 1.055) ** 2.4 for value in (red, green, blue)), 1)
@@ -34,13 +22,7 @@ THUMBS = ("Thumb_Room", "Thumb_Archer", "Thumb_Cannon", "Thumb_Farm",
           "Thumb_Balloon", "Thumb_Hive", "Thumb_Shield")
 STATES = ("Button_Normal", "Button_Hover", "Button_Pressed", "Button_Active", "Button_Disabled")
 PRIMARY = ("Button_Primary", "Button_PrimaryHover", "Button_PrimaryPressed", *STATES[3:])
-MONSTER = {
-    "Monster_Panel": (160, 80, 16),
-    "Monster_IconPlate": (48, 48, 0),
-    "Monster_Skull": (32, 32, 0),
-    "Monster_Track": (160, 20, 6),
-    "Monster_Fill": (160, 15, 6),
-}
+
 
 
 def require(value, message):
@@ -53,50 +35,26 @@ def vector(x, y):
     return ue.Vector2D(x, y)
 
 
-def import_kit(art_directory):
-    """先检查所有文件名和 PNG 尺寸，再导入。素材不完整时不生成替代资源。"""
-    base = Path(art_directory)
-    kit = base / "Hachimis_Gameplay_HUD_Progress"
-    monsters = base / "Hachimis_Monster_Progress_UI"
-    with (kit / "assets/manifest.json").open("r", encoding="utf-8") as source:
-        manifest = json.load(source)
-    require(manifest["pngScale"] == 2 and len(manifest["parts"]) == 51, "HUD 素材清单需要 51 张 @2x 切图")
-    layouts = json.loads((kit / "layout.json").read_text(encoding="utf-8"))["modes"]
-    parts = {name: (info["width"], info["height"], info.get("slice", 0))
-             for name, info in manifest["parts"].items()}
-    directories = [(kit / "assets/png", parts), (monsters / "assets/png", MONSTER)]
-    tasks = []
-    for directory, source_parts in directories:
-        require({path.stem for path in directory.glob("*.png")} == set(source_parts),
-                f"{directory} 的 PNG 项目与清单不符")
-        for name, (width, height, _) in source_parts.items():
-            path = directory / f"{name}.png"
-            with path.open("rb") as image:
-                header = image.read(24)
-            require(header[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", header[16:24]) == (width * 2, height * 2),
-                    f"{path} 的 @2x 尺寸无效")
-            task = ue.AssetImportTask()
-            task.filename = str(path)
-            task.destination_path = KIT
-            task.destination_name = name
-            task.automated = True
-            task.replace_existing = True
-            task.save = False
-            tasks.append(task)
-    ue.AssetToolsHelpers.get_asset_tools().import_asset_tasks(tasks)
-    textures = {}
-    for task in tasks:
-        name = task.destination_name
-        texture = require(ue.load_asset(f"{KIT}/{name}"), f"{name} 导入失败")
-        require(isinstance(texture, ue.Texture2D), f"{name} 必须为 Texture2D")
-        texture.set_editor_property("lod_group", ue.TextureGroup.TEXTUREGROUP_UI)
-        texture.set_editor_property("compression_settings", ue.TextureCompressionSettings.TC_EDITOR_ICON)
-        texture.set_editor_property("srgb", True)
-        texture.set_editor_property("mip_gen_settings", ue.TextureMipGenSettings.TMGS_NO_MIPMAPS)
-        texture.set_editor_property("never_stream", True)
-        require(ue.EditorAssetLibrary.save_loaded_asset(texture, False), f"{name} 保存失败")
+def load_kit():
+    """严格加载已入库切图。逻辑尺寸沿用素材 @2x 比例，九宫格沿用既有边距。"""
+    names = set((*FRAMES, *THUMBS, *STATES, *PRIMARY, "Panel_Ink", "Panel_Tray",
+                 "Panel_Paper", "Card_Empty", "Card_Selected", "Coin", "Icon_shop", "Icon_close", "Icon_peek"))
+    textures, parts = {}, {}
+    for name in sorted(names):
+        path = f"{KIT}/{name}"
+        texture = require(ue.load_asset(path), f"缺少 HUDKit 切图 {path}")
+        require(isinstance(texture, ue.Texture2D), f"{path} 必须为 Texture2D")
+        width, height = texture.blueprint_get_size_x(), texture.blueprint_get_size_y()
+        require(width > 0 and height > 0 and width % 2 == 0 and height % 2 == 0,
+                f"{path} 的 @2x 尺寸无效：{width}×{height}")
+        border = 16 if name in ("Panel_Ink", "Panel_Tray", "Panel_Paper") else 0
+        if name in STATES or name in PRIMARY:
+            border = 12
+        # 设计器验证采用原始逻辑尺寸，裁边后尺寸不同的按钮共用同一份九宫格定义。
+        logical_size = (88, 54) if border == 12 else (160, 80) if border == 16 else (width // 2, height // 2)
+        parts[name] = (*logical_size, border)
         textures[name] = texture
-    return textures, {**parts, **MONSTER}, layouts
+    return textures, parts
 
 
 class Designer:
@@ -106,7 +64,7 @@ class Designer:
         self.textures = textures
         self.parts = parts
         self.font = require(ue.load_asset(FONT), f"缺少字体 {FONT}")
-        self.library = ue.CastleShopWBPBuilderLibrary
+        self.library = ue.CastleUIWBPBuilderLibrary
         self.blueprint = None
 
     def begin(self, path, native_parent=None):
@@ -185,57 +143,15 @@ def place(d, kind, name, parent, rect, visibility=CHILDREN):
                  visibility=visibility)
 
 
-def progress(d, monster):
-    """按素材定义放置两张独立笔刷。填充由 Slate Mask 裁切原宽。"""
-    suffix = "Monster" if monster else "Health"
-    d.begin(f"Common/WBP_{suffix}Progress", ue.CastleClippedProgressBarWidget.static_class())
-    root = d.panel("ProgressRoot", None)
-    if monster:
-        d.image("Panel", "Monster_Panel", root, (0, 0, 516, 72))
-        d.image("IconPlate", "Monster_IconPlate", root, (14, 11, 48, 48))
-        d.image("Skull", "Monster_Skull", root, (22, 19, 32, 32))
-        label_box, track_box, fill_box = (74, 11, 426, 24), (74, 39, 426, 20), (77, 41, 420, 15)
-    else:
-        d.image("Panel", "Panel_Ink", root, (0, 0, 533, 66.5))
-        label_box, track_box, fill_box = (15, 9, 503, 24), (15, 34, 503, 20), (18, 36, 497, 15)
-    d.text("Label", root, label_box, 15, "敌人击退" if monster else "主塔生命")
-    d.text("Readout", root, label_box, 19, color=GOLD, justify=ue.TextJustify.RIGHT)
-    d.image("Track", f"{suffix}_Track", root, track_box)
-    fill = d.add(ue.ProgressBar, "Fill", root, fill_box)
-    d.library.configure_clipped_fill(fill, d.textures[f"{suffix}_Fill"], vector(160, 15),
-                                     ue.Margin(6 / 160, 6 / 15, 6 / 160, 6 / 15))
-    return d.finish()
-
-
-def icon_button(d, name, label, icons=(), speeds=(), primary=False):
-    d.begin(f"Common/WBP_Btn_{name}")
-    root = d.panel("ButtonRoot", None)
-    d.pictures("BackgroundStates", PRIMARY if primary else STATES, root, (0, 0, 50, 44))
-    if speeds:
-        content = d.add(ue.WidgetSwitcher, "IconStates", root, (0, 10, 50, 26))
-        for index, speed in enumerate(speeds):
-            d.text(f"Speed{index}", content, None, 18, speed, justify=ue.TextJustify.CENTER)
-    else:
-        d.pictures("IconStates", icons, root, (10, 7, 30, 30))
-    d.button("ActionButton", root, (0, 0, 50, 44)).set_tool_tip_text(label)
-    return d.finish()
-
-
 def director(d, layouts):
-    health = progress(d, False)
-    enemy = progress(d, True)
-    controls = {
-        "Guide": icon_button(d, "Guide", "操作手册", ("Icon_guide",)),
-        "Settings": icon_button(d, "Settings", "设置", ("Icon_settings",)),
-        "MainMenu": icon_button(d, "MainMenu", "主菜单", ("Icon_menu",)),
-        "Undo": icon_button(d, "Undo", "撤回", ("Icon_undo",)),
-        "Redo": icon_button(d, "Redo", "重做", ("Icon_redo",)),
-        "Shop": icon_button(d, "Shop", "房间商店", ("Icon_shop",), primary=True),
-        "Delete": icon_button(d, "Delete", "清空路径", ("Icon_delete",)),
-        "Pause": icon_button(d, "Pause", "暂停或继续", ("Icon_pause", "Icon_resume")),
-        "Speed": icon_button(d, "Speed", "切换战斗倍速", speeds=("1×", "2×")),
-        "Retry": icon_button(d, "Retry", "重试", ("Icon_retry",)),
-    }
+    def common(name):
+        path = f"{UI}/Common/WBP_{name}.WBP_{name}_C"
+        return require(ue.load_class(None, path), f"导演 HUD 缺少既有控件 {path}")
+
+    health = common("HealthProgress")
+    enemy = common("MonsterProgress")
+    controls = {name: common("Btn_" + name) for name in
+                ("Guide", "Settings", "MainMenu", "Undo", "Redo", "Delete", "Pause", "Speed", "Retry", "Shop")}
     rects = layouts["build"]
     d.begin("Director/WBP_DirectorHUD")
     root = d.panel("HUDRoot", None)
@@ -267,51 +183,32 @@ def director(d, layouts):
     d.finish()
 
 
-def economy_and_badges(d, layouts):
-    d.begin("Economy/WBP_EconomyHUD")
-    root = d.panel("EconomyRoot", None)
-    rect = layouts["build"][".wallet"]
-    wallet = place(d, ue.CanvasPanel, "Wallet", root, rect, PASS)
-    d.image("WalletPanel", "Panel_Ink", wallet, (0, 0, 148, 67.6))
-    d.image("CoinIcon", "Coin", wallet, (12, 14, 40, 40))
-    d.text("GoldText", wallet, (59, 17, 81, 35), 24)
-    d.finish()
-
-    # 视口槽提供左偏移 24 和纵向锚点 12%。设计器只给出 292×47 单行内容。
-    d.begin("Items/WBP_BadgeBar")
-    row = d.add(ue.HorizontalBox, "BadgeSlots", visibility=CHILDREN)
-    badge = require(ue.load_asset(BADGE), f"缺少原六边形徽章底框 {BADGE}")
-    for index in range(6):
-        overlay = d.add(ue.Overlay, f"Badge{index + 1:02}", row, visibility=CHILDREN)
-        if index:
-            overlay.slot.set_padding(ue.Margin(2, 0, 0, 0))
-        frame = d.add(ue.Image, f"BadgeFrame{index + 1:02}", overlay)
-        d.library.configure_image_brush(frame, badge, vector(47, 47), False, ue.Margin(), WHITE)
-        icon = d.add(ue.Image, f"BadgeIcon{index + 1:02}", overlay, visibility=ue.SlateVisibility.HIDDEN)
-        icon.slot.set_horizontal_alignment(ue.HorizontalAlignment.H_ALIGN_CENTER)
-        icon.slot.set_vertical_alignment(ue.VerticalAlignment.V_ALIGN_CENTER)
-        # 动态徽章图标由 C++ 订阅装配，WBP 只定义图标的尺寸和顺序。
-        d.library.configure_image_brush(icon, None, vector(30, 30), False, ue.Margin(), WHITE)
-    d.finish()
+def design_rect(x, y, width, height, anchor, alignment):
+    """将现有 HUD 的边距与视口锚点转换成统一布局描述。"""
+    return dict(x=x, y=y, width=width, height=height, anchor=anchor, alignment=alignment)
 
 
-def inventory(d, layouts):
-    """建造栏显示 10 张等宽卡位，快捷键属于栏位且独立于卡牌数字。"""
-    d.begin("BuildBar/WBP_BuildBarSlot")
+def card_slot(d, path, native, slot_width=74, slot_height=104):
+    """快捷栏与储物格共用玩法色、缩略图、选框和右下角数量。"""
+    d.begin(path, native.static_class())
     root = d.panel("CardRoot", None)
-    d.pictures("CardFrames", FRAMES, root, (0, 0, 74, 104))
-    d.image("EmptyFrame", "Card_Empty", root, (0, 0, 74, 104))
-    # 缩略图上移 4 个逻辑像素，给下方的数字和等级留出独立的行距。
-    d.pictures("CardThumbs", THUMBS, root, (5, 15, 64, 56))
-    d.text("CardStats", root, (3, 77, 68, 24), 15, color=WARM, justify=ue.TextJustify.CENTER)
-    d.image("SelectedFrame", "Card_Selected", root, (0, 0, 74, 104))
-    card = d.finish()
+    d.pictures("CardFrames", FRAMES, root, (0, 0, slot_width, slot_height))
+    d.image("EmptyFrame", "Card_Empty", root, (0, 0, slot_width, slot_height))
+    d.pictures("CardThumbs", THUMBS, root, (5, 15, slot_width - 10, 56))
+    d.text("CardStats", root, (3, 77, slot_width - 6, 24), 15, justify=ue.TextJustify.CENTER)
+    d.image("SelectedFrame", "Card_Selected", root, (0, 0, slot_width, slot_height))
+    d.text("StackCountText", root, (5, 5, slot_width - 10, 18), 11, color=GOLD,
+           justify=ue.TextJustify.RIGHT)
+    return d.finish()
 
-    d.begin("BuildBar/WBP_BuildBar")
+
+def build_bar(d):
+    card = card_slot(d, "BuildBar/WBP_BuildBarSlot", ue.CastleBuildBarSlotWidget)
+    d.begin("BuildBar/WBP_BuildBar", ue.CastleBuildBarWidget.static_class())
     root = d.panel("BuildBarRoot", None)
-    deck = place(d, ue.CanvasPanel, "Deck", root, layouts["build"]["#deck"])
+    deck = d.panel("Deck", root, (0, -18, 866, 185.9), anchor=(.5, 1), align=(.5, 1))
     d.image("DeckPanel", "Panel_Tray", deck, (0, 0, 866, 185.9))
-    d.text("BuildBarStatus", deck, (21, 16, 824, 29), 17, color=WARM, justify=ue.TextJustify.CENTER)
+    d.text("BuildBarStatus", deck, (21, 16, 824, 29), 17, justify=ue.TextJustify.CENTER)
     for index in range(10):
         x = 22 + 83 * index
         d.add(card, f"Slot{index + 1:02}", deck, (x, 49, 74, 104), visibility=ue.SlateVisibility.VISIBLE)
@@ -320,157 +217,109 @@ def inventory(d, layouts):
     d.finish()
 
 
-def offer_slot(d):
-    """保留原生 3D 卡所需的 162×226 宿主，整卡等比适配新卡座。"""
-    d.begin("Shop/WBP_ShopOfferSlot")
-    root = d.panel("OfferRoot", None)
-    d.pictures("CardFrames", FRAMES, root, (0, 0, 136, 162))
-    accent = d.add(ue.Image, "ColorAccentBar", root, (13, 9, 110, 4))
-    d.library.configure_image_brush(accent, None, vector(110, 4), False, ue.Margin(), WHITE)
-    # 等比宿主在 96×120 画幅中的宽度为 86.02。内衬覆盖整个取景区，倾斜后仍与彩框分层。
-    inset = d.add(ue.Image, "PortraitInset", root, (23, 13, 90, 120))
-    d.library.configure_image_brush(inset, None, vector(90, 120), False, ue.Margin(), srgb(25, 40, 42))
-    scale = d.add(ue.ScaleBox, "PortraitScale", root, (20, 13, 96, 120), visibility=CHILDREN)
-    scale.set_stretch(ue.Stretch.SCALE_TO_FIT)
-    hold = d.add(ue.SizeBox, "CardHost", scale, visibility=CHILDREN)
-    hold.set_width_override(162)
-    hold.set_height_override(226)
-
-    sold = d.add(ue.Overlay, "SoldOverlay", root, (0, 0, 136, 162))
-    sold_image = d.image("SoldBanner", "Card_Sold", sold)
-    sold_image.slot.set_horizontal_alignment(ue.HorizontalAlignment.H_ALIGN_FILL)
-    sold_image.slot.set_vertical_alignment(ue.VerticalAlignment.V_ALIGN_FILL)
-    sold_text = d.text("SoldText", sold, None, 16, "已售罄", justify=ue.TextJustify.CENTER)
-    sold_text.slot.set_horizontal_alignment(ue.HorizontalAlignment.H_ALIGN_CENTER)
-    sold_text.slot.set_vertical_alignment(ue.VerticalAlignment.V_ALIGN_CENTER)
-    hint = d.add(ue.Border, "MergeHintBadge", root, (52, 14, 79, 22))
-    hint.set_brush_color(ue.LinearColor(.06, .12, .11, .92))
-    hint.set_padding(ue.Margin(4, 0, 4, 0))
-    d.text("MergeHintText", hint, None, 12, color=GOLD, justify=ue.TextJustify.CENTER)
-    d.pictures("PriceButtonBg", ("Button_Normal", "Button_Pressed", "Button_Disabled"), root, (4, 131, 128, 26))
-    d.text("HotkeyText", root, (12, 133, 21, 22), 14, color=MUTED)
-    d.image("CoinIcon", "Coin", root, (41, 134, 19, 19))
-    d.text("PriceText", root, (63, 133, 61, 22), 14, color=GOLD)
-    d.button("PriceButton", root, (4, 131, 128, 26))
-    return d.finish()
-
-
-def bench_slot(d):
-    """备战席的空牌、缩略图、数字和售价分层，槽位自身接收鼠标输入。"""
-    d.begin("Shop/WBP_ShopBenchSlot")
-    root = d.panel("BenchSlotRoot", None)
-    d.pictures("CardFrames", FRAMES, root, (0, 0, 38, 57))
-    d.image("SlotEmptyBg", "Card_Empty", root, (0, 0, 38, 57))
-    d.pictures("CardThumbs", THUMBS, root, (3, 11, 32, 28))
-    d.text("HotkeyText", root, (4, 0, 11, 13), 10, color=WARM)
-    d.text("CardBadgeText", root, (12, 1, 25, 12), 8, color=DARK, justify=ue.TextJustify.RIGHT)
-    d.text("SellPriceText", root, (2, 37, 34, 19), 13, color=GOLD, justify=ue.TextJustify.CENTER)
-    return d.finish()
-
-
-SHOP_DETAIL_HEIGHT = 264
-
-
-def shop_detail(d):
-    d.begin("Shop/WBP_ShopCardDetail")
+def card_detail(d):
+    d.begin("Cards/WBP_CardDetail", ue.CastleCardDetailWidget.static_class())
     root = d.panel("DetailRoot", None)
-    # 文本布局保持原高度，底板向下延伸 16 个逻辑像素以留出下边距。
-    d.image("PanelBg", "Panel_Paper", root, (0, 0, 254, SHOP_DETAIL_HEIGHT))
-    accent = d.add(ue.Image, "ColorAccent", root, (16, 12, 222, 4))
-    d.library.configure_image_brush(accent, None, vector(222, 4), False, ue.Margin(), WHITE)
-    d.text("BuildingNameText", root, (16, 20, 222, 27), 18, color=DARK)
-    d.text("CardIdentityText", root, (16, 49, 222, 22), 13, color=DARK)
-    body = d.text("MechanismText", root, (16, 71, 222, 104), 12, color=DARK)
-    body.set_auto_wrap_text(True)
-    hint = d.text("SynergyHintText", root, (16, 178, 222, 57), 11, color=DARK)
-    hint.set_auto_wrap_text(True)
+    d.image("PanelBg", "Panel_Paper", root, (0, 0, 320, 220))
+    accent = d.add(ue.Image, "ColorAccent", root, (16, 12, 288, 4))
+    d.library.configure_image_brush(accent, None, vector(288, 4), False, ue.Margin(), WHITE)
+    d.text("BuildingNameText", root, (16, 20, 288, 27), 18, color=DARK)
+    d.text("CardIdentityText", root, (16, 49, 288, 22), 13, color=DARK)
+    d.text("MechanismText", root, (16, 74, 288, 88), 13, color=DARK).set_auto_wrap_text(True)
+    d.text("SynergyHintText", root, (16, 165, 288, 42), 12, color=DARK).set_auto_wrap_text(True)
     return d.finish()
 
 
-def shop(d, layouts):
-    """厂内商品与背包继续由商店组件同步。设计器只定义可见层与命中区域。"""
-    offer, bench, detail = offer_slot(d), bench_slot(d), shop_detail(d)
-    d.begin("Shop/WBP_RoomShop")
-    root = d.panel("ShopRoot", None)
-    rects = layouts["shop"]
-    header = place(d, ue.CanvasPanel, "ShopHeader", root, rects[".shop-header"])
-    d.image("TopBarBg", "Panel_Ink", header, (0, 0, 1832, 68))
-    d.text("Title", header, (17, 22, 138, 29), 20, "房间商店")
-    d.image("TopCoinIcon", "Coin", header, (153, 17, 35, 35))
-    d.text("GoldValueText", header, (197, 22, 106, 30), 21, color=GOLD)
-    d.image("TopTowerIcon", "Icon_tower", header, (335, 16, 33, 33))
-    d.text("TowerRoomSummaryText", header, (380, 11, 275, 26), 17)
-    d.image("TowerExpTrack", "Health_Track", header, (380, 42, 218, 13))
-    tower_progress = d.add(ue.ProgressBar, "TowerExpBar", header, (383, 44, 212, 8))
-    d.library.configure_clipped_fill(tower_progress, d.textures["Monster_Fill"], vector(160, 15),
-                                    ue.Margin(6 / 160, 6 / 15, 6 / 160, 6 / 15))
-    d.text("WavePhaseText", header, (728, 22, 420, 30), 18, color=GOLD, justify=ue.TextJustify.CENTER)
-    d.image("FoilBackground", "Button_Normal", header, (1527, 11, 163, 46))
-    d.text("FoilLabel", header, (1531, 22, 155, 27), 15, justify=ue.TextJustify.CENTER)
-    d.button("FoilPreview", header, (1527, 11, 163, 46))
-    for name, icon, x, tooltip in (("PeekButton", "peek", 1704, "按住透视"),
-                                   ("TopCloseButton", "close", 1765, "关闭商店")):
-        d.image(name + "Bg", "Button_Normal", header, (x, 11, 52, 46))
-        d.image("PeekIcon" if icon == "peek" else "TopCloseIcon", f"Icon_{icon}", header, (x + 11, 19, 30, 30))
-        d.button(name, header, (x, 11, 52, 46)).set_tool_tip_text(tooltip)
+def put_button(d, name, parent, rect, text=None, label=None, icon=None, primary=False):
+    """绑定真实按钮并借用 HUDKit 背景；标签由运行时余额刷新。"""
+    x, y, width, height = rect
+    image = "Button_Primary" if primary else "Button_Normal"
+    d.image(name + "Bg", image, parent, rect)
+    if label:
+        d.text(label, parent, (x + 4, y + 12, width - 8, height - 12), 16, text or "",
+               color=DARK if primary else WARM, justify=ue.TextJustify.CENTER)
+    if icon:
+        key = "PeekIcon" if icon == "Icon_peek" else name + "Icon"
+        d.image(key, icon, parent, (x + (width - 26) / 2, y + (height - 26) / 2, 26, 26))
+    button = d.button(name, parent, rect)
+    if text:
+        button.set_tool_tip_text(text)
+    return button
 
-    detail_rect = {**rects["#shop-detail"], "height": SHOP_DETAIL_HEIGHT}
-    place(d, detail, "CardDetailPanel", root, detail_rect, PASS)
-    toast = d.add(ue.Border, "ToastContainer", root, (0, 121, 490, 42), anchor=(.5, 0), align=(.5, 0))
-    toast.set_padding(ue.Margin(8, 7, 8, 6))
-    toast.set_brush_color(ue.LinearColor(.038, .075, .066, .96))
-    d.text("StatusText", toast, None, 18, justify=ue.TextJustify.CENTER)
 
-    bench_root = place(d, ue.CanvasPanel, "BenchSection", root, rects[".bench"])
-    d.image("BenchBg", "Panel_Tray", bench_root, (0, 0, 417, 108.2))
-    d.text("BenchHeaderText", bench_root, (9, 7, 399, 25), 16, justify=ue.TextJustify.CENTER)
+def inventory(d, detail):
+    slot_class = card_slot(d, "Inventory/WBP_InventorySlot", ue.CastleInventorySlotWidget)
+    d.begin("Inventory/WBP_Inventory", ue.CastleInventoryWidget.static_class())
+    root = d.add(ue.CanvasPanel, "InventoryRoot", visibility=CHILDREN)
+    panel = d.panel("InventoryPanel", root, (0, 0, 936, 700), anchor=(.5, .5), align=(.5, .5))
+    d.image("Backdrop", "Panel_Ink", panel, (0, 0, 936, 700))
+    d.text("Title", panel, (36, 23, 370, 38), 25, "背包")
+    put_button(d, "CloseButton", panel, (850, 16, 53, 46), "关闭背包（Tab）", icon="Icon_close")
+    scroll = d.add(ue.ScrollBox, "StorageScroll", panel, (36, 72, 864, 448), visibility=ue.SlateVisibility.VISIBLE)
+    scroll.set_editor_property("clipping", ue.WidgetClipping.CLIP_TO_BOUNDS)
+    storage = d.add(ue.UniformGridPanel, "StorageGrid", scroll, visibility=CHILDREN)
+    storage.set_min_desired_slot_width(83)
+    storage.set_min_desired_slot_height(110)
+    storage.set_slot_padding(ue.Margin(4, 3, 4, 3))
+    d.image("HotbarTray", "Panel_Tray", panel, (26, 532, 884, 154))
+    d.text("StatusText", panel, (39, 528, 750, 23), 15, color=GOLD)
+    hotbar = d.add(ue.UniformGridPanel, "HotbarGrid", panel, (36, 551, 830, 108), visibility=CHILDREN)
+    hotbar.set_slot_padding(ue.Margin(4, 2, 4, 2))
     for index in range(10):
-        d.add(bench, f"BenchSlot{index + 1:02}", bench_root, (11 + 40 * index, 33, 38, 57), visibility=CHILDREN)
-
-    dock = place(d, ue.CanvasPanel, "DockSection", root, rects[".market"])
-    d.image("DockBg", "Panel_Tray", dock, (0, 0, 1220, 185.9))
-    d.image("LeftTowerIcon", "Icon_tower", dock, (19, 18, 25, 25))
-    d.text("TowerLevelText", dock, (49, 19, 135, 26), 14)
-    d.text("RoomLimitText", dock, (19, 52, 150, 25), 15)
-    d.pictures("RefreshBgStates", ("Button_Normal", "Button_Pressed"), dock, (13, 89, 168, 77))
-    d.image("RefreshIcon", "Icon_refresh", dock, (23, 102, 30, 30))
-    d.text("RefreshLabel", dock, (60, 102, 116, 25), 15)
-    d.text("RefreshCostText", dock, (61, 129, 105, 25), 14, color=GOLD)
-    d.button("RefreshButton", dock, (13, 89, 168, 77))
-    for index in range(6):
-        d.add(offer, f"OfferSlot{index + 1:02}", dock, (194 + 139 * index, 11, 136, 162), visibility=ue.SlateVisibility.VISIBLE)
-
-    drop = d.add(ue.Overlay, "SellDropOverlay", dock, (194, 11, 831, 162), visibility=ue.SlateVisibility.VISIBLE)
-    drop_body = d.panel("SellDropContent", drop)
-    drop_body.slot.set_horizontal_alignment(ue.HorizontalAlignment.H_ALIGN_FILL)
-    drop_body.slot.set_vertical_alignment(ue.VerticalAlignment.V_ALIGN_FILL)
-    d.image("SellDropBg", "Panel_Ink", drop_body, (0, 0, 831, 162))
-    d.image("SellDropIcon", "Icon_sell", drop_body, (396, 24, 39, 39))
-    d.text("SellDropTitleText", drop_body, (12, 70, 807, 34), 20, "松开出售", justify=ue.TextJustify.CENTER)
-    d.text("SellDropPriceText", drop_body, (12, 109, 807, 30), 17, color=GOLD, justify=ue.TextJustify.CENTER)
-
-    target = d.add(ue.Overlay, "RightSellTarget", dock, (1037, 16, 170, 70), visibility=ue.SlateVisibility.VISIBLE)
-    target_body = d.panel("RightSellContent", target)
-    target_body.slot.set_horizontal_alignment(ue.HorizontalAlignment.H_ALIGN_FILL)
-    target_body.slot.set_vertical_alignment(ue.VerticalAlignment.V_ALIGN_FILL)
-    d.image("RightSellBg", "Panel_Ink", target_body, (0, 0, 170, 70))
-    d.image("RightSellIcon", "Icon_sell", target_body, (18, 20, 31, 31))
-    d.text("RightSellText", target_body, (57, 23, 106, 26), 15, "出售")
-    d.pictures("CloseBgStates", ("Button_Primary", "Button_PrimaryPressed"), dock, (1037, 97, 170, 69))
-    d.text("CloseLabel", dock, (1041, 119, 162, 27), 17, "继续建造", color=DARK, justify=ue.TextJustify.CENTER)
-    d.button("CloseButton", dock, (1037, 97, 170, 69))
+        d.text(f"Hotkey{index + 1}", panel, (36 + 83 * index, 660, 83, 21), 13,
+               str((index + 1) % 10), color=GOLD, justify=ue.TextJustify.CENTER)
+    d.add(slot_class, "CursorCard", root, (0, 0, 74, 104))
+    d.add(detail, "CardDetail", root, (0, 0, 320, 220))
     d.finish()
 
-def publish(art_directory):
-    """按父子依赖顺序发布，任一资产生成失败就停止。"""
-    textures, parts, layouts = import_kit(art_directory)
-    designer = Designer(textures, parts)
-    director(designer, layouts)
-    economy_and_badges(designer, layouts)
-    inventory(designer, layouts)
-    shop(designer, layouts)
-    ue.log("局内 HUD 发布完成：56 张切图、三态 HUD、金币、徽章、建造栏与商店。")
+
+def gacha(d, detail):
+    d.begin("Gacha/WBP_RoomGacha", ue.CastleGachaWidget.static_class())
+    root = d.panel("GachaRoot", None)
+    header = d.panel("Header", root, (0, 25, 1230, 92), anchor=(.5, 0), align=(.5, 0))
+    d.image("HeaderBg", "Panel_Ink", header, (0, 0, 1230, 92))
+    d.text("Title", header, (25, 20, 190, 42), 26, "房间抽卡")
+    d.image("GoldIcon", "Coin", header, (221, 20, 36, 36))
+    d.text("GoldText", header, (269, 25, 160, 33), 20, color=GOLD)
+    d.text("FreeText", header, (431, 25, 220, 33), 19, color=MUTED)
+    d.text("StatusText", header, (25, 63, 1145, 23), 16, color=GOLD)
+    put_button(d, "FoilButton", header, (880, 15, 153, 45), "切换箔光", label="FoilLabel")
+    put_button(d, "PeekButton", header, (1048, 15, 55, 45), "按住透视", icon="Icon_peek")
+    put_button(d, "CloseButton", header, (1116, 15, 55, 45), "关闭抽卡（B）", icon="Icon_close")
+    single = d.add(ue.SizeBox, "SingleResult", root, (0, -5, 162, 226), anchor=(.5, .5), align=(.5, .5), visibility=CHILDREN)
+    single.set_width_override(162)
+    single.set_height_override(226)
+    grid = d.add(ue.UniformGridPanel, "ResultsGrid", root, (0, -5, 870, 472), anchor=(.5, .5), align=(.5, .5), visibility=CHILDREN)
+    grid.set_slot_padding(ue.Margin(5, 5, 5, 5))
+    d.add(detail, "CardDetail", root, (-463, -5, 320, 220), anchor=(.5, .5), align=(1, .5))
+    controls = d.panel("DrawControls", root, (0, -28, 810, 132), anchor=(.5, 1), align=(.5, 1))
+    d.image("ControlsBg", "Panel_Tray", controls, (0, 0, 810, 132))
+    put_button(d, "SingleButton", controls, (26, 24, 246, 52), "单抽", label="SingleLabel", primary=True)
+    put_button(d, "TenButton", controls, (286, 24, 246, 52), "十连", label="TenLabel", primary=True)
+    put_button(d, "BottomCloseButton", controls, (546, 24, 235, 52), "继续建造", label="CloseLabel")
+    d.text("ProbabilityText", controls, (26, 88, 756, 30), 15, color=MUTED, justify=ue.TextJustify.CENTER)
+    d.finish()
+
+
+def publish():
+    """按依赖顺序生成控件；只保存本次范围内的蓝图。"""
+    designer = Designer(*load_kit())
+    detail = card_detail(designer)
+    build_bar(designer)
+    inventory(designer, detail)
+    gacha(designer, detail)
+    # 主 HUD 四角仍按既有边角锚点放置，局内抽卡入口复用原图标。
+    director(designer, {
+        "build": {
+            ".health": design_rect(44, 32, 533, 66.5, (0, 0), (0, 0)),
+            ".phase": design_rect(876, 32, 168, 65, (.5, 0), (.5, 0)),
+            "#utility": design_rect(44, 980, 179, 64, (0, 1), (0, 1)),
+            "#actions": design_rect(1697, 980, 179, 64, (1, 1), (1, 1)),
+        },
+        "battle": {"#enemy-meter": design_rect(702, 972, 516, 72, (.5, 1), (.5, 1))},
+    })
+    ue.log("已发布抽卡、背包、详情、快捷栏与导演 HUD。")
 
 
 if __name__ == "__main__":
-    publish(require(os.environ.get("CASTLE_GAMEPLAY_HUD_ART"), "缺少 CASTLE_GAMEPLAY_HUD_ART"))
+    publish()
