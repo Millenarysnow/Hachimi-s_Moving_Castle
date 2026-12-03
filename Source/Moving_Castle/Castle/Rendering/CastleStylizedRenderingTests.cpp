@@ -263,7 +263,6 @@ bool FCastleStylizedAssets::RunTest(const FString& Parameters)
 		TEXT("/Game/MovingCastle/Rendering/Sky/M_StylizedSkyDome.M_StylizedSkyDome"),
 		TEXT("/Game/MovingCastle/Rendering/PostProcess/M_PP_StylizedOutline.M_PP_StylizedOutline"),
 		TEXT("/Game/MovingCastle/Rendering/Materials/M_Toon_BasicColor.M_Toon_BasicColor"),
-		TEXT("/Game/MovingCastle/Rendering/Materials/M_Info_UnlitColor.M_Info_UnlitColor"),
 		TEXT("/Game/MovingCastle/Rendering/Materials/M_Toon_FBXPhong.M_Toon_FBXPhong"),
 		TEXT("/Game/MovingCastle/Rendering/Materials/M_Toon_NPCPolyart.M_Toon_NPCPolyart"),
 		TEXT("/Game/MovingCastle/Rendering/Materials/M_Toon_EnemyPolyart.M_Toon_EnemyPolyart"),

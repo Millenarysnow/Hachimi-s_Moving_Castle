@@ -13,11 +13,9 @@ namespace CastleRenderingConstants
 	/** 塔侧面板的风格描边排除位，悬停高亮只写自己的位。 */
 	inline constexpr int32 StylizedNoOutlineStencilBit = 1 << 0;
 
-	/** 世界几何和不受光信息面共同保留 Color 参数，供现有动态材质着色。 */
+	/** 世界几何保留 Color 参数，供现有动态材质着色。 */
 	inline constexpr TCHAR ToonBasicColorMaterialPath[] =
 		TEXT("/Game/MovingCastle/Rendering/Materials/M_Toon_BasicColor.M_Toon_BasicColor");
-	inline constexpr TCHAR InfoUnlitColorMaterialPath[] =
-		TEXT("/Game/MovingCastle/Rendering/Materials/M_Info_UnlitColor.M_Info_UnlitColor");
 
 	/** 悬停白色外轮廓独占的 Stencil 位掩码。 */
 	inline constexpr int32 HoverOutlineStencilBit = 1 << 1;

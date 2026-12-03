@@ -27,9 +27,10 @@ namespace
 
 	/** UE 基础 Plane 的本地 X/Y 边长均为 100 厘米，面法线沿本地 +Z。 */
 	constexpr float MeshSize = 100.0f;
-	// 面板沿用原发光底纹，数字层由 ShowNumber 明确关闭。
-	const FMaterialParameterInfo ShowNumberParameter(TEXT("ShowNumber"));
+	// 主塔侧格材质已移除旧数字支路，仅保留玩法色底纹参数；同时拦截已废弃数字参数回流。
 	const FMaterialParameterInfo BackgroundParameter(TEXT("BackgroundColor"));
+	const FMaterialParameterInfo LegacyShowNumberParameter(TEXT("ShowNumber"));
+	const FMaterialParameterInfo LegacyFrameParameter(TEXT("Frame (S)"));
 }
 
 UCastleTowerSideGridComponent::UCastleTowerSideGridComponent()
@@ -59,12 +60,13 @@ bool UCastleTowerSideGridComponent::Initialize(const FIntVector& BaseCell, const
 		UE_LOG(LogMoving_Castle, Error, TEXT("%s"), *OutReason.ToString());
 		return false;
 	}
-	float ShowNumber;
+	float UnusedLegacyScalar = 0.0f;
 	FLinearColor Tint;
-	if (!PanelMaterial->GetScalarParameterValue(ShowNumberParameter, ShowNumber) || ShowNumber != 0.0f
-		|| !PanelMaterial->GetVectorParameterValue(BackgroundParameter, Tint))
+	const bool bHasLegacyNumberParams = PanelMaterial->GetScalarParameterValue(LegacyShowNumberParameter, UnusedLegacyScalar)
+		|| PanelMaterial->GetScalarParameterValue(LegacyFrameParameter, UnusedLegacyScalar);
+	if (!PanelMaterial->GetVectorParameterValue(BackgroundParameter, Tint) || bHasLegacyNumberParams)
 	{
-		OutReason = FText::FromString(FString::Printf(TEXT("主塔 %s 的侧格材质 %s 缺少 BackgroundColor 或 ShowNumber，或 ShowNumber 未设为 0。"),
+		OutReason = FText::FromString(FString::Printf(TEXT("主塔 %s 的侧格材质 %s 缺少 BackgroundColor 或仍包含已废弃数字参数。"),
 			*GetPathNameSafe(Tower), *PanelMaterial->GetPathName()));
 		UE_LOG(LogMoving_Castle, Error, TEXT("%s"), *OutReason.ToString());
 		return false;
@@ -152,7 +154,7 @@ bool UCastleTowerSideGridComponent::AppendLayers(const int32 TargetLayerCount, F
 			{
 				return Reject(Cell, TEXT("无法基于 MI_Tower 创建格面动态材质。"));
 			}
-			// 每个面板只覆盖底纹玩法色，继承实例的数字层显隐配置。
+			// 每个面板只覆盖玩法色底纹。
 			Material->SetVectorParameterValue(BackgroundParameter.Name, PanelTint);
 
 			// 先配置碰撞和导航资格再注册，避免短暂暴露建造面为实体障碍或行走几何。
@@ -202,19 +204,20 @@ bool UCastleTowerSideGridComponent::ValidatePresentation(FText& OutReason) const
 			? Cast<UMaterialInstanceDynamic>(Cell.Panel->GetMaterial(0)) : nullptr;
 		FLinearColor ExpectedTint = FLinearColor::Transparent;
 		const bool bHasValidAttributes = CastleTileColors::TryGetGridTint(Cell.Color, ExpectedTint);
-		float ShowNumber = 1.0f;
+		float UnusedLegacyScalar = 0.0f;
 		FLinearColor ActualTint = FLinearColor::Transparent;
-		const bool bNumberHidden = Material && Material->GetScalarParameterValue(ShowNumberParameter, ShowNumber)
-			&& ShowNumber == 0.0f;
+		const bool bHasLegacyNumberParams = Material
+			&& (Material->GetScalarParameterValue(LegacyShowNumberParameter, UnusedLegacyScalar)
+				|| Material->GetScalarParameterValue(LegacyFrameParameter, UnusedLegacyScalar));
 		const bool bTintMatches = Material && Material->GetVectorParameterValue(BackgroundParameter, ActualTint)
 			&& ActualTint.Equals(ExpectedTint, 0.001f);
 		if (!bPanelValid || !Cell.Panel->IsRegistered() || !Material || !bHasValidAttributes
-			|| Material->Parent != PanelMaterial || !bNumberHidden || !bTintMatches)
+			|| Material->Parent != PanelMaterial || bHasLegacyNumberParams || !bTintMatches)
 		{
 			OutReason = FText::FromString(FString::Printf(
-				TEXT("主塔 %s 侧格 %s 面 %d 的面板未注册或 MI_Tower 参数无效（ShowNumber=%.3f，期望颜色=%s，实际颜色=%s）。"),
+				TEXT("主塔 %s 侧格 %s 面 %d 的面板未注册或 MI_Tower 参数无效（含旧数字参数=%d，期望颜色=%s，实际颜色=%s）。"),
 				*GetPathNameSafe(GetOwner()), *Cell.TowerCell.ToString(), static_cast<int32>(Cell.Face),
-				ShowNumber, *ExpectedTint.ToString(), *ActualTint.ToString()));
+				bHasLegacyNumberParams ? 1 : 0, *ExpectedTint.ToString(), *ActualTint.ToString()));
 			UE_LOG(LogMoving_Castle, Error, TEXT("%s"), *OutReason.ToString());
 			return false;
 		}

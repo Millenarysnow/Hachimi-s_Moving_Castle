@@ -113,23 +113,18 @@ def replace_instance_parent(instance, old, new):
 
 
 def build_color_materials(function):
-    """硬编码几何件与数字底板共用原 Color 参数，灯光语义由母材质决定。"""
-    for name in ('M_Toon_BasicColor', 'M_Info_UnlitColor'):
-        material = get_or_create(f'{MOTHERS}/{name}', ue.Material, ue.MaterialFactoryNew)
-        if not EDITING.get_material_expressions(material):
-            mark_usage(material)
-            color = node(material, ue.MaterialExpressionVectorParameter, -220, 0)
-            color.set_editor_properties(dict(parameter_name='Color', default_value=ue.LinearColor(0.5, 0.5, 0.5, 1.0)))
-            if name == 'M_Toon_BasicColor':
-                call = function_call(material, function)
-                require(EDITING.connect_material_expressions(color, '', call, 'BaseColor'), f'{name} 不接受 Color')
-                connect_front(material, call)
-            else:
-                material.set_editor_property('shading_model', ue.MaterialShadingModel.MSM_UNLIT)
-                require(EDITING.connect_material_property(color, '', ue.MaterialProperty.MP_EMISSIVE_COLOR),
-                        f'{name} 无法写入自发光')
-            compile_material(material)
-            save(material)
+    """硬编码几何件保留原 Color 参数，由共享 Toon 函数着色。"""
+    name = 'M_Toon_BasicColor'
+    material = get_or_create(f'{MOTHERS}/{name}', ue.Material, ue.MaterialFactoryNew)
+    if not EDITING.get_material_expressions(material):
+        mark_usage(material)
+        color = node(material, ue.MaterialExpressionVectorParameter, -220, 0)
+        color.set_editor_properties(dict(parameter_name='Color', default_value=ue.LinearColor(0.5, 0.5, 0.5, 1.0)))
+        call = function_call(material, function)
+        require(EDITING.connect_material_expressions(color, '', call, 'BaseColor'), f'{name} 不接受 Color')
+        connect_front(material, call)
+        compile_material(material)
+        save(material)
 
 
 def build_mass_assets(function):

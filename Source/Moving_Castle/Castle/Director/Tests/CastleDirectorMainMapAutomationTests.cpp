@@ -463,8 +463,10 @@ namespace
          && !Data->Panel->CanEverAffectNavigation() && PanelMaterial != nullptr);
      if (PanelMaterial)
      {
-         Test->TestTrue(TEXT("侧格实例关闭数字层"), FMath::IsNearlyEqual(
-             PanelMaterial->K2_GetScalarParameterValue(TEXT("ShowNumber")), 0.0f));
+         float UnusedLegacyParam = 0.0f;
+         Test->TestTrue(TEXT("侧格材质已移除旧数字参数"),
+             !PanelMaterial->GetScalarParameterValue(FMaterialParameterInfo(TEXT("ShowNumber")), UnusedLegacyParam)
+             && !PanelMaterial->GetScalarParameterValue(FMaterialParameterInfo(TEXT("Frame (S)")), UnusedLegacyParam));
          Test->TestTrue(TEXT("棋盘贴图颜色与格子颜色一致"), CastleTileColors::TryGetGridTint(Data->Color, ExpectedTint)
              && PanelMaterial->K2_GetVectorParameterValue(TEXT("BackgroundColor")).Equals(ExpectedTint, 0.001f));
      }

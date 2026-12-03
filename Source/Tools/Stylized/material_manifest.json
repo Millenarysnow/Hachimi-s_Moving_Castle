@@ -383,7 +383,6 @@
     ],
     "generated": [
       "/Game/MovingCastle/Rendering/Materials/M_Toon_BasicColor",
-      "/Game/MovingCastle/Rendering/Materials/M_Info_UnlitColor",
       "/Game/MovingCastle/Rendering/Materials/M_Toon_FBXPhong",
       "/Game/MovingCastle/Rendering/Materials/M_Toon_EnemyPolyart",
       "/Game/MovingCastle/Rendering/Materials/M_Toon_EnemyPolyartMask",
