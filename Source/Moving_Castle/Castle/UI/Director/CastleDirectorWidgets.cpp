@@ -102,6 +102,7 @@ void UCastleDirectorHUDWidget::NativeOnInitialized()
 	BuildUndoButton->ConfigurePresentationMode(ECastleHUDButtonPresentationMode::Standard);
 	BuildRedoButton->ConfigurePresentationMode(ECastleHUDButtonPresentationMode::WithDisabledState);
 	BuildShopButton->ConfigurePresentationMode(ECastleHUDButtonPresentationMode::Standard);
+	BuildShopButton->SetActionTooltip(INVTEXT("房间抽卡（B）"));
 
 	PathUndoButton->ConfigurePresentationMode(ECastleHUDButtonPresentationMode::Standard);
 	PathRedoButton->ConfigurePresentationMode(ECastleHUDButtonPresentationMode::WithDisabledState);

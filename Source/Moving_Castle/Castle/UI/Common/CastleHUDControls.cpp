@@ -239,6 +239,11 @@ bool UCastleHUDIconButtonWidget::ConfigurePresentationMode(const ECastleHUDButto
 	return true;
 }
 
+void UCastleHUDIconButtonWidget::SetActionTooltip(const FText& Tooltip)
+{
+	ActionButton->SetToolTipText(Tooltip);
+}
+
 void UCastleHUDIconButtonWidget::SetActionEnabled(const bool bInEnabled)
 {
 	bActionEnabled = bInEnabled;

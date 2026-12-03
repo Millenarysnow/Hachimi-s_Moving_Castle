@@ -165,6 +165,8 @@ public:
 
 	/** 切换按钮是否可用，同时更新输入与禁用态贴图。 */
 	void SetActionEnabled(bool bInEnabled);
+	/** 更新实际接收鼠标的按钮提示。 */
+	void SetActionTooltip(const FText& Tooltip);
 
 	/** 切换双态按钮的第二状态（例如暂停态/二倍速态）；仅 TwoStateToggle 模式生效。 */
 	void SetAlternateState(bool bInAlternate);

@@ -173,7 +173,8 @@ private:
 			Test.TestEqual(TEXT("精英同一笔奖励增加60金币"), Director.Controller->GetEconomy()->GetGold() - BeforeGold, 60);
 			Test.TestEqual(TEXT("精英通关后主塔仍为满级"), Director.Level, 4);
 			Test.TestEqual(TEXT("精英同一笔奖励补血"), Director.Tower->CurrentHealth, 8000.0f);
-			Test.TestFalse(TEXT("没有功能建筑时精英奖励保持商店关闭"), Shop->IsGachaOpen());
+			Test.TestTrue(TEXT("没有功能建筑时精英奖励仍自动打开抽卡"), Shop->IsGachaOpen());
+			Shop->CloseGacha();
 			Test.TestEqual(TEXT("没有功能建筑时不产生复制替代卡"),
 				Backpack->GetItemCount(), BeforeCardCount);
 			Test.TestEqual(TEXT("精英零目标时显示批准的提示"), Director.GetStatusMessage().ToString(),

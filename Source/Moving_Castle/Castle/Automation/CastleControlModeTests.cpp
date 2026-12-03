@@ -661,10 +661,7 @@ namespace
 				if (!CheckBuildingHover(Test, *Player, *Room, TEXT("拆除菜单打开后清空原建筑悬停描边"), false)) { return true; }
 				if (!CheckCard(*Player, *Room, RoomCell)) { return true; }
 				Test.TestTrue(TEXT("经典菜单显示鼠标并停用相机鼠标轴"), Player->bShowMouseCursor && !Player->CanRotateCameraFromMouse());
-				if (!ClickDemolish(*Player)) { return true; }
-				Test.TestTrue(TEXT("满建筑栏后原建筑与菜单仍存在"), Board->GetBuildingAt(RoomCell) == Room
-					&& Player->GetBuildingDemolishMenu() && Board->PrototypeBackpack->GetItemCount() == 10);
-				if (!RemoveBackpackCard()) { return true; }
+				// 即使库存有十张牌，回收也会按身份叠放，不要求先腾出槽位。
 				if (!CheckRecovered(*Player, *Room, RoomCell)) { return true; }
 				++Stage;
 				Player->SetControlMode(ECastleControlMode::Design, false);
@@ -716,8 +713,7 @@ namespace
 				{
 					return Pixel.A.GetFloat() < 0.5f && Pixel.R.GetFloat() + Pixel.G.GetFloat() + Pixel.B.GetFloat() > 0.05f;
 				}));
-				if (!RemoveBackpackCard()) { return true; }
-				if (!CheckRecovered(*Player, *Tower, TowerCell) || !RemoveBackpackCard()) { return true; }
+				if (!CheckRecovered(*Player, *Tower, TowerCell)) { return true; }
 				const auto* Survivor = Board->GetBuildingAt(TowerCell + FIntVector(1, 0, 0));
 				Test.TestTrue(TEXT("只拆除射线命中的格，另一格原地降为一级"), Survivor && Survivor->GetBuildingLevel() == 1);
 				// 用刚回收建筑的空格验证设计主交互。视口中心与鼠标命中故意分离。
@@ -748,7 +744,7 @@ namespace
 			}
 			case 7:
 				Test.TestTrue(TEXT("设计左键在鼠标指向的地块放置并扣除一张卡"),
-					Board->GetBuildingAt(RoomCell) && Board->PrototypeBackpack->GetItemCount() == 9);
+					Board->GetBuildingAt(RoomCell) && Board->PrototypeBackpack->GetItemCount() == 12);
 				Player->SetControlMode(ECastleControlMode::Classic, false);
 				return true;
 			default:
@@ -848,25 +844,17 @@ namespace
 			return true;
 		}
 
-		bool RemoveBackpackCard() const
-		{
-			FCastleBuildingDescriptor Removed;
-			FText Reason;
-			if (Board->PrototypeBackpack->TryTakeOneFromHotbarSilent(9, Removed, Reason)) { return true; }
-			Test.AddError(Reason.ToString());
-			return false;
-		}
-
 		bool CheckRecovered(const ACastlePlayerController& Player, const ACastleBuildingBase& Building, FIntVector Cell) const
 		{
-			const auto Expected = Building.GetBuildingDescriptor();
+			auto Expected = Building.GetBuildingDescriptor();
+			Expected.Level = 1;
+			auto* Backpack = Board->PrototypeBackpack.Get();
+			const int64 Before = Backpack->GetItemCount();
+			const int64 Matching = Backpack->CountMatchingCards(Expected);
 			if (!ClickDemolish(Player)) { return false; }
-			FCastleBuildingDescriptor Returned;
-			return Test.TestTrue(TEXT("回收后目标格空闲、菜单关闭、背包增加一张一级卡"),
+			return Test.TestTrue(TEXT("回收后目标格空闲、菜单关闭、背包增加一张一级同款卡"),
 				!Board->GetBuildingAt(Cell) && !Player.GetBuildingDemolishMenu()
-				&& Board->PrototypeBackpack->GetItemCount() == 10 && Board->PrototypeBackpack->TryGetItemAt(9, Returned)
-				&& Returned.Level == 1 && Returned.Rarity == Expected.Rarity
-				&& Returned.Color == Expected.Color && Returned.Definition == Expected.Definition);
+				&& Backpack->GetItemCount() == Before + 1 && Backpack->CountMatchingCards(Expected) == Matching + 1);
 		}
 
 		FAutomationTestBase& Test;
