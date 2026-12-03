@@ -13,6 +13,7 @@
 #include "Castle/Director/CastleDirectorSubsystem.h"
 #include "Castle/SkyIslands/Shop/CastleShopSkyIslandDataAsset.h"
 #include "CastleBackpackComponent.h"
+#include "Items/Tests/CastleInventoryTestAccess.h"
 #include "CastleBuildingDefinition.h"
 #include "CastleEconomyComponent.h"
 #include "CastleGroundTileActor.h"
@@ -47,7 +48,6 @@
 #include "UI/Items/CastleWildcardRoomPickerWidget.h"
 #include "UI/Items/CastleBadgeBarWidget.h"
 #include "UI/Items/CastleBadgeReplaceModalWidget.h"
-#include "UI/Items/CastleTempBuildBarWidget.h"
 
 namespace
 {
@@ -166,7 +166,7 @@ bool FCastleGambleIslandAutomationTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("微缩地面盒尺寸为 98% 格距和层高"),
 		(MiniGroundTarget.IndicatorTransform.GetScale3D() * 100.0).Equals(
 			ExpectedMiniBoxSize * IslandTransform.GetScale3D(), 1.0));
-	if (!TestTrue(TEXT("填入测试牌"), Backpack.TryAddItemsAllowOverflow(Initial, Reason))) { return false; }
+	if (!TestTrue(TEXT("填入测试牌"), Backpack.TryAddCards(Initial, Reason))) { return false; }
 	TestFalse(TEXT("空微缩区拒绝开转"), Island->TrySpinRoulette(ECastleRouletteColor::Black, Reason));
 	TestFalse(TEXT("首块不能放在不同色且不同号的地面"), Island->TryPlaceCard(0, FIntVector(1, 0, 0), Reason));
 	if (!TestTrue(TEXT("首块可与地面同色放置"), Island->TryPlaceCard(0, FIntVector::ZeroValue, Reason))) { return false; }
@@ -185,7 +185,7 @@ bool FCastleGambleIslandAutomationTest::RunTest(const FString& Parameters)
 		(MiniRoomTarget.IndicatorTransform.GetScale3D() * 100.0).Equals(
 			ExpectedMiniBoxSize * IslandTransform.GetScale3D(), 1.0));
 	TestFalse(TEXT("异色且异功能被拒"), Island->TryPlaceCard(0, FIntVector(1, 0, 0), Reason));
-	TestEqual(TEXT("拒绝后仍有三张"), Backpack.GetItemCount(), 3);
+	TestEqual(TEXT("拒绝后仍有三张"), Backpack.GetItemCount(), int64{3});
 	// 两个光标指向同一落点。黄色底板拒绝红牌，红色邻房侧面允许同一张牌。
 	FCastleGridCursorTarget AdjacentGround = MiniGroundTarget;
 	AdjacentGround.Cell = FIntVector(1, 0, 0);
@@ -202,7 +202,7 @@ bool FCastleGambleIslandAutomationTest::RunTest(const FString& Parameters)
 
 	Island->EndPlay(EEndPlayReason::Destroyed);
 	TestEqual(TEXT("EndPlay 清空未下注暂存"), Island->MiniBoard.GetPlacements().Num(), 0);
-	TestEqual(TEXT("EndPlay 全量退回"), Backpack.GetItemCount(), 4);
+	TestEqual(TEXT("EndPlay 全量退回"), Backpack.GetItemCount(), int64{4});
 	TestTrue(TEXT("离岛退回第一张原牌"), Backpack.TryGetItemAt(2, Returned) && IsSameGambleCard(Returned, RedOne));
 	TestTrue(TEXT("离岛退回第二张原牌"), Backpack.TryGetItemAt(3, Returned) && IsSameGambleCard(Returned, RedTwo));
 
@@ -212,17 +212,15 @@ bool FCastleGambleIslandAutomationTest::RunTest(const FString& Parameters)
 		Island->Backpack = NewObject<UCastleBackpackComponent>(Island);
 		auto& PayoutBackpack = *Island->Backpack;
 		int32 Index = INDEX_NONE;
-		if (!TestTrue(TEXT("准备轮盘测试牌"), PayoutBackpack.TrySetCapacity(1, Reason)
-			&& PayoutBackpack.TryAddItem(RedOne, Index, Reason) && Island->TryPlaceCard(Index, FIntVector::ZeroValue, Reason))) { return; }
+		if (!TestTrue(TEXT("准备轮盘测试牌"), PayoutBackpack.TryAddItem(RedOne, Index, Reason) && Island->TryPlaceCard(Index, FIntVector::ZeroValue, Reason))) { return; }
 		const int32 Seed = FindRouletteSeed(*Config, Bet, Result);
 		if (!TestTrue(TEXT("找到目标落点的种子"), Seed != INDEX_NONE)) { return; }
 		Island->RouletteRandom.Initialize(Seed);
 		if (!TestTrue(TEXT("原生机台开转"), Island->TrySpinRoulette(Bet, Reason))) { return; }
 		TestEqual(TEXT("开奖耗尽微缩区"), Island->MiniBoard.GetPlacements().Num(), 0);
-		TArray<FCastleBuildingDescriptor> Paid = PayoutBackpack.GetItems();
-		Paid.Append(PayoutBackpack.GetTempItems());
+		const auto Paid = FCastleInventoryTestAccess::Expand(PayoutBackpack.GetInventory().Hotbar);
 		TestEqual(TEXT("总返还张数"), Paid.Num(), Expected);
-		TestEqual(TEXT("临时栏溢出张数"), PayoutBackpack.GetTempItemCount(), FMath::Max(0, Expected - 1));
+		TestEqual(TEXT("同款返牌不占存储区"), PayoutBackpack.GetStorageItemCount(), int64{0});
 		for (const FCastleBuildingDescriptor& Card : Paid) { TestTrue(TEXT("复制保留完整牌面"), IsSameGambleCard(Card, RedOne)); }
 		Island->Tick(2.0f);
 	};
@@ -277,8 +275,7 @@ bool FCastleGambleIslandAutomationTest::RunTest(const FString& Parameters)
 	Island->Config->SlotWeights = {0, 0, 0, 1, 0};
 	if (!TestTrue(TEXT("正式老虎机房间组触发背包变换"), Island->TryPlaySlot(Reason))) { return false; }
 	TestEqual(TEXT("归一化仅扣一次投币成本"), Island->Economy->GetGold(), 187);
-	TArray<FCastleBuildingDescriptor> Normalized = Island->Backpack->GetItems();
-	Normalized.Append(Island->Backpack->GetTempItems());
+	const auto Normalized = FCastleInventoryTestAccess::Expand(Island->Backpack->GetInventory().Hotbar);
 	TestEqual(TEXT("蓝色传说拆为五张普通卡"), Normalized.Num(), 5);
 	for (const auto& Card : Normalized)
 	{
@@ -290,12 +287,12 @@ bool FCastleGambleIslandAutomationTest::RunTest(const FString& Parameters)
 	Island->Config->RoomDefinitions = {Definition};
 	Island->Config->SlotWeights = {0, 0, 0, 12, 0};
 	const int32 SeedBefore = Island->SlotRandom.GetCurrentSeed();
-	const int32 CardsBefore = Island->Backpack->GetItemCount() + Island->Backpack->GetTempItemCount();
+	const int64 CardsBefore = Island->Backpack->GetItemCount();
 	AddExpectedError(TEXT("老虎机抽中的房间组资产失效"), EAutomationExpectedErrorFlags::Contains, 1);
 	TestFalse(TEXT("房间组奖项失效时拒绝投币"), Island->TryPlaySlot(Reason));
 	TestEqual(TEXT("房间组档失败不扣金币"), Island->Economy->GetGold(), 187);
 	TestEqual(TEXT("房间组档失败不消耗随机流"), Island->SlotRandom.GetCurrentSeed(), SeedBefore);
-	TestEqual(TEXT("房间组档失败不发卡"), Island->Backpack->GetItemCount() + Island->Backpack->GetTempItemCount(), CardsBefore);
+	TestEqual(TEXT("房间组档失败不发卡"), Island->Backpack->GetItemCount(), CardsBefore);
 
 	Island->Tower->MaxHealth = 400;
 	Island->Tower->MaxBalloons = 2;
@@ -460,7 +457,7 @@ public:
 			for (const auto& Tile : Tiles) { Test.TestFalse(TEXT("离岛销毁微缩地块"), Tile.IsValid()); }
 			Test.TestTrue(TEXT("离岛返回原来的飞行位置"), Controller->GetPawn()->GetActorLocation().Equals(ReturnLocation, 5.0));
 			Test.TestTrue(TEXT("离岛退回 1 张未下注原牌"), Backpack.IsValid()
-				&& Backpack->GetItemCount() + Backpack->GetTempItemCount() == CardsBeforeDeparture);
+				&& Backpack->GetItemCount() == CardsBeforeDeparture);
 			Test.TestTrue(TEXT("验收过程保留本局关数"), Director->GetClearedSteps() == OriginalStep);
 			return true;
 		}
@@ -481,7 +478,7 @@ public:
 		Backpack = Island->GetBackpack();
 		FCastleBuildingDescriptor Card;
 		if (!Test.TestTrue(TEXT("从实际手牌读取首个槽位"), Backpack->TryGetItemAt(0, Card))) { return true; }
-		const int32 InitialCards = Backpack->GetItemCount() + Backpack->GetTempItemCount();
+		const int64 InitialCards = Backpack->GetItemCount();
 		const ACastleGroundTileActor* Match = nullptr;
 		const ACastleGroundTileActor* Mismatch = nullptr;
 		for (const auto& Entry : Island->MiniTiles)
@@ -549,14 +546,14 @@ public:
 			&& Island->CanPlaceCardAtIslandCursor(Target, SelectedSlot))) { return true; }
 		// 与世界主交互一致，经典模式使用右键，设计模式使用左键。
 		if (!PressKey(Controller->GetPrimaryPlaceInteractKey())) { return true; }
-		Test.TestEqual(TEXT("左键建造消耗一张原卡"), Backpack->GetItemCount() + Backpack->GetTempItemCount(), InitialCards - 1);
+		Test.TestEqual(TEXT("左键建造消耗一张原卡"), Backpack->GetItemCount(), InitialCards - 1);
 		const auto MatchingCell = Target.AdjacentCell;
 		const auto* Room = Island->MiniRooms.FindRef(MatchingCell).Get();
 		if (!Test.TestNotNull(TEXT("已放房间生成独立六面查询盒"), Room)) { return true; }
 		Target = AimDown(Room->GetComponentLocation(), Island->MiniLayerHeight);
 		if (!Test.TestTrue(TEXT("控制器准星命中已放房间顶面并定位上一层"),
 			Target.bValid && Target.AdjacentCell == MatchingCell + FIntVector(0, 0, 1))) { return true; }
-		const int32 OriginalCount = Backpack->GetItemCount();
+		const int64 OriginalCount = Backpack->GetItemCount();
 		int32 SlotIndex = INDEX_NONE;
 		if (!Test.TestTrue(TEXT("添加同牌验证垂直叠放"), Backpack->TryAddItem(Card, SlotIndex, Reason)
 			&& Island->TryPlaceBackpackAtIslandCursor(Target, SlotIndex, Reason))) { return true; }
@@ -591,7 +588,6 @@ public:
 				const FAnchors Anchors = Viewport->GetWidgetSlot(Widgets[0]).Anchors;
 				Test.TestTrue(Class->GetName() + TEXT(" 锚点"), Anchors.Minimum.Equals(Anchor) && Anchors.Maximum.Equals(Anchor));
 			};
-			VerifyHUD(UCastleTempBuildBarWidget::StaticClass(), FVector2D(0.0, 0.58));
 			VerifyHUD(UCastleBadgeBarWidget::StaticClass(), FVector2D(0.0, 0.12));
 			VerifyHUD(UCastleBadgeReplaceModalWidget::StaticClass(), FVector2D(0.5, 0.5));
 		}
@@ -619,7 +615,7 @@ public:
 		Cancel->OnClicked.Broadcast();
 		Test.TestTrue(TEXT("万能卡结束后释放鼠标和飞行输入"), !Island->Picker && !Controller->bShowMouseCursor && !Controller->IsMoveInputIgnored());
 		// 再次投币确认同类正式卡包，设定牌面通过真实选牌按钮进入背包。
-		const int32 BeforePick = Backpack->GetItemCount() + Backpack->GetTempItemCount();
+		const int64 BeforePick = Backpack->GetItemCount();
 		const int32 BeforePickGold = Island->Economy->GetGold();
 		if (!Test.TestTrue(TEXT("再次投币打开选牌"), Island->TryPlaySlot(Reason) && Island->Picker)) { return true; }
 		for (const FName Panel : {FName(TEXT("DefinitionChoices")), FName(TEXT("ColorChoices"))})
@@ -638,7 +634,7 @@ public:
 		Confirm->OnClicked.Broadcast();
 		Test.TestNull(TEXT("确认正式卡后关闭选牌窗"), Island->Picker.Get());
 		Test.TestEqual(TEXT("选牌确认只提交一次投币费"), Island->Economy->GetGold(), BeforePickGold - Island->Config->SlotMachineCost);
-		Test.TestEqual(TEXT("正式普通房卡到账"), Backpack->GetItemCount() + Backpack->GetTempItemCount(), BeforePick + 1);
+		Test.TestEqual(TEXT("正式普通房卡到账"), Backpack->GetItemCount(), BeforePick + 1);
 
 		Island->Config->SlotWeights = {0, 0, 0, 0, 1};
 		while (Island->Badges->GetBadges().Num() < UCastleBadgeSubsystem::MaxBadges)
@@ -653,7 +649,7 @@ public:
 		Test.TestTrue(TEXT("徽章弹窗结束后恢复飞行"), !Controller->bShowMouseCursor && !Controller->IsMoveInputIgnored());
 
 		Backpack = Island->GetBackpack();
-		CardsBeforeDeparture = Backpack->GetItemCount() + Backpack->GetTempItemCount() + 1;
+		CardsBeforeDeparture = Backpack->GetItemCount() + 1;
 		Island->OnDepartureRequested.Broadcast();
 		bDeparting = true;
 		return false;

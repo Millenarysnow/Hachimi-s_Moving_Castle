@@ -33,7 +33,6 @@
 #include "Castle/Items/CastleBadgeSubsystem.h"
 #include "Castle/UI/Items/CastleBadgeBarWidget.h"
 #include "Castle/UI/Items/CastleBadgeReplaceModalWidget.h"
-#include "Castle/UI/Items/CastleTempBuildBarWidget.h"
 #include "Castle/UI/Common/CastleControlSettingsWidget.h"
 #include "Components/InputComponent.h"
 #include "InputKeyEventArgs.h"
@@ -199,12 +198,6 @@ void ACastlePlayerController::Tick(float DeltaSeconds)
 		{
 			CurrentGridCursorTarget = FCastleGridCursorTarget();
 			if (GridCursor) { GridCursor->HideCursor(); }
-		}
-		// 出售和放置会使数组槽位前移，空包无选中，有牌时把索引保持在有效范围。
-		if (ActiveBoard != nullptr && ActiveBoard->PrototypeBackpack != nullptr)
-		{
-			const int32 Count = ActiveBoard->PrototypeBackpack->GetItemCount();
-			SelectedBackpackIndex = Count == 0 ? INDEX_NONE : FMath::Clamp(SelectedBackpackIndex, 0, Count - 1);
 		}
 	}
 }
@@ -421,26 +414,9 @@ void ACastlePlayerController::StepBackpackSelection(bool bNext)
 		return;
 	}
 
-	// 卡牌在背包内连续存放；尾部半透明键位不属于卡牌序列，无需扫描或过滤。
-	const int32 Count = ActiveBoard->PrototypeBackpack->GetItemCount();
-	if (Count == 0)
-	{
-		ShowGameplayMessage(TEXT("背包为空，没有可切换的建筑卡牌。"), false);
-		return;
-	}
-	if (SelectedBackpackIndex < 0 || SelectedBackpackIndex >= Count)
-	{
-		// 同一输入帧内可能已消耗尾部卡牌。下方 Tick 仍负责同步库存，不在这里猜测新的起点。
-		ShowGameplayMessage(TEXT("建造栏正在同步已变化的背包，请再滚动一次。"), false);
-		return;
-	}
-
-	// 首尾没有可选的相邻卡牌。越过实际持有范围的方向不提交选择，保留当前高亮且不跳到另一端。
-	const int32 TargetIndex = SelectedBackpackIndex + (bNext ? 1 : -1);
-	if (TargetIndex >= 0 && TargetIndex < Count)
-	{
-		SelectBackpackSlot(TargetIndex);
-	}
+	// 快捷栏按固定键位循环，跨过空槽时一样更新选中框。
+	constexpr int32 SlotCount = UCastleBackpackComponent::HotbarSize;
+	SelectBackpackSlot((SelectedBackpackIndex + SlotCount + (bNext ? 1 : -1)) % SlotCount);
 }
 
 void ACastlePlayerController::SelectBackpackSlot(int32 SlotIndex)
@@ -449,16 +425,13 @@ void ACastlePlayerController::SelectBackpackSlot(int32 SlotIndex)
 	{
 		return;
 	}
-	FCastleBuildingDescriptor Descriptor;
-	if (ActiveBoard == nullptr || ActiveBoard->PrototypeBackpack == nullptr
-		|| !ActiveBoard->PrototypeBackpack->TryGetItemAt(SlotIndex, Descriptor))
+	if (!IsValid(ActiveBoard) || !IsValid(ActiveBoard->PrototypeBackpack)
+		|| SlotIndex < 0 || SlotIndex >= UCastleBackpackComponent::HotbarSize)
 	{
-		ShowGameplayMessage(TEXT("该背包槽位为空，请选择有卡牌的槽位。"), false);
+		UE_LOG(LogMoving_Castle, Error, TEXT("控制器 %s 无法选择快捷栏槽 %d。"), *GetPathName(), SlotIndex + 1);
 		return;
 	}
 	SelectedBackpackIndex = SlotIndex;
-	ShowGameplayMessage(FString::Printf(TEXT("已选中背包第 %d 格：%s。"), SlotIndex + 1,
-		*Descriptor.Definition->DisplayName.ToString()), true);
 }
 
 void ACastlePlayerController::SelectBackpackSlotFromBuildBar(const int32 SlotIndex)
@@ -963,7 +936,7 @@ void ACastlePlayerController::RetractIslandPlacement()
 	}
 }
 
-bool ACastlePlayerController::MountDirectorItemHUD(UCastleBackpackComponent* Backpack, const bool bIncludeBadges, FText& OutReason)
+bool ACastlePlayerController::MountDirectorItemHUD(const bool bIncludeBadges, FText& OutReason)
 {
 	OutReason = FText::GetEmpty();
 	const auto FailMount = [this, &OutReason](const FText& Reason)
@@ -973,28 +946,18 @@ bool ACastlePlayerController::MountDirectorItemHUD(UCastleBackpackComponent* Bac
 		return false;
 	};
 	auto* Viewport = UGameViewportSubsystem::Get();
-	if (!Viewport || !IsValid(Backpack))
+	if (!Viewport)
 	{
-		return FailMount(INVTEXT("视口子系统或棋盘背包不可用。"));
+		return FailMount(INVTEXT("视口子系统不可用。"));
 	}
-	UClass* TempClass = TempBuildBarWidgetClass.Get();
-	if (!IsValid(TempClass) || TempClass->HasAnyClassFlags(CLASS_Abstract))
-	{
-		return FailMount(FText::FromString(FString::Printf(
-			TEXT("控制器 %s 未配置有效的临时建筑栏类 TempBuildBarWidgetClass。"), *GetClass()->GetPathName())));
-	}
-	auto* Temp = CreateWidget<UCastleTempBuildBarWidget>(this, TempClass);
-	if (!Temp || !Temp->BindBackpack(Backpack))
-	{
-		return FailMount(INVTEXT("WBP_TempBuildBar 无法加载或绑定背包。"));
-	}
-
+	// 教程不挂载徽章栏，普通建造快捷栏由 HUD 管理。
+	if (!bIncludeBadges) { return true; }
 	UCastleBadgeSubsystem* Badges = nullptr;
 	UCastleBadgeBarWidget* Bar = nullptr;
 	UCastleBadgeReplaceModalWidget* Modal = nullptr;
 	if (bIncludeBadges)
 	{
-		// 只有正式导演需要徽章资产与订阅，教程只展示临时建筑卡。
+		// 正式导演使用控制器配置的徽章资产。
 		UClass* BadgeClass = BadgeBarWidgetClass.Get();
 		UClass* ReplaceClass = BadgeReplaceModalWidgetClass.Get();
 		if (!IsValid(BadgeClass) || BadgeClass->HasAnyClassFlags(CLASS_Abstract)
@@ -1022,17 +985,14 @@ bool ACastlePlayerController::MountDirectorItemHUD(UCastleBackpackComponent* Bac
 		Viewport->SetWidgetSlot(Widget, Slot);
 		return Viewport->AddWidget(Widget, Slot);
 	};
-	if (!Mount(Temp, FAnchors(0.0f, 0.58f), FVector2D::ZeroVector, FMargin(24.0f, 0.0f, 0.0f, 0.0f), 20)
-		|| (bIncludeBadges && (!Mount(Bar, FAnchors(0.0f, 0.12f), FVector2D::ZeroVector, FMargin(24.0f, 0.0f, 0.0f, 0.0f), 20)
-			|| !Mount(Modal, FAnchors(0.5f, 0.5f), FVector2D(0.5, 0.5), FMargin(0.0f), 55))))
+	if (!Mount(Bar, FAnchors(0.0f, 0.12f), FVector2D::ZeroVector, FMargin(24.0f, 0.0f, 0.0f, 0.0f), 20)
+		|| !Mount(Modal, FAnchors(0.5f, 0.5f), FVector2D(0.5, 0.5), FMargin(0.0f), 55))
 	{
-		for (UUserWidget* Widget : {static_cast<UUserWidget*>(Temp), static_cast<UUserWidget*>(Bar), static_cast<UUserWidget*>(Modal)})
-		{
-			if (Widget) { Widget->RemoveFromParent(); }
-		}
-		return FailMount(INVTEXT("WBP_TempBuildBar 或所选徽章控件无法加入玩家视口。"));
+		Bar->RemoveFromParent();
+		Modal->RemoveFromParent();
+		return FailMount(INVTEXT("徽章控件无法加入玩家视口。"));
 	}
-	DirectorItemWidgets = {Temp};
+	DirectorItemWidgets.Reset();
 	BadgeReplaceWidget = Modal;
 	if (bIncludeBadges)
 	{

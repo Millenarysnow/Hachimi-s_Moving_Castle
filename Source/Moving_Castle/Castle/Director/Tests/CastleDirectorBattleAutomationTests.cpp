@@ -386,7 +386,7 @@ public:
 				// 清场前记录实际账户、血量与两栏，验证精英奖励一次提交三笔。
 				Director->Tower->ApplyDamage(100.0f);
 				EliteGoldBefore = Director->Controller->GetEconomy()->GetGold();
-				EliteCardCountBefore = Board->PrototypeBackpack->GetItemCount() + Board->PrototypeBackpack->GetTempItemCount();
+				EliteCardCountBefore = Board->PrototypeBackpack->GetItemCount();
 				Test->TestTrue(TEXT("第 4 关选择空岛后开始第 5 关精英战斗"),
 					Director->GetStatusMessage().ToString().Contains(TEXT("第 5 关 · 精英战斗开始")));
 			}
@@ -419,8 +419,8 @@ public:
 					Director->Config->RewardGold);
 				Test->TestEqual(TEXT("精英奖励恢复本场损伤"), Director->Tower->CurrentHealth, Director->Tower->MaxHealth);
 				Test->TestEqual(TEXT("精英奖励发放主塔等级张复制卡"),
-					Board->PrototypeBackpack->GetItemCount() + Board->PrototypeBackpack->GetTempItemCount() - EliteCardCountBefore,
-					Director->GetCopyRewardCardCount());
+					Board->PrototypeBackpack->GetItemCount() - EliteCardCountBefore,
+					static_cast<int64>(Director->GetCopyRewardCardCount()));
 				Test->TestTrue(TEXT("精英提示列出金币、回血和复制卡"), Director->GetStatusMessage().ToString().Contains(TEXT("复制获得")));
 				Test->TestTrue(TEXT("首次精英胜利解锁雾瘴幼龙"), Director->Combat->HasUnlockedEnemyTag(TEXT("Unlock.MiasmaWelp")));
 				Director->DiscardTowerUpgradeRewards();
@@ -439,7 +439,7 @@ public:
 				Director->Config->RestNodeWeight = 1;
 			}
 			if (Director->ClearedSteps == 6) { Reward = ECastleDirectorReward::CopyFunctionalBuilding; }
-			const int32 BeforeCards = Board->PrototypeBackpack->GetItemCount() + Board->PrototypeBackpack->GetTempItemCount();
+			const int64 BeforeCards = Board->PrototypeBackpack->GetItemCount();
 			const int32 Gold = Director->Controller->GetEconomy()->GetGold();
 			const float HealthBeforeReward = Director->Tower->CurrentHealth;
 			const int32 AttacksBeforeReward = Director->Tower->AttackCount;
@@ -502,8 +502,8 @@ public:
 				Test->TestFalse(TEXT("复制奖励在编辑阶段保持商店关闭"), Director->Controller->GetShop()->IsShopOpen());
 				Test->TestEqual(TEXT("复制不改变金币"), Director->Controller->GetEconomy()->GetGold(), Gold);
 				Test->TestEqual(TEXT("点击第三项的复制卡实际入包"),
-					Board->PrototypeBackpack->GetItemCount() + Board->PrototypeBackpack->GetTempItemCount() - BeforeCards,
-					Director->GetCopyRewardCardCount());
+					Board->PrototypeBackpack->GetItemCount() - BeforeCards,
+					static_cast<int64>(Director->GetCopyRewardCardCount()));
 				Test->TestTrue(TEXT("复制后给出中文获卡提示"), Director->GetStatusMessage().ToString().Contains(TEXT("复制获得")));
 				Test->TestFalse(TEXT("关闭三选一后移动恢复"), Director->Controller->IsMoveInputIgnored());
 				Director->Controller->ToggleShop();
@@ -612,7 +612,7 @@ private:
 	// 保存实战前后的种子和奖励账户快照，校验真实关卡重开与精英结算。
 	int32 InitialRunSeed = 0;
 	int32 EliteGoldBefore = 0;
-	int32 EliteCardCountBefore = 0;
+	int64 EliteCardCountBefore = 0;
 	double Started = FPlatformTime::Seconds();
 };
 

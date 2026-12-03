@@ -174,7 +174,7 @@ private:
 		// 清空本次测试的库存并布置一个确定首槽，隔离四种交易的牌面断言。
 		while (Pack.GetItemCount() > 0)
 		{
-			if (!Test.TestTrue(TEXT("清空上一档买入的房间"), Pack.TryConsumeItemAt(0, Card, Reason))) { return true; }
+			if (!Test.TestTrue(TEXT("清空上一档买入的房间"), Pack.TryConsumeOneFromHotbar(0, Card, Reason))) { return true; }
 		}
 		int32 Slot = INDEX_NONE;
 		if (!Test.TestTrue(TEXT("准备确定的红色首牌与余额"),
@@ -187,12 +187,13 @@ private:
 		Test.TestEqual(TEXT("余额只扣单品资产价格"), Wallet.GetGold(), Before - (*Offer)->RoomGroup->ShopPrice);
 		Test.TestTrue(TEXT("交易成功后货位售罄"), (*Offer)->bSold);
 		const int32 ExpectedCount[] = {4, 7, 5, 4};
-		Test.TestEqual(TEXT("真实卡包结算的主栏张数"), Pack.GetItemCount(), ExpectedCount[Stage]);
-		Test.TestEqual(TEXT("未超容量时临时栏为空"), Pack.GetTempItemCount(), 0);
+		Test.TestEqual(TEXT("真实卡包结算的主栏张数"), Pack.GetItemCount(), static_cast<int64>(ExpectedCount[Stage]));
+		Test.TestEqual(TEXT("未超容量时临时栏为空"), Pack.GetStorageItemCount(), int64{0});
 		if (Level == 3 || Level == 4)
 		{
 			for (const auto& Result : Pack.GetItems())
 			{
+				if (!Result.Definition) { continue; }
 				Test.TestTrue(TEXT("拆解为同定义红色普通稀有度卡，染色后主栏普通房均为绿色"), Result.Definition == SourceDefinition
 					&& (Level == 3 ? Result.Color == ECastleTileColor::Red && Result.Rarity == ECastleItemRarity::Common : Result.Color == ECastleTileColor::Green));
 			}
@@ -441,8 +442,8 @@ private:
 	{
 		auto* Fixed = &FixedOffer;
 		auto* Wildcard = &WildcardOffer;
-		const auto CardCount = [&Backpack]() { return Backpack.GetItemCount() + Backpack.GetTempItemCount(); };
-		const int32 InitialCards = CardCount();
+		const auto CardCount = [&Backpack]() { return Backpack.GetItemCount(); };
+		const int64 InitialCards = CardCount();
 		Test.TestTrue(TEXT("耗尽余额以验证交易拒绝"), Wallet.TrySpendGold(Wallet.GetGold(), Reason));
 		Test.TestFalse(TEXT("余额不足拒绝购买"), Interact(*Fixed));
 		Test.TestEqual(TEXT("拒绝后余额未变"), Wallet.GetGold(), 0);
@@ -481,27 +482,10 @@ private:
 		Test.TestFalse(TEXT("确认被拒绝后仍有货"), Wildcard->bSold);
 		VerifySoldAmount(*Wildcard, 0.0f);
 
-		FCastleBuildingDescriptor Example;
-		if (!Test.TestTrue(TEXT("读取可用于填满背包的确定卡"), Backpack.TryGetItemAt(0, Example))) { return false; }
-		TArray<FCastleBuildingDescriptor> Fill;
-		Fill.Init(Example, Backpack.Capacity - Backpack.GetItemCount());
-		if (!Fill.IsEmpty() && !Test.TestTrue(TEXT("将正常建筑栏填满"), Backpack.TryAddItemsAllowOverflow(Fill, Reason))) { return false; }
-		const int32 BeforeTemp = Backpack.GetTempItemCount();
 		Test.TestTrue(TEXT("补足确认时的余额"), Wallet.TryAddGold(BeforeWildcard, Reason));
-		// 模拟选择期间背包配置失效。已经授权的扣款应退回，原弹窗仍可在修复后确认。
-		Test.AddExpectedError(TEXT("背包容量有效、卡牌批次非空"), EAutomationExpectedErrorFlags::Contains, 1);
-		Test.AddExpectedError(TEXT("发放失败，已退还"), EAutomationExpectedErrorFlags::Contains, 1);
-		{
-			TGuardValue<int32> InvalidCapacity(Backpack.Capacity, 0);
-			if (!PressPickerButton(World, TEXT("ConfirmButton"))) { return false; }
-		}
-		Test.TestEqual(TEXT("发牌失败后退还扣款"), Wallet.GetGold(), BeforeWildcard);
-		Test.TestEqual(TEXT("发牌失败不追加临时栏"), Backpack.GetTempItemCount(), BeforeTemp);
-		Test.TestFalse(TEXT("发牌失败商品仍在售"), Wildcard->bSold);
-		VerifySoldAmount(*Wildcard, 0.0f);
 		if (!PressPickerButton(World, TEXT("ConfirmButton"))) { return false; }
 		Test.TestEqual(TEXT("确认后只扣一次房间组售价"), Wallet.GetGold(), BeforeWildcard - Wildcard->Price);
-		Test.TestEqual(TEXT("满栏时确认的万能卡进入临时栏"), Backpack.GetTempItemCount(), BeforeTemp + 1);
+		Test.TestEqual(TEXT("确认的万能卡追加一张"), CardCount(), InitialCards + 4);
 		Test.TestTrue(TEXT("确认后万能卡台座售罄"), Wildcard->bSold);
 		VerifySoldAmount(*Wildcard, 1.0f);
 		return true;

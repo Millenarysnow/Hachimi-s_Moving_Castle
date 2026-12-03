@@ -69,7 +69,7 @@ bool FCastleShieldTowerFrameworkTest::RunTest(const FString& Parameters)
 	if (!Board->ApplyGroundGenerationResult(Ground, Reason)) { AddError(Reason.ToString()); return false; }
 	ACastleBuildingBase* First = Board->PlaceBuildingFromBackpack(FIntVector::ZeroValue, Board->PrototypeBackpack, 0, true, Reason);
 	if (!TestNotNull(TEXT("已购盾塔从真实背包放置"), First) || !CastleBuildingTests::CompletePlacement(First)) { AddError(Reason.ToString()); return false; }
-	TestEqual(TEXT("放置消费一张背包卡"), Board->PrototypeBackpack->GetItemCount(), 0);
+	TestEqual(TEXT("放置消费一张背包卡"), Board->PrototypeBackpack->GetItemCount(), int64{0});
 	if (!TestNotNull(TEXT("盾塔实际实例有统一效果组件"), First->BuildingEffect.Get())) { return false; }
 	TestEqual(TEXT("盾塔使用原生护盾效果组件"), First->BuildingEffect->GetClass(), UCastleShieldTowerEffectComponent::StaticClass());
 	TestTrue(TEXT("盾塔可连续接收统一触发"), First->TriggerBuildingEffect(FCastleBuildingTriggerContext())
@@ -107,7 +107,7 @@ bool FCastleShieldTowerFrameworkTest::RunTest(const FString& Parameters)
 	const int32 GoldBeforeSale = Economy->GetGold();
 	if (!TestTrue(TEXT("盾塔回收卡可按统一规则出售"), Shop->TrySellBackpackItem(0, Reason))) { AddError(Reason.ToString()); return false; }
 	TestEqual(TEXT("出售收益使用展示报价"), Economy->GetGold(), GoldBeforeSale + SellPrice);
-	TestEqual(TEXT("出售后移除对应卡牌"), Board->PrototypeBackpack->GetItemCount(), 0);
+	TestEqual(TEXT("出售后移除对应卡牌"), Board->PrototypeBackpack->GetItemCount(), int64{0});
 	return true;
 }
 

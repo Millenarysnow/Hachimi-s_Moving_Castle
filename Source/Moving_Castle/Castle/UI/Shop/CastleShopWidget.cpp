@@ -365,7 +365,7 @@ void UCastleShopWidget::RefreshShop()
 	const TArray<FCastleBuildingDescriptor> BackpackItems = Shop->GetBackpackItems();
 	const ACastleBoard* BoundBoard = Shop->GetBoundBoard();
 	const int32 BackpackCapacity = (IsValid(BoundBoard) && IsValid(BoundBoard->PrototypeBackpack))
-		? BoundBoard->PrototypeBackpack->Capacity : FixedBenchCount;
+		? UCastleBackpackComponent::HotbarSize : FixedBenchCount;
 
 	GoldValueText->SetText(FText::AsNumber(CurrentGold));
 	RefreshTowerAndWaveHeader(OwnedRooms, RoomLimit);

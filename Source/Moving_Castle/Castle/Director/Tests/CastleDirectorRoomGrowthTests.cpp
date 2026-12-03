@@ -64,7 +64,7 @@ namespace
 			TArray<FCastleBuildingDescriptor> Batch;
 			Batch.Init(Card, Cards);
 			FText Reason;
-			if (Backpack.TryAddItemsAllowOverflow(Batch, Reason)) { return true; }
+			if (Backpack.TryAddCards(Batch, Reason)) { return true; }
 			Test.AddError(Reason.ToString());
 			return false;
 		}
@@ -109,7 +109,7 @@ namespace
 			Player->ToggleShop();
 			// 两栏库存达到阈值的数值时，导演仍须等待真实建造。
 			if (!AddCells(Backpack, OneCell, 25)) { return; }
-			Test.TestEqual(TEXT("二十张待放置的单格房排在临时栏"), Backpack.GetTempItemCount(), 20);
+			Test.TestEqual(TEXT("二十张待放置的单格房排在临时栏"), Backpack.GetStorageItemCount(), int64{20});
 			Director.Tick(0.0f);
 			Test.TestEqual(TEXT("库存达到30张仍为 Lv1"), Director.GetLevel(), 1);
 			Test.TestEqual(TEXT("库存不计入导演场内占格"), Director.GetOwnedRoomCount(), 1);

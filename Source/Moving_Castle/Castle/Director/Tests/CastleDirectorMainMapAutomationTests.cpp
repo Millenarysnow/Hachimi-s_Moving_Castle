@@ -509,7 +509,7 @@ namespace
    Test->TestTrue(TEXT("原始侧格实例与属性保留"), Resolve(Base, Offsets[0], Other)
        && Board->FindTowerSideCell(Base, Faces[0]) == BottomCell && Board->CanPlaceBuildingAtCursor(Other, Starter, Reason));
 
-   const int32 Before = Board->PrototypeBackpack->GetItemCount();
+   const int64 Before = Board->PrototypeBackpack->GetItemCount();
    ACastleBuildingBase* Room = Board->PlaceBackpackBuildingAtCursor(BottomTarget, StarterIndex, Reason);
    if (!Test->TestTrue(TEXT("沿正式背包入口放置并完成飞入"), CastleBuildingTests::CompletePlacement(Room)))
    {

@@ -82,11 +82,11 @@ bool FCastleBuildingDefinitionPlacementTest::RunTest(const FString& Parameters)
 		FIntVector::ZeroValue, Board->PrototypeBackpack, AddedIndex, false, Reason));
 	TestTrue(TEXT("错误指出缺少模型并包含实际类名"), Reason.ToString().Contains(TEXT("缺少可见美术模型"))
 		&& Reason.ToString().Contains(TEXT("CastleArcherTowerLevel1")));
-	TestEqual(TEXT("缺模型不消耗背包卡牌"), Board->PrototypeBackpack->GetItemCount(), 1);
+	TestEqual(TEXT("缺模型不消耗背包卡牌"), Board->PrototypeBackpack->GetItemCount(), int64{1});
 	TestEqual(TEXT("缺模型不提交建筑索引"), Board->GetPlacedBuildingCount(), 0);
 	TestEqual(TEXT("缺模型不提交格子占用"), Board->GetOccupiedRoomCellCount(), 0);
 	FCastleBuildingDescriptor UnusedCard;
-	Board->PrototypeBackpack->TryRemoveItemAt(AddedIndex, UnusedCard, Reason);
+	Board->PrototypeBackpack->TryTakeOneFromHotbarSilent(AddedIndex, UnusedCard, Reason);
 	// 缺模型失败边界验证完毕后，为后续合成测试显式提供模型输入。
 	CastleBuildingTests::FScopedNativeBuildingModels TestModels(World);
 	ACastleBuildingBase* First = Board->PlaceBuilding(FIntVector(0, 0, 0), Card, false, Reason);

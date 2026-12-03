@@ -149,7 +149,7 @@ bool ACastleTutorialDirector::InitializeTutorial(FText& OutReason)
 	Shop = Controller->GetShop();
 	auto* Backpack = Board->PrototypeBackpack.Get();
 	if (!Dialogue || !Guide || !Combat || !Navigation || !Dispatch || !Shop || !Backpack
-		|| Backpack->GetItemCount() != 0 || !Backpack->HasFreeSlots(Configuration->StarterRooms.Num()))
+		|| Backpack->GetItemCount() != 0)
 	{
 		OutReason = INVTEXT("教程缺少运行子系统、商店或空白且容量足够的开局建筑栏。");
 		return false;
@@ -188,7 +188,7 @@ bool ACastleTutorialDirector::InitializeTutorial(FText& OutReason)
 			FText::FromString(GetPathNameSafe(Configuration->ObjectiveClass.Get())));
 		return false;
 	}
-	if (!Controller->MountDirectorItemHUD(Backpack, false, OutReason)) { return false; }
+	if (!Controller->MountDirectorItemHUD(false, OutReason)) { return false; }
 	HUD->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 	Objective->SetVisibility(ESlateVisibility::Collapsed);
 	Controller->OnBuildingDemolishedToBackpack.AddUObject(this, &ACastleTutorialDirector::HandleDemolished);
@@ -348,7 +348,7 @@ void ACastleTutorialDirector::Tick(const float DeltaSeconds)
 	{
 	case 1:
 		// 开场对话和建造说明均已关闭，再交付固定手牌并开启首房目标。
-		if (!Board->PrototypeBackpack->TryAddItemsAllowOverflow(Configuration->StarterRooms, Reason)) { Fail(Reason); return; }
+		if (!Board->PrototypeBackpack->TryAddCards(Configuration->StarterRooms, Reason)) { Fail(Reason); return; }
 		bAdvance = true;
 		break;
 	case 2:

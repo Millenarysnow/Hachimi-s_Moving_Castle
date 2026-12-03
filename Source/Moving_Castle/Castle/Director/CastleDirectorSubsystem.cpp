@@ -171,7 +171,7 @@ bool UCastleDirectorSubsystem::StartDirector(FText& OutReason)
 	if (!Controller->GetShop()->TrySetRoomLimit(Initial.RoomLimit, OutReason)
 		|| !Controller->GetShop()->TrySetOfferRarityWeights(Initial.RarityWeights, OutReason)
 		|| !Tower->SetTowerBalloonTier(Initial.BalloonCount, Initial.BaseMaxHealth, true, OutReason)
-		|| !Controller->MountDirectorItemHUD(Board->PrototypeBackpack, true, OutReason))
+		|| !Controller->MountDirectorItemHUD(true, OutReason))
 	{
 		for (ACastleDirectorNodeActor* Node : Candidates) { Node->Destroy(); }
 		return false;
@@ -1139,21 +1139,18 @@ bool UCastleDirectorSubsystem::TryCommitRewards(const bool bGold, const bool bHe
 				FText::FromString(Backpack->GetPathName()), OutReason));
 		}
 	}
-	// 自环绕先结算本轮已有主栏，复制卡排在其奖励后面，并且不参与本轮自环绕抽取。
-	const bool bHasOrbiting = !OrbitingRound.Rewards.IsEmpty();
-	TArray<FCastleBuildingDescriptor> CardsToGrant = MoveTemp(OrbitingRound.Rewards);
-	CardsToGrant.Append(CopyCards);
-	if (!CopyCards.IsEmpty())
+	// 自环绕更新两区快照，复制卡按同一入包规则写入，任何溢出拒绝整笔奖励。
+	const bool bHasOrbiting = OrbitingRound.GrantedCount > 0;
+	const bool bHasCards = bHasOrbiting || !CopyCards.IsEmpty();
+	FCastleInventoryState RewardInventory;
+	if (bHasCards)
 	{
 		if (!IsValid(Backpack))
 		{
-			return RejectWithNodes(FText::Format(INVTEXT("棋盘 {0} 缺少有效背包，无法发放复制奖励。"),
-				FText::FromString(Board->GetPathName())));
+			return RejectWithNodes(INVTEXT("棋盘缺少有效背包，无法发放建筑奖励。"));
 		}
-		if (!Backpack->CanApplyItemBatch(CardsToGrant, bHasOrbiting ? &OrbitingRound.MainBarAfter : nullptr, false, OutReason))
-		{
-			return RejectWithNodes(OutReason);
-		}
+		RewardInventory = bHasOrbiting ? MoveTemp(OrbitingRound.After) : Backpack->GetInventory();
+		if (!Backpack->TryAddBatch(RewardInventory, CopyCards, OutReason)) { return RejectWithNodes(OutReason); }
 	}
 	if (bEliteClear && !RecallBattleNPCs(OutReason)) { return RejectWithNodes(OutReason); }
 	const bool bSurfaceWasHidden = Board->IsPlacementSurfacePresentationHidden();
@@ -1185,29 +1182,17 @@ bool UCastleDirectorSubsystem::TryCommitRewards(const bool bGold, const bool bHe
 		}
 		return !bGold || Economy->TryAddGameplayGold(Config->RewardGold, OutReason, &GrantedGold);
 	};
-	if (!CopyCards.IsEmpty())
+	// 金币监听者可以读取已写入的完整库存，背包监听者在编辑阶段就绪后统一通知。
+	FCastleInventoryState PreviousInventory;
+	if (bHasCards)
 	{
-		// 溢出入包入口会同步发出背包事件。奖励事务暂存监听者，避免在金币预检和入账之间运行外部逻辑。
-		// 若随后拒绝提交，恢复原主栏和临时栏长度，外部从未看到暂存中的卡牌。
-		TArray<FCastleBuildingDescriptor> MainBarBefore = Backpack->GetItems();
-		const int32 TempCountBefore = Backpack->GetTempItemCount();
-		if (bHasOrbiting) { Backpack->Items = MoveTemp(OrbitingRound.MainBarAfter); }
-		bool bStagedCards;
-		{
-			TGuardValue<FCastleBackpackChanged> DeferBackpackChanged(Backpack->OnBackpackChanged, FCastleBackpackChanged{});
-			bStagedCards = Backpack->TryAddItemsAllowOverflow(CardsToGrant, OutReason);
-		}
-		if (!bStagedCards || !CommitGoldAndUnlock())
-		{
-			Backpack->Items = MoveTemp(MainBarBefore);
-			Backpack->TempItems.SetNum(TempCountBefore);
-			return RejectAfterShowingSurface(OutReason);
-		}
+		PreviousInventory = MoveTemp(Backpack->Inventory);
+		Backpack->Inventory = MoveTemp(RewardInventory);
 	}
-	else
+	if (!CommitGoldAndUnlock())
 	{
-		if (!CommitGoldAndUnlock()) { return RejectAfterShowingSurface(OutReason); }
-		if (bHasOrbiting) { Backpack->ApplyValidatedItemBatch(CardsToGrant, &OrbitingRound.MainBarAfter, false); }
+		if (bHasCards) { Backpack->Inventory = MoveTemp(PreviousInventory); }
+		return RejectAfterShowingSurface(OutReason);
 	}
 	if (bEliteClear)
 	{
@@ -1219,8 +1204,8 @@ bool UCastleDirectorSubsystem::TryCommitRewards(const bool bGold, const bool bHe
 	bSelfOrbitingRoundPending = false;
 	if (bHasOrbiting)
 	{
-		UE_LOG(LogMoving_Castle, Display, TEXT("背包 %s 在第 %d 关返编辑时获得 %d 张自环绕炮塔奖励。"),
-			*Backpack->GetPathName(), ClearedSteps, CardsToGrant.Num() - CopyCards.Num());
+		UE_LOG(LogMoving_Castle, Display, TEXT("背包 %s 在第 %d 关返编辑时获得 %lld 张自环绕炮塔奖励。"),
+			*Backpack->GetPathName(), ClearedSteps, OrbitingRound.GrantedCount);
 	}
 	if (bHealing) { Tower->ApplyHealing(Tower->MaxHealth * Config->HealFraction); }
 	Nodes = MoveTemp(Candidates);
@@ -1228,7 +1213,7 @@ bool UCastleDirectorSubsystem::TryCommitRewards(const bool bGold, const bool bHe
 	if (Phase == ECastleDirectorPhase::Reward) { UCastleAudioSubsystem::PlaySFX(GetWorld(), ECastleSFXEvent::ClosePanel); }
 	UCastleAudioSubsystem::PlaySFX(GetWorld(), ECastleSFXEvent::Reward);
 	SetPhase(ECastleDirectorPhase::Editing);
-	if (!CardsToGrant.IsEmpty()) { Backpack->OnBackpackChanged.Broadcast(); }
+	if (bHasCards) { Backpack->OnBackpackChanged.Broadcast(); }
 	for (ACastleDirectorNodeActor* Candidate : Nodes) { Candidate->ActivateNode(); }
 	StatusMessage = INVTEXT("飞向节点进入下一关");
 	if (!CopyCards.IsEmpty())

@@ -70,7 +70,7 @@ bool FCastleShopTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("首次打开不扣金币"), Economy->GetGold(), 0);
 	TestFalse(TEXT("没钱不能购买"), Shop->TryBuyOffer(0, Reason));
 	TestFalse(TEXT("没钱不能刷新"), Shop->TryRefreshOffers(Reason));
-	TestEqual(TEXT("失败购买不发卡"), Board->PrototypeBackpack->GetItemCount(), 0);
+	TestEqual(TEXT("失败购买不发卡"), Board->PrototypeBackpack->GetItemCount(), int64{0});
 	TestEqual(TEXT("失败刷新保留报价"), Shop->GetOffers()[0].Price, FirstOffers[0].Price);
 	TestFalse(TEXT("失败购买不标售罄"), Shop->GetOffers()[0].bSold);
 
@@ -90,21 +90,16 @@ bool FCastleShopTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("重开保留售罄槽位"), Shop->GetOffers()[0].bSold);
 	TestEqual(TEXT("重开不修改商品"), Shop->GetOffers()[1].Descriptor.Rarity, FirstOffers[1].Descriptor.Rarity);
 
-	Board->PrototypeBackpack->TrySetCapacity(1, Reason);
 	const int32 GoldBeforeFull = Economy->GetGold();
-	TestFalse(TEXT("满包拒绝购买"), Shop->TryBuyOffer(1, Reason));
-	TestEqual(TEXT("满包不扣款"), Economy->GetGold(), GoldBeforeFull);
-	TestFalse(TEXT("满包不移走商品"), Shop->GetOffers()[1].bSold);
 	int32 SellPrice = 0;
 	TestTrue(TEXT("出售报价来自接口"), Shop->TryGetSellPrice(0, SellPrice, Reason));
 	TestTrue(TEXT("可出售背包卡牌"), Shop->TrySellBackpackItem(0, Reason));
 	TestEqual(TEXT("出售获得准确金币"), Economy->GetGold(), GoldBeforeFull + SellPrice);
-	TestEqual(TEXT("出售释放背包容量"), Board->PrototypeBackpack->GetItemCount(), 0);
+	TestEqual(TEXT("出售释放背包容量"), Board->PrototypeBackpack->GetItemCount(), int64{0});
 	TestFalse(TEXT("无效槽位不能重复卖"), Shop->TrySellBackpackItem(0, Reason));
 
 	// 两张库存卡已达到测试上限的数值，但没有占用场内格子。
 	int32 AddedIndex = INDEX_NONE;
-	Board->PrototypeBackpack->TrySetCapacity(10, Reason);
 	for (int32 Index = 0; Index < 2; ++Index)
 	{
 		TestTrue(TEXT("向建筑栏添加一张一级卡"), Board->PrototypeBackpack->TryAddBuilding(
@@ -128,7 +123,7 @@ bool FCastleShopTest::RunTest(const FString& Parameters)
 	// 即使卖出能释放容量，也必须先保证收款不会溢出，不能先删除卡牌再发现无法入账。
 	Economy->TryAddGold(MAX_int32 - Economy->GetGold(), Reason);
 	TestFalse(TEXT("金币已满时出售失败"), Shop->TrySellBackpackItem(0, Reason));
-	TestEqual(TEXT("出售失败保留所有卡牌"), Board->PrototypeBackpack->GetItemCount(), 3);
+	TestEqual(TEXT("出售失败保留所有卡牌"), Board->PrototypeBackpack->GetItemCount(), int64{3});
 	TestEqual(TEXT("出售失败保留余额"), Economy->GetGold(), MAX_int32);
 	return true;
 }
@@ -190,7 +185,7 @@ bool FCastleShopConstructionTest::RunTest(const FString& Parameters)
 		AddError(Reason.ToString());
 		return false;
 	}
-	TestEqual(TEXT("放置消耗背包卡牌"), Board->PrototypeBackpack->GetItemCount(), 0);
+	TestEqual(TEXT("放置消耗背包卡牌"), Board->PrototypeBackpack->GetItemCount(), int64{0});
 	TestEqual(TEXT("场上新增一个占用格"), Board->GetOccupiedRoomCellCount(), 1);
 	TestTrue(TEXT("Actor 保留购买的随机属性"), Placed->GetBuildingColor() == Card.Color && Placed->GetHighestCellRarity() == Card.Rarity);
 	TestEqual(TEXT("建成后增加场内总量"), Shop->GetOwnedRoomCount(), 1);

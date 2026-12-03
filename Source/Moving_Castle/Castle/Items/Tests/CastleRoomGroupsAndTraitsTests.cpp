@@ -13,6 +13,8 @@
 #include "Castle/SkyIslands/CastleSkyIslandTestFixture.h"
 #include "Castle/SkyIslands/Gamble/CastleGambleSkyIslandDataAsset.h"
 #include "CastleBackpackComponent.h"
+#include "Items/Tests/CastleInventoryTestAccess.h"
+#include "Items/CastleInventorySession.h"
 #include "CastleBackpackTestObserver.h"
 #include "CastleMainTowerComponent.h"
 #include "CastleMassTypes.h"
@@ -248,24 +250,19 @@ bool FCastleRoomGroupRulesTest::RunTest(const FString& Parameters)
 	}
 	if (Ordinal == 20 || Ordinal == 22 || Ordinal == 26)
 	{
-		// 填满十槽后放两张红牌进入临时栏，显式检验染色边界及归一化的 FIFO 补位。
-		while (!Backpack->IsFull())
-		{
-			if (!Backpack->TryAddBuilding(Normal, 1, C::Red, ECastleItemRarity::None, Slot, Reason)) { AddError(Reason.ToString()); return false; }
-		}
-		FCastleBuildingDescriptor QueueCard;
-		bool bOverflow = false;
-		if (!Normal->CreateDescriptor(1, C::Red, ECastleItemRarity::None, QueueCard, Reason)
-			|| !Backpack->TryAddItemAllowOverflow(QueueCard, bOverflow, Slot, Reason)
-			|| !Normal->CreateDescriptor(1, C::Red, ECastleItemRarity::None, QueueCard, Reason)
-			|| !Backpack->TryAddItemAllowOverflow(QueueCard, bOverflow, Slot, Reason))
+		// 将两张红牌作为同栈移到存储区，覆盖归一化与染色时的跨区边界。
+		FCastleBuildingDescriptor RedRoom;
+		auto* Session = NewObject<UCastleInventorySession>();
+		if (!Backpack->TryGetItemAt(1, RedRoom) || !Backpack->TryAddItem(RedRoom, Slot, Reason)
+			|| !Session->Open(Backpack, Reason) || !Session->QuickMove({false, 1}, false, Reason) || !Session->Close(Reason))
 		{
 			AddError(Reason.ToString());
 			return false;
 		}
 	}
-	const auto Before = Backpack->GetItems();
-	const auto TempBefore = Backpack->GetTempItems();
+	const int64 BeforeCount = Backpack->GetItemCount();
+	const auto Before = FCastleInventoryTestAccess::Expand(Backpack->GetInventory().Hotbar);
+	const auto StorageBefore = FCastleInventoryTestAccess::Expand(Backpack->GetInventory().Storage);
 	auto* Observer = NewObject<UCastleBackpackTestObserver>();
 	Observer->Backpack = Backpack;
 	Backpack->OnBackpackChanged.AddDynamic(Observer, &UCastleBackpackTestObserver::Observe);
@@ -277,8 +274,8 @@ bool FCastleRoomGroupRulesTest::RunTest(const FString& Parameters)
 		AddError(Reason.ToString());
 		return false;
 	}
-	TestTrue(TEXT("准备不写入两栏或广播"), EqualCards(Before, Backpack->GetItems())
-		&& EqualCards(TempBefore, Backpack->GetTempItems()) && Observer->ObservedCounts.IsEmpty());
+	TestTrue(TEXT("准备不写入两栏或广播"), EqualCards(Before, FCastleInventoryTestAccess::Expand(Backpack->GetInventory().Hotbar))
+		&& EqualCards(StorageBefore, FCastleInventoryTestAccess::Expand(Backpack->GetInventory().Storage)) && Observer->ObservedCounts.IsEmpty());
 
 	if (Ordinal == 4 || Ordinal == 16 || Ordinal == 19)
 	{
@@ -299,7 +296,7 @@ bool FCastleRoomGroupRulesTest::RunTest(const FString& Parameters)
 				&& !Pool.ContainsByPredicate([&Options](const auto& Definition) { return !Options.Definitions.Contains(Definition); }));
 		}
 		TestTrue(TEXT("取消选择保留整个候选集合"), Reward->TryCancelClaim(Reason));
-		TestEqual(TEXT("取消不入库"), Backpack->GetItemCount(), 0);
+		TestEqual(TEXT("取消不入库"), Backpack->GetItemCount(), int64{0});
 		const auto FirstOptions = Options.Definitions;
 		TestTrue(TEXT("再次打开保留同一随机功能或候选池"), Reward->TryBeginClaim(Options, Reason) && Options.Definitions == FirstOptions);
 		const ECastleItemRarity SelectedRarity = Chosen->BuildingType == B::NormalRoom
@@ -419,30 +416,29 @@ bool FCastleRoomGroupRulesTest::RunTest(const FString& Parameters)
 		AddError(Reason.ToString());
 		return false;
 	}
-	const auto After = Backpack->GetItems();
-	const auto TempAfter = Backpack->GetTempItems();
 	TestEqual(TEXT("本次仅广播完整结果"), Observer->ObservedCounts.Num(), 1);
-	TestEqual(TEXT("两栏总数精确增加"), After.Num() + TempAfter.Num() - Before.Num() - TempBefore.Num(),
-		Cards.Num() - (Ordinal == 20 ? 1 : 0));
+	TestEqual(TEXT("两区总数精确增加"), Backpack->GetItemCount() - BeforeCount,
+		static_cast<int64>(Cards.Num() - (Ordinal == 20 ? 1 : 0)));
 	if (Ordinal == 20)
 	{
-		TestTrue(TEXT("原首槽消费，临时栏队首先补到主栏末位"), After.Num() == 10 && After[0].Rarity == ECastleItemRarity::None
-			&& CastleRoomCards::HaveSameIdentity(After.Last(), TempBefore[0]));
-		TestTrue(TEXT("临时栏未补入的牌留在新发牌之前"), CastleRoomCards::HaveSameIdentity(TempAfter[0], TempBefore[1]));
+		const auto& Inventory = Backpack->GetInventory();
+		TestTrue(TEXT("原首槽消费后接收五张同款新卡"), Inventory.Hotbar[0].Count == 5
+			&& Inventory.Hotbar[0].Descriptor.Rarity == E::Common);
+		TestTrue(TEXT("存储区原栈保持原位"), Inventory.Storage[0].Count == 2
+			&& CastleRoomCards::HaveSameIdentity(Inventory.Storage[0].Descriptor, StorageBefore[0]));
 	}
 	if (Ordinal == 22 || Ordinal == 26)
 	{
-		const C NewColor = Ordinal == 22 ? C::Green : After[0].Color;
-		for (int32 Index = 0; Index < Before.Num(); ++Index)
-		{
-			auto Expected = Before[Index];
-			if (Ordinal == 26 || Expected.Color == C::Red) { Expected.Color = NewColor; }
-			TestTrue(TEXT("只修改主栏指定颜色，保留其它牌面"), CastleRoomCards::HaveSameIdentity(After[Index], Expected));
-		}
-		for (int32 Index = 0; Index < TempBefore.Num(); ++Index)
-		{
-			TestTrue(TEXT("临时栏原牌不被染色"), CastleRoomCards::HaveSameIdentity(TempAfter[Index], TempBefore[Index]));
-		}
+		const auto& Inventory = Backpack->GetInventory();
+		const C NewColor = Ordinal == 22 ? C::Green : Inventory.Hotbar[0].Descriptor.Color;
+		auto ExpectedHotbar = Before[0];
+		auto ExpectedStorage = StorageBefore[0];
+		if (Ordinal == 26) { ExpectedHotbar.Color = NewColor; }
+		ExpectedStorage.Color = NewColor;
+		TestTrue(TEXT("染色保留两区原来的槽位、数量和其余牌面"),
+			Inventory.Hotbar[0].Count == 1 && Inventory.Storage[0].Count == 2
+			&& CastleRoomCards::HaveSameIdentity(Inventory.Hotbar[0].Descriptor, ExpectedHotbar)
+			&& CastleRoomCards::HaveSameIdentity(Inventory.Storage[0].Descriptor, ExpectedStorage));
 	}
 	if (Ordinal == 2)
 	{
@@ -452,7 +448,7 @@ bool FCastleRoomGroupRulesTest::RunTest(const FString& Parameters)
 		UCastlePendingRoomReward* NormalFirstReward = nullptr;
 		if (!TestTrue(TEXT("补缝袋登记普通首卡的两张结果"), UCastleItemGrantLibrary::TryGrantRoomGroup(
 			Group, NormalFirst, nullptr, Pool, Random, NormalFirstReward, Reason))) { AddError(Reason.ToString()); return false; }
-		const auto Result = NormalFirst->GetItems();
+		const auto Result = FCastleInventoryTestAccess::Expand(NormalFirst->GetInventory().Hotbar);
 		if (!TestEqual(TEXT("保留首卡及两张发放牌"), Result.Num(), 3)) { return false; }
 		TestTrue(TEXT("第一张新卡为无稀有度普通房"), Result[1].GetBuildingType() == B::NormalRoom && Result[1].Rarity == E::None);
 		TestTrue(TEXT("第二张新卡为同色功能房"), Result[2].Color == C::Blue && IsFunction(Result[2]) && Result[2].Rarity >= E::Common);
@@ -461,8 +457,8 @@ bool FCastleRoomGroupRulesTest::RunTest(const FString& Parameters)
 		UCastlePendingRoomReward* Reward = nullptr;
 		TestTrue(TEXT("空主栏补缝袋仍可发两张随机房间"), UCastleItemGrantLibrary::TryGrantRoomGroup(
 			Group, EmptyBackpack, nullptr, Pool, Random, Reward, Reason));
-		TestEqual(TEXT("空栏规则精确两张"), EmptyBackpack->GetItemCount(), 2);
-		for (const auto& Card : EmptyBackpack->GetItems())
+		TestEqual(TEXT("空栏规则精确两张"), EmptyBackpack->GetItemCount(), int64{2});
+		for (const auto& Card : FCastleInventoryTestAccess::Expand(EmptyBackpack->GetInventory().Hotbar))
 		{
 			TestTrue(TEXT("空栏随机房间有效"), Card.Validate(Reason));
 		}
@@ -505,7 +501,7 @@ bool FCastleRoomGroupRejectedTransactionTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("拒绝保留本次随机种子"), Random.GetCurrentSeed(), Seed);
 	}
 	TestTrue(TEXT("空栏拒绝不写库存也不广播"), Backpack->GetItemCount() == 0
-		&& Backpack->GetTempItemCount() == 0 && Observer->ObservedCounts.IsEmpty());
+		&& Backpack->GetStorageItemCount() == 0 && Observer->ObservedCounts.IsEmpty());
 
 	// 普通房首卡不具备词条，归一化要在准备阶段拒绝，原背包和随机流均保持。
 	auto* NormalBackpack = NewObject<UCastleBackpackComponent>();
@@ -536,7 +532,7 @@ bool FCastleRoomGroupRejectedTransactionTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("第二条非法规则拒绝整组"), UCastleItemGrantLibrary::TryGrantRoomGroup(
 		Broken, Backpack, Scene.Board, Pool, Random, Reward, Reason));
 	TestTrue(TEXT("晚失败无可见结果"), !Reward && Random.GetCurrentSeed() == Seed && Backpack->GetItemCount() == 0
-		&& Backpack->GetTempItemCount() == 0 && Observer->ObservedCounts.IsEmpty());
+		&& Backpack->GetStorageItemCount() == 0 && Observer->ObservedCounts.IsEmpty());
 
 	const auto* TopSupply = LoadGroup(6);
 	if (!TestNotNull(TEXT("正式顶格补给"), TopSupply)) { return false; }
@@ -886,10 +882,16 @@ bool FCastleSelfOrbitingRoomTraitTest::RunTest(const FString& Parameters)
 	TArray<FCastleBuildingDescriptor> Cards;
 	Cards.Init(Ordinary, 10);
 	Cards[0] = Orbit;
-	auto TempOrbit = Orbit;
-	TempOrbit.TraitRemainingRounds = 4;
-	Cards.Add(TempOrbit);
-	if (!Backpack->TryAddItemsAllowOverflow(Cards, Reason)) { AddError(Reason.ToString()); return false; }
+	auto StoredOrbit = Orbit;
+	StoredOrbit.TraitRemainingRounds = 4;
+	Cards.Add(StoredOrbit);
+	auto* Session = NewObject<UCastleInventorySession>();
+	if (!Backpack->TryAddCards(Cards, Reason) || !Session->Open(Backpack, Reason)
+		|| !Session->QuickMove({false, 2}, false, Reason) || !Session->Close(Reason))
+	{
+		AddError(Reason.ToString());
+		return false;
+	}
 	auto PlacedOrbit = Orbit;
 	PlacedOrbit.TraitRemainingRounds = 5;
 	auto* Room = Scene.PlaceCard(PlacedOrbit, FIntVector(1, 1, 0), Reason);
@@ -902,7 +904,7 @@ bool FCastleSelfOrbitingRoomTraitTest::RunTest(const FString& Parameters)
 	Backpack->OnBackpackChanged.AddDynamic(Observer, &UCastleBackpackTestObserver::Observe);
 	Director->SetPhaseForAutomation(ECastleDirectorPhase::SkyIsland);
 	Director->SetPhaseForAutomation(ECastleDirectorPhase::Editing);
-	TestEqual(TEXT("没有清场的返编辑不发牌"), Backpack->GetTempItemCount(), 1);
+	TestEqual(TEXT("没有清场的返编辑不发牌"), Backpack->GetItemCount(), int64{11});
 
 	for (int32 Round = 1; Round <= 7; ++Round)
 	{
@@ -910,15 +912,15 @@ bool FCastleSelfOrbitingRoomTraitTest::RunTest(const FString& Parameters)
 		if (!Scene.Board->SetPlacementSurfacePresentationHidden(true, Reason)) { AddError(Reason.ToString()); return false; }
 		Director->HandleBattleCleared(ECastleBattleKind::Normal, Round);
 		if (!TestEqual(TEXT("实际受理清场后先进入领奖"), Director->GetPhase(), ECastleDirectorPhase::Reward)) { return false; }
-		TestEqual(TEXT("尚未返回编辑时不发奖励"), Backpack->GetTempItemCount(), 1 + FMath::Min(5, Round - 1));
+		TestEqual(TEXT("尚未返回编辑时不发奖励"), Backpack->GetItemCount(), int64{11} + FMath::Min(5, Round - 1) + FMath::Min(4, Round - 1));
 		if (Round == 1)
 		{
 			// 错误的定义池要阻止本轮结算。配置恢复后同一清场恰好结算一次。
 			Scene.Board->BuildingDefinitions.Pop();
 			AddExpectedError(TEXT("自环绕炮塔结算失败"), EAutomationExpectedErrorFlags::Contains, 1);
 			TestFalse(TEXT("不完整的功能池拒绝本轮奖励"), Director->TryChooseReward(ECastleDirectorReward::Healing, Reason));
-			TestTrue(TEXT("失败保留余轮、临时库存与奖励阶段"), EqualCards(Backpack->GetItems(), MakeArrayView(Cards.GetData(), 10))
-				&& Backpack->GetTempItemCount() == 1 && Director->GetPhase() == ECastleDirectorPhase::Reward);
+			TestTrue(TEXT("失败保留余轮、临时库存与奖励阶段"), Backpack->GetInventory().Hotbar[0].Descriptor.TraitRemainingRounds == 5
+				&& Backpack->GetInventory().Storage[0].Descriptor.TraitRemainingRounds == 4 && Backpack->GetItemCount() == 11 && Director->GetPhase() == ECastleDirectorPhase::Reward);
 			Scene.Board->BuildingDefinitions = Pool;
 		}
 		if (!TestTrue(TEXT("正式领奖成功返回编辑"), Director->TryChooseReward(ECastleDirectorReward::Healing, Reason)))
@@ -928,28 +930,24 @@ bool FCastleSelfOrbitingRoomTraitTest::RunTest(const FString& Parameters)
 		}
 		FCastleBuildingDescriptor Main;
 		if (!Backpack->TryGetItemAt(0, Main)) { return false; }
-		TestTrue(TEXT("仅主栏消耗轮数，归零变回普通炮塔"), Main.TraitRemainingRounds == FMath::Max(0, 5 - Round)
+		TestTrue(TEXT("快捷栏消耗轮数，归零变回普通炮塔"), Main.TraitRemainingRounds == FMath::Max(0, 5 - Round)
 			&& Main.RoomTrait == (Round < 5 ? T::SelfOrbiting : T::None) && Main.Definition == Orbit.Definition
 			&& Main.Color == Orbit.Color && Main.Rarity == ECastleItemRarity::Legendary);
-		const auto Temp = Backpack->GetTempItems();
-		TestEqual(TEXT("每轮一张，最多五轮，满主栏后追加到临时栏"), Temp.Num(), 1 + FMath::Min(5, Round));
-		TestTrue(TEXT("临时栏和场上的自环绕不消耗轮数"), CastleRoomCards::HaveSameIdentity(Temp[0], TempOrbit)
-			&& CastleRoomCards::HaveSameIdentity(Room->GetBuildingDescriptor(), PlacedOrbit));
-		if (Round <= 5)
-		{
-			const auto& Reward = Temp.Last();
-			TestTrue(TEXT("随机功能塔为合法颜色、一级传说且不带特质"), MakeArrayView(FunctionTypes).Contains(Reward.GetBuildingType())
-				&& CastleTileColors::IsPlayable(Reward.Color) && Reward.Level == 1 && Reward.Rarity == ECastleItemRarity::Legendary && Reward.RoomTrait == T::None);
-		}
+		const auto& Stored = Backpack->GetInventory().Storage[0];
+		TestEqual(TEXT("存储区也消耗自环绕余轮"), Stored.Descriptor.TraitRemainingRounds, FMath::Max(0, 4 - Round));
+		TestTrue(TEXT("场上原卡保留回收信息"),
+			CastleRoomCards::HaveSameIdentity(Room->GetBuildingDescriptor(), PlacedOrbit));
+		TestEqual(TEXT("两区每轮各发一张，轮数用完停止"), Backpack->GetItemCount(),
+			int64{11} + FMath::Min(5, Round) + FMath::Min(4, Round));
 	}
 	TestEqual(TEXT("五轮各广播一次，之后无变更"), Observer->ObservedCounts.Num(), 5);
 	AddExpectedError(TEXT("导演拒绝非法或重复清场通知"), EAutomationExpectedErrorFlags::Contains, 1);
 	Director->HandleBattleCleared(ECastleBattleKind::Normal, 7);
-	TestEqual(TEXT("重复清场不追加奖励"), Backpack->GetTempItemCount(), 6);
+	TestEqual(TEXT("重复清场不追加奖励"), Backpack->GetItemCount(), int64{20});
 
 	// 留出真实主栏空位，棋盘回收仍是相同一级牌。之后与新炮塔合成，验证升级结果不会复制特质。
 	FCastleBuildingDescriptor Removed, Recovered;
-	if (!Backpack->TryRemoveItemAt(9, Removed, Reason) || !Scene.Board->RemoveBuildingToBackpack(Room, Backpack, Reason))
+	if (!Scene.Board->RemoveBuildingToBackpack(Room, Backpack, Reason))
 	{
 		AddError(Reason.ToString());
 		return false;

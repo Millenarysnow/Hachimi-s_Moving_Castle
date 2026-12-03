@@ -57,16 +57,8 @@ namespace
 			UCastleShopComponent& Shop = *Controller->GetShop();
 			if (!bPreparedInventory)
 			{
-				if (!Test.TestEqual(TEXT("MainMap 开局有五张牌"), Backpack.GetItemCount(), 5)) { return true; }
-				// 临时补满以继续覆盖数字键 0、满栏尾槽和滚轮边界，PIE 结束自动销毁这些样本。
-				auto Cards = Backpack.GetItems();
-				FText Reason;
-				if (!Test.TestTrue(TEXT("临时补满十槽以验证满栏"), Backpack.TryAddItemsAllowOverflow(Cards, Reason)))
-				{
-					Test.AddError(Reason.ToString());
-					return true;
-				}
-				// 补包发生在测试 Tick 中，给真实建造栏一帧刷新再检查贴图与标签。
+				if (!Test.TestEqual(TEXT("MainMap 开局有五张牌"), Backpack.GetItemCount(), int64{5})) { return true; }
+				// 开局空槽保持可选，用相同的实际视口验证滚轮和角标。
 				bPreparedInventory = true;
 				return false;
 			}
@@ -147,7 +139,7 @@ namespace
 				{
 					FCastleBuildingDescriptor Card;
 					FText Reason;
-					if (!Backpack.TryRemoveItemAt(Backpack.GetItemCount() - 1, Card, Reason))
+					if (!Backpack.TryTakeOneFromHotbarSilent(Backpack.GetItemCount() - 1, Card, Reason))
 					{
 						Test.AddError(Reason.ToString());
 						bActionSucceeded = false;
@@ -195,23 +187,12 @@ namespace
 			{EAction::ClickSecondSlot, 1, TEXT("设计模式点击第二张卡牌后选中状态切换")},
 			{EAction::EnterClassicMode, 1, TEXT("返回经典模式后保持选牌状态")},
 			{EAction::ClickFirstSlot, 0, TEXT("经典模式点击第一张卡牌后选中状态切换")},
-			{EAction::Up, 0, TEXT("满包首槽向上保持选中，不穿透到尾槽")},
+			{EAction::Up, 9, TEXT("首槽向上循环到空的第十槽")},
+			{EAction::Down, 0, TEXT("第十槽向下循环到首槽")},
 			{EAction::Down, 1, TEXT("首槽向下只向右移动一格")},
 			{EAction::Up, 0, TEXT("滚轮向上只向左移动一格")},
-			{EAction::Zero, 9, TEXT("数字键 0 仍直选第十槽")},
-			{EAction::Down, 9, TEXT("满包尾槽向下保持选中，不穿透到首槽")},
-			{EAction::Up, 8, TEXT("满包尾槽反向滚动可回到相邻槽")},
-			{EAction::ReduceCards, 1, TEXT("背包缩至两张后选中尾槽")},
-			{EAction::Down, 1, TEXT("未满背包的最后一张向下不进入空槽或跳到首槽")},
-			{EAction::Up, 0, TEXT("未满背包向上仍可选中相邻卡牌")},
-			{EAction::Up, 0, TEXT("未满背包首槽向上仍停在首槽")},
-			{EAction::Down, 1, TEXT("未满背包向下可回到最后一张")},
-			{EAction::ReduceCards, 0, TEXT("缩至单张后选中首槽")},
-			{EAction::Up, 0, TEXT("仅一张牌时向上不改变选择")},
-			{EAction::Down, 0, TEXT("仅一张牌时向下不改变选择")},
-			{EAction::ReduceCards, INDEX_NONE, TEXT("空包没有选中槽位")},
-			{EAction::Up, INDEX_NONE, TEXT("空包滚动不会伪造选中槽位")},
-			{EAction::RestoreCards, 0, TEXT("还原测试库存")},
+			{EAction::Zero, 9, TEXT("数字键 0 直选空的第十槽")},
+			{EAction::One, 0, TEXT("数字键 1 直选第一槽")},
 			{EAction::OpenShop, 0, TEXT("实际商店接管游戏输入")},
 			{EAction::Down, 0, TEXT("商店开启时滚轮不移动建造栏选中项")},
 			{EAction::ScrollThenCloseShop, 0, TEXT("滚轮与关闭商店同帧不修改选中项")},
@@ -255,7 +236,7 @@ namespace
 					|| !Test.TestNotNull(TEXT("正式槽位已绑定四色框"), Frames)
 					|| !Test.TestNotNull(TEXT("正式槽位已绑定卡牌数字和等级"), Stats)) { return false; }
 				const auto* Icon = Cast<UImage>(Area->GetActiveWidget());
-				if (!Cards.IsValidIndex(Index))
+				if (!Cards.IsValidIndex(Index) || !Cards[Index].Definition)
 				{
 					Test.TestTrue(TEXT("空槽隐藏卡框、图标与数字"), !Area->IsVisible() && !Stats->IsVisible() && !Frames->IsVisible());
 					continue;

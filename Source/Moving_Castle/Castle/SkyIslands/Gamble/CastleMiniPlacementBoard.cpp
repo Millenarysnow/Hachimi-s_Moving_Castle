@@ -122,7 +122,7 @@ bool FCastleMiniPlacementBoard::TryPlace(UCastleBackpackComponent& Backpack, con
 		return false;
 	}
 	if (!CanPlace(Card, Cell, OutReason, Target)) { return false; }
-	if (!Backpack.TryConsumeItemAt(BackpackIndex, Card, OutReason)) { return false; }
+	if (!Backpack.TryConsumeOneFromHotbar(BackpackIndex, Card, OutReason)) { return false; }
 	Occupied.Add(Cell, Placements.Add(FCastleMiniPlacement{Cell, Card}));
 	return true;
 }
@@ -136,7 +136,7 @@ bool FCastleMiniPlacementBoard::TryReturnLast(UCastleBackpackComponent& Backpack
 	}
 	TGuardValue<bool> Mutation(bMutating, true);
 	const FCastleMiniPlacement& Last = Placements.Last();
-	if (!Backpack.TryAddItemsAllowOverflow(MakeArrayView(&Last.Card, 1), OutReason)) { return false; }
+	if (!Backpack.TryAddCards(MakeArrayView(&Last.Card, 1), OutReason)) { return false; }
 	Occupied.Remove(Last.Cell);
 	Placements.Pop(EAllowShrinking::No);
 	return true;
@@ -172,7 +172,7 @@ bool FCastleMiniPlacementBoard::TrySettle(UCastleBackpackComponent& Backpack, co
 		{
 			for (const FCastleMiniPlacement& Placement : Placements) { Awards.Add(Placement.Card); }
 		}
-		if (!Backpack.TryAddItemsAllowOverflow(Awards, OutReason)) { return false; }
+		if (!Backpack.TryAddCards(Awards, OutReason)) { return false; }
 	}
 	Placements.Reset();
 	Occupied.Reset();

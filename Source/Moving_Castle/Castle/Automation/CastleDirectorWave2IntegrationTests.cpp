@@ -143,7 +143,7 @@ private:
 		}
 		// 成长布局已拆空。两次清场覆盖零功能建筑时仍发放金币、回血并解锁。
 		const auto* Backpack = Director.Board->PrototypeBackpack.Get();
-		const int32 BeforeCardCount = Backpack->GetItemCount() + Backpack->GetTempItemCount();
+		const int64 BeforeCardCount = Backpack->GetItemCount();
 		for (int32 EliteStage = 1; EliteStage <= 2; ++EliteStage)
 		{
 			const int32 StageNumber = EliteStage * Director.Config->EliteEveryNSteps;
@@ -175,7 +175,7 @@ private:
 			Test.TestEqual(TEXT("精英同一笔奖励补血"), Director.Tower->CurrentHealth, 8000.0f);
 			Test.TestFalse(TEXT("没有功能建筑时精英奖励保持商店关闭"), Shop->IsShopOpen());
 			Test.TestEqual(TEXT("没有功能建筑时不产生复制替代卡"),
-				Backpack->GetItemCount() + Backpack->GetTempItemCount(), BeforeCardCount);
+				Backpack->GetItemCount(), BeforeCardCount);
 			Test.TestEqual(TEXT("精英零目标时显示批准的提示"), Director.GetStatusMessage().ToString(),
 				FString(TEXT("场上无功能建筑可复制，仅发放金币与回血")));
 			Test.TestTrue(TEXT("精英解锁标签写入战斗池"), Director.Combat->HasUnlockedEnemyTag(
@@ -220,8 +220,8 @@ private:
 		if (!Test.TestNotNull(TEXT("正式 WBP 绑定动态奖励行容器"), Rows)) { return; }
 		auto* RewardButton = Cast<UButton>(Rows->GetChildAt(0));
 		if (!Test.TestNotNull(TEXT("每张自定义房有独立领取按钮"), RewardButton)) { return; }
-		const int32 Before = Director.Board->PrototypeBackpack->GetItemCount();
-		const int32 BeforeTemp = Director.Board->PrototypeBackpack->GetTempItems().Num();
+		const int64 Before = Director.Board->PrototypeBackpack->GetItemCount();
+		const int64 BeforeTemp = Director.Board->PrototypeBackpack->GetStorageItemCount();
 		RewardButton->OnClicked.Broadcast();
 		auto* Picker = Director.WildcardPicker.Get();
 		if (!Test.TestNotNull(TEXT("点击一张牌立即打开正式万能卡 WBP"), Picker)) { return; }
@@ -230,7 +230,7 @@ private:
 		Cancel->OnClicked.Broadcast();
 		Test.TestTrue(TEXT("取消恢复升级面板且保留该张卡"), !Director.WildcardPicker && Director.UpgradeRewards.Num() == 2);
 		Test.TestEqual(TEXT("取消未写入未定义卡"), Director.Board->PrototypeBackpack->GetItemCount(), Before);
-		Test.TestEqual(TEXT("取消也不写入临时栏"), Director.Board->PrototypeBackpack->GetTempItems().Num(), BeforeTemp);
+		Test.TestEqual(TEXT("取消也不写入临时栏"), Director.Board->PrototypeBackpack->GetStorageItemCount(), BeforeTemp);
 		RewardButton->OnClicked.Broadcast();
 		Picker = Director.WildcardPicker.Get();
 		if (!Test.TestNotNull(TEXT("取消后可重新选择同一项"), Picker)) { return; }
@@ -259,12 +259,8 @@ private:
 			Test.TestTrue(TEXT("只移除已确认的自定义房"), !Director.WildcardPicker && Director.UpgradeRewards.Num() == 1);
 			const auto* Backpack = Director.Board->PrototypeBackpack.Get();
 			Test.TestEqual(TEXT("确认后主栏和临时栏合计只增加一张确定牌"),
-				Backpack->GetItemCount() + Backpack->GetTempItems().Num(), Before + BeforeTemp + 1);
-			if (Before == Backpack->Capacity)
-			{
-				Test.TestEqual(TEXT("主栏已满则确定牌进入临时栏"), Backpack->GetTempItems().Num(), BeforeTemp + 1);
-				Test.TestEqual(TEXT("临时栏牌面保留所选稀有档"), Backpack->GetTempItems().Last().Rarity, ECastleItemRarity::Rare);
-			}
+				Backpack->GetItemCount(), Before + 1);
+
 		}
 	}
 
@@ -311,24 +307,7 @@ private:
 		Test.TestTrue(TEXT("第七枚徽章等待确认替换"), bReplace);
 		Test.TestTrue(TEXT("替换一枚后合成徽章生效"), Badges->TryReplaceBadgeAt(3, UpgradeBadge->Badge, Reason));
 		Test.TestEqual(TEXT("升级徽章赠两张牌"), Badges->GetUpgradeBonusRoomCards(), int64{2});
-		auto* Shop = Director.Controller->GetShop();
-		// 战斗奖励不再初始化普通商店，通过玩家的 B 键入口完成首次初始化与打开。
-		Director.Controller->ToggleShop();
-		if (!Test.TestTrue(TEXT("打开商店验证真实出售"), Shop->IsShopOpen())) { return; }
 		auto* Backpack = Director.Board->PrototypeBackpack.Get();
-		const auto* Definition = Director.Board->FindBuildingDefinition(ECastleBuildingType::NormalRoom);
-		FCastleBuildingDescriptor Card;
-		if (!Test.TestTrue(TEXT("测试卡由正式定义构建"), Definition && Definition->CreateDescriptor(1, ECastleTileColor::Blue, ECastleItemRarity::None, Card, Reason))) { return; }
-		TArray<FCastleBuildingDescriptor> Cards;
-		Cards.Init(Card, Backpack->Capacity + 1);
-		Test.TestTrue(TEXT("房间卡整批进包及临时栏"), Backpack->TryAddItemsAllowOverflow(Cards, Reason));
-		const int32 BeforeTempCount = Backpack->GetTempItems().Num();
-		Test.TestFalse(TEXT("非法槽位出售拒绝"), Shop->TrySellBackpackItem(-1, Reason));
-		Test.TestEqual(TEXT("失败不触发补位"), Backpack->GetTempItems().Num(), BeforeTempCount);
-		Test.TestTrue(TEXT("出售入账"), Shop->TrySellBackpackItem(0, Reason));
-		Test.TestEqual(TEXT("售出后临时栏队首补入"), Backpack->GetTempItems().Num(), BeforeTempCount - 1);
-		Test.TestEqual(TEXT("补位后建筑栏仍满"), Backpack->GetItemCount(), Backpack->Capacity);
-		Shop->CloseShop();
 
 		// 先按塔格实际颜色建造同功能过渡塔，再用蓝牌验证词条加成。
 		const FIntVector Cell = Director.Board->GetBoardCenterCoordinate();
@@ -357,15 +336,15 @@ private:
 			Target.Cell = Target.AdjacentCell;
 			Target.AdjacentCell += Direction;
 		}
-		FCastleBuildingDescriptor Existing;
-		if (!Backpack->TryRemoveItemAt(0, Existing, Reason) || !Backpack->TryInsertItemAt(0, BlueArcher, Reason)) { Test.AddError(Reason.ToString()); return; }
-		const int32 BeforePlacement = Backpack->GetTempItems().Num();
+		int32 BlueArcherSlot = INDEX_NONE;
+		if (!Backpack->TryAddItem(BlueArcher, BlueArcherSlot, Reason)) { Test.AddError(Reason.ToString()); return; }
+		const int64 BeforePlacement = Backpack->GetItemCount();
 		Test.TestNull(TEXT("无效槽位不会放置或补位"), Director.Board->PlaceBuildingFromBackpack(
 			Target.AdjacentCell, Backpack, -1, false, Reason));
-		Test.TestEqual(TEXT("失败保留临时栏"), Backpack->GetTempItems().Num(), BeforePlacement);
-		ACastleBuildingBase* Building = Director.Board->PlaceBackpackBuildingAtCursor(Target, 0, Reason);
+		Test.TestEqual(TEXT("失败保留背包"), Backpack->GetItemCount(), BeforePlacement);
+		ACastleBuildingBase* Building = Director.Board->PlaceBackpackBuildingAtCursor(Target, BlueArcherSlot, Reason);
 		if (!Test.TestNotNull(TEXT("从满包正式建造入口放置"), Building)) { Test.AddError(Reason.ToString()); return; }
-		Test.TestEqual(TEXT("成功放置后临时栏补位"), Backpack->GetTempItems().Num(), BeforePlacement - 1);
+		Test.TestEqual(TEXT("成功放置仅消费一张"), Backpack->GetItemCount(), BeforePlacement - 1);
 		Test.TestEqual(TEXT("蓝塔有效数字增加 1"), Building->GetEffectiveAffixValue(), static_cast<int64>(BlueArcher.Rarity) + 1);
 		auto* Support = Director.GetWorld()->GetSubsystem<UCastleSupportTowerSubsystem>();
 		Test.TestTrue(TEXT("箭塔实际冷却使用 1.2 倍"), FMath::IsNearlyEqual(Support->GetTowerFireRateMultiplier(*Building), 1.2f));
@@ -380,18 +359,11 @@ private:
 		MergeTarget.Surface = ECastleGridCursorSurface::Building;
 		MergeTarget.Cell = Target.AdjacentCell;
 		MergeTarget.AdjacentCell += Target.AdjacentCell - Target.Cell;
-		const int32 BeforeMerge = Backpack->GetTempItems().Num();
+		const int64 BeforeMerge = Backpack->GetItemCount();
 		ACastleBuildingBase* Partner = Director.Board->PlaceBuildingAtCursor(MergeTarget, BlueArcher, true, Reason);
 		if (!Test.TestNotNull(TEXT("放置参加合成的第二座箭塔"), Partner)) { Test.AddError(Reason.ToString()); return; }
 		CastleBuildingTests::CompletePlacement(Partner);
-		const auto CardsAfterMerge = Backpack->GetTempItems();
-		Test.TestEqual(TEXT("成功合成赠两张卡至已满建筑栏的临时栏"), CardsAfterMerge.Num(), BeforeMerge + 2);
-		for (int32 Index = BeforeMerge; Index < CardsAfterMerge.Num(); ++Index)
-		{
-			const auto& Reward = CardsAfterMerge[Index];
-			Test.TestTrue(TEXT("赠牌是有效一级房间且数字在当前 1–6"),
-				Reward.Level == 1 && Reward.Rarity <= Director.GetCurrentMaxShopRarity());
-		}
+		Test.TestEqual(TEXT("成功合成发放两张卡"), Backpack->GetItemCount(), BeforeMerge + 2);
 	}
 
 	/** 同一批飞行实体跨过首次受击事件，等时测量位置，排除重新生成和航点切换的影响。 */

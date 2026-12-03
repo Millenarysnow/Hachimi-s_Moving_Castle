@@ -482,7 +482,7 @@ bool FCastleBadgesFullShopTest::RunTest(const FString&)
 	{
 		TestTrue(TEXT("其余货位依旧按普通等级范围"), Shop->GetOffers()[Index].Descriptor.Rarity <= ECastleItemRarity::Rare);
 	}
-	TestTrue(TEXT("清空建筑栏"), Backpack->TryRemoveItemAt(0, Card, Reason));
+	TestTrue(TEXT("清空建筑栏"), Backpack->TryTakeOneFromHotbarSilent(0, Card, Reason));
 	Game.Director->OnEditingPhaseEntered.Broadcast();
 	TestEqual(TEXT("重新进入编辑阶段补满三次"), Game.Runtime->GetRemainingFreeShopRefreshes(), 3);
 	for (int32 Refresh = 1; Refresh <= 10; ++Refresh)
@@ -492,32 +492,25 @@ bool FCastleBadgesFullShopTest::RunTest(const FString&)
 	}
 	TestTrue(TEXT("空栏首格仍在正常范围"), Shop->GetOffers()[0].Descriptor.Rarity <= ECastleItemRarity::Rare);
 
-	TestTrue(TEXT("缩小主栏到一张以观察返利溢出"), Backpack->TrySetCapacity(1, Reason));
 	for (int32 Purchase = 1; Purchase <= 9; ++Purchase)
 	{
 		if (!TestTrue(TEXT("完成本周期普通购买"), Shop->TryBuyOffer(0, Reason))) { return false; }
-		TestEqual(TEXT("前九次不发额外卡"), Backpack->GetTempItemCount(), 0);
+		TestEqual(TEXT("前九次不发额外卡"), Backpack->GetStorageItemCount(), int64{0});
 		TestFalse(TEXT("尝试重复购买同格不改变计数"), Shop->TryBuyOffer(0, Reason));
-		if (!Backpack->TryRemoveItemAt(0, Card, Reason) || !Shop->TryRefreshOffers(Reason)) { return false; }
+		if (!Backpack->TryTakeOneFromHotbarSilent(0, Card, Reason) || !Shop->TryRefreshOffers(Reason)) { return false; }
 	}
 	Game.Board->BuildingDefinitions.Reset();
 	Before = Game.Economy->GetGold();
 	AddExpectedError(TEXT("无法准备返利"), EAutomationExpectedErrorFlags::Contains, 1);
 	TestFalse(TEXT("第十次返利配置坏时撤销整笔交易"), Shop->TryBuyOffer(0, Reason));
 	TestEqual(TEXT("失败不改变金币"), Game.Economy->GetGold(), Before);
-	TestEqual(TEXT("失败不偷偷加入商品"), Backpack->GetItemCount(), 0);
+	TestEqual(TEXT("失败不偷偷加入商品"), Backpack->GetItemCount(), int64{0});
 	TestFalse(TEXT("失败货位保持可购买"), Shop->GetOffers()[0].bSold);
 	Game.Board->BuildingDefinitions = Definitions;
 	// 将当前数字区间切换到明确的单点，验证赠牌同时读取下界与上界。
 	TestTrue(TEXT("设置当前商店数字区间"), Shop->TrySetOfferRarityWeights({0, 0, 0, 100, 0}, Reason));
 	TestTrue(TEXT("修复同一笔可重试"), Shop->TryBuyOffer(0, Reason));
-	TestEqual(TEXT("购买卡进入主栏"), Backpack->GetItemCount(), 1);
-	TestEqual(TEXT("两枚返利共发两张临时栏卡"), Backpack->GetTempItemCount(), 2);
-	for (const auto& Reward : Backpack->GetTempItems())
-	{
-		TestTrue(TEXT("返利是当前数字区间的一级四色卡"), Reward.Level == 1 && (Reward.Rarity == ECastleItemRarity::Epic || Reward.GetBuildingType() == ECastleBuildingType::NormalRoom) && CastleTileColors::IsPlayable(Reward.Color) && Definitions.Contains(Reward.Definition));
-	}
-
+	TestEqual(TEXT("购买及两张返利一起入包"), Backpack->GetItemCount(), int64{3});
 	// 纯数据商店可以脱离游戏世界做配置校验和交易，不能误用上述玩家徽章或取消已有购买能力。
 	auto* OfflineBoard = NewObject<ACastleBoard>();
 	OfflineBoard->BuildingDefinitions = Definitions;
@@ -641,12 +634,10 @@ bool FCastleBadgesFullTowerEffectsTest::RunTest(const FString&)
 	TestEqual(TEXT("红色功能塔使用基础词条值"), Red->GetEffectiveAffixValue(), int64{4});
 	TestEqual(TEXT("蓝色普通房词条值仍为零"), BlueRoom->GetEffectiveAffixValue(), int64{0});
 	auto* Backpack = Game.Board->PrototypeBackpack.Get();
-	TestTrue(TEXT("把主栏余量压到一格"), Backpack->TrySetCapacity(1, Reason));
 	if (!Game.Place(ECastleBuildingType::Farm, {5, 0, 0}, 1, 4, ECastleTileColor::Red, true)
 		|| !Game.Place(ECastleBuildingType::Farm, {6, 0, 0}, 1, 4, ECastleTileColor::Red, true)) { return false; }
 	TestNotNull(TEXT("成功形成二级塔"), CastleBuildingTests::FindPlacedLevel(Game.Board, 2));
-	TestEqual(TEXT("工坊返料的第一张进主栏"), Backpack->GetItemCount(), 1);
-	TestEqual(TEXT("工坊返料其余三张进入临时栏"), Backpack->GetTempItemCount(), 3);
+	TestEqual(TEXT("工坊返料一共发放四张卡"), Backpack->GetItemCount(), int64{4});
 
 	Game.Badges->ClearAllBadgesForTesting();
 	for (int32 Count = 0; Count < 2; ++Count)

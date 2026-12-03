@@ -25,7 +25,7 @@ bool UCastleShopComponent::InitializeShop(UCastleEconomyComponent* InEconomy, AC
 {
 	if (!InitializeShopState(InEconomy, InBoard, OutFailureReason)) { return false; }
 	// 成功绑定的正式商店即使关闭，棋盘仍执行该房间容量。
-	InBoard->BoundShops.Add(this);
+	InBoard->StandaloneRoomLimit = RoomLimit;
 	return true;
 }
 
@@ -335,7 +335,7 @@ void UCastleShopComponent::CommitRewardShop(UCastleShopComponent& Candidate)
 	Economy = Candidate.Economy;
 	Board = Candidate.Board;
 	// 只有正式提交才能让新商店约束棋盘，临时换批对象从不登记。
-	Board->BoundShops.AddUnique(this);
+	Board->StandaloneRoomLimit = RoomLimit;
 	Backpack = Candidate.Backpack;
 	PricingStrategy = Candidate.PricingStrategy;
 	Offers = MoveTemp(Candidate.Offers);
@@ -355,6 +355,7 @@ bool UCastleShopComponent::TrySetRoomLimit(const int32 NewRoomLimit, FText& OutF
 		return false;
 	}
 	RoomLimit = NewRoomLimit;
+	if (IsValid(Board)) { Board->StandaloneRoomLimit = RoomLimit; }
 	return true;
 }
 
@@ -402,10 +403,10 @@ bool UCastleShopComponent::RefreshOffersInternal(const bool bRewardRefresh, FTex
 	TArray<FCastleShopOffer> Candidates;
 	TOptional<FCastleBuildingDescriptor> FirstMatch;
 	const bool bMatchFirst = Runtime && Runtime->IsMatchingShopRefreshDue();
-	if (bMatchFirst && Backpack->GetItemCount() > 0)
+	if (bMatchFirst && Backpack->FindFirstHotbarSlot() != INDEX_NONE)
 	{
 		FCastleBuildingDescriptor FirstCard;
-		if (!Backpack->TryGetItemAt(0, FirstCard) || !FirstCard.Validate(OutFailureReason))
+		if (!Backpack->TryGetItemAt(Backpack->FindFirstHotbarSlot(), FirstCard) || !FirstCard.Validate(OutFailureReason))
 		{
 			UE_LOG(LogMoving_Castle, Error, TEXT("商店 %s 无法匹配背包 %s 首张牌 %s：%s。"),
 				*GetPathName(), *Backpack->GetPathName(), *GetPathNameSafe(FirstCard.Definition.Get()), *OutFailureReason.ToString());
@@ -546,30 +547,23 @@ bool UCastleShopComponent::TryBuyOffer(int32 OfferIndex, FText& OutFailureReason
 			}
 		}
 	}
-	int32 AddedIndex = INDEX_NONE;
-	if (!Backpack->TryAddItem(Offers[OfferIndex].Descriptor, AddedIndex, OutFailureReason))
+	FCastleInventoryState Candidate = Backpack->GetInventory();
+	FCastleInventorySlotRef Added;
+	if (!Backpack->TryAddStack(Candidate, {Offers[OfferIndex].Descriptor, 1}, Added, OutFailureReason)
+		|| !Backpack->TryAddBatch(Candidate, RebateCards, OutFailureReason))
 	{
 		return false;
 	}
-	Offers[OfferIndex].bSold = true;
+	// 第一阶段的旧货架仍通过原金币事务提交，背包切换到两区快照。
 	if (!Economy->TrySpendShopGold(Price, [&]()
 	{
-		if (!RebateCards.IsEmpty() && !Backpack->TryAddItemsAllowOverflow(RebateCards, OutFailureReason)) { return false; }
+		Backpack->Inventory = MoveTemp(Candidate);
+		Offers[OfferIndex].bSold = true;
 		if (Runtime) { Runtime->RecordShopPurchase(); }
 		RandomStream = CandidateStream;
 		return true;
-	}, OutFailureReason))
-	{
-		// 此处只处理不可预期的提交失败；回滚必须显式校验，绝不能留下免费卡牌。
-		Offers[OfferIndex].bSold = false;
-		FCastleBuildingDescriptor Removed;
-		FText RollbackReason;
-		if (!Backpack->TryRemoveItemAt(AddedIndex, Removed, RollbackReason))
-		{
-			UE_LOG(LogMoving_Castle, Error, TEXT("商店购买回滚失败：%s"), *RollbackReason.ToString());
-		}
-		return false;
-	}
+	}, OutFailureReason)) { return false; }
+	Backpack->OnBackpackChanged.Broadcast();
 	if (!RebateCards.IsEmpty())
 	{
 		UE_LOG(LogMoving_Castle, Display, TEXT("商店返利：本次购买额外发放 %d 张随机房间卡。"), RebateCards.Num());
@@ -606,21 +600,21 @@ bool UCastleShopComponent::TrySellBackpackItem(int32 BackpackIndex, FText& OutFa
 	}
 	TGuardValue<bool> TradeGuard(bTrading, true);
 	FCastleBuildingDescriptor Removed;
-	if (!Backpack->TryRemoveItemAt(BackpackIndex, Removed, OutFailureReason))
+	if (!Backpack->TryTakeOneFromHotbarSilent(BackpackIndex, Removed, OutFailureReason))
 	{
 		return false;
 	}
 	if (!Economy->TryAddGold(Price, OutFailureReason))
 	{
 		FText RollbackReason;
-		if (!Backpack->TryInsertItemAt(BackpackIndex, Removed, RollbackReason))
+		if (!Backpack->TryRestoreOneToHotbarSilent(BackpackIndex, Removed, RollbackReason))
 		{
 			UE_LOG(LogMoving_Castle, Error, TEXT("商店出售回滚失败：%s"), *RollbackReason.ToString());
 		}
 		return false;
 	}
 	// 金币已入账，暂取的空槽现在可以由临时栏队首补位。
-	Backpack->CommitAutoRefillFromTempBar();
+	Backpack->OnBackpackChanged.Broadcast();
 	OnShopChanged.Broadcast();
 	return true;
 }

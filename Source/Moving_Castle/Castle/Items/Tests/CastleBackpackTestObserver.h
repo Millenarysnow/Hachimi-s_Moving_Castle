@@ -18,7 +18,7 @@ public:
 	{
 		if (const UCastleBackpackComponent* Source = Backpack.Get())
 		{
-			ObservedCounts.Emplace(Source->GetItemCount(), Source->GetTempItemCount());
+			ObservedCounts.Emplace(Source->GetItemCount(), Source->GetStorageItemCount());
 		}
 	}
 };

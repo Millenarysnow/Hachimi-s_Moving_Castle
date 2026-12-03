@@ -2,187 +2,366 @@
 
 #include "CastleBackpackComponent.h"
 
-#include "CastleBuildingBase.h"
 #include "CastleBuildingDefinition.h"
 #include "Items/CastleItemTypes.h"
 #include "Moving_Castle.h"
 
+namespace
+{
+	int64 CountCards(TConstArrayView<FCastleInventorySlot> Slots)
+	{
+		int64 Count = 0;
+		for (const FCastleInventorySlot& Slot : Slots) { Count += Slot.Count; }
+		return Count;
+	}
+}
+
+const FCastleInventorySlot* FCastleInventoryState::Find(const FCastleInventorySlotRef Slot) const
+{
+	const TArray<FCastleInventorySlot>& Slots = Slot.bStorage ? Storage : Hotbar;
+	return Slots.IsValidIndex(Slot.Index) ? &Slots[Slot.Index] : nullptr;
+}
+
+FCastleInventorySlot* FCastleInventoryState::Find(const FCastleInventorySlotRef Slot)
+{
+	TArray<FCastleInventorySlot>& Slots = Slot.bStorage ? Storage : Hotbar;
+	return Slots.IsValidIndex(Slot.Index) ? &Slots[Slot.Index] : nullptr;
+}
+
 UCastleBackpackComponent::UCastleBackpackComponent()
 {
-	// 背包只在明确的放入、取出操作时变化，不需要每帧执行逻辑。
+	// 固定快捷栏在组件构造后立即可用，存储区始终提供至少四个完整空行。
 	PrimaryComponentTick.bCanEverTick = false;
-	Capacity = 10;
-}
-void UCastleBackpackComponent::BeginPlay()
-{
-	Super::BeginPlay();
-
-	if (Capacity < 1)
-	{
-		UE_LOG(LogMoving_Castle, Error, TEXT("背包配置错误：Capacity 必须大于 0，当前值为 %d。"), Capacity);
-	}
+	Inventory.Hotbar.SetNum(HotbarSize);
+	Inventory.Storage.SetNum(StorageColumns * MinStorageRows);
 }
 
-bool UCastleBackpackComponent::HasFreeSlots(int32 RequiredSlots) const
+int64 UCastleBackpackComponent::GetItemCount() const
 {
-	if (RequiredSlots < 0)
-	{
-		return false;
-	}
-
-	return Items.Num() + RequiredSlots <= Capacity;
+	return CountCards(Inventory.Hotbar) + GetStorageItemCount();
 }
 
-bool UCastleBackpackComponent::TryCountStoredRoomCells(int32& OutCells, FText& OutReason) const
+int64 UCastleBackpackComponent::GetStorageItemCount() const
 {
-	OutCells = INDEX_NONE;
-	OutReason = FText::GetEmpty();
-	// 临时栏只是延后摆放的已拥有牌。补位搬动卡牌时，两栏合计占格保持不变。
+	return CountCards(Inventory.Storage);
+}
+
+int64 UCastleBackpackComponent::CountMatchingCards(const FCastleBuildingDescriptor& Descriptor) const
+{
 	int64 Count = 0;
-	for (const TArray<FCastleBuildingDescriptor>* Bar : {&Items, &TempItems})
+	for (const auto* Slots : {&Inventory.Hotbar, &Inventory.Storage})
 	{
-		for (const FCastleBuildingDescriptor& Item : *Bar)
+		for (const FCastleInventorySlot& Slot : *Slots)
 		{
-			const int32 Cells = ACastleBuildingBase::GetExpectedFootprintCellCount(Item.Level);
-			if (Cells <= 0)
+			if (!Slot.IsEmpty() && CastleRoomCards::HaveSameIdentity(Slot.Descriptor, Descriptor))
 			{
-				OutReason = FText::FromString(FString::Printf(TEXT("背包 %s 的房间卡 %s 等级 %d 无有效占格数。"),
-					*GetPathName(), *GetPathNameSafe(Item.Definition.Get()), Item.Level));
-				return false;
+				Count += Slot.Count;
 			}
-			Count += Cells;
 		}
 	}
-	if (Count > MAX_int32)
-	{
-		OutReason = FText::FromString(FString::Printf(TEXT("背包 %s 的房间总格数超过整数上限。"), *GetPathName()));
-		return false;
-	}
-	OutCells = static_cast<int32>(Count);
+	return Count;
+}
+
+bool UCastleBackpackComponent::TryGetSlot(const FCastleInventorySlotRef& Ref, FCastleInventorySlot& OutSlot) const
+{
+	OutSlot = {};
+	const FCastleInventorySlot* Slot = Inventory.Find(Ref);
+	if (!Slot) { return false; }
+	OutSlot = *Slot;
 	return true;
 }
 
-bool UCastleBackpackComponent::TryGetItemAt(int32 Index, FCastleBuildingDescriptor& OutDescriptor) const
+bool UCastleBackpackComponent::TryGetHotbarSlot(const int32 HotbarIndex, FCastleInventorySlot& OutSlot) const
 {
-	if (!Items.IsValidIndex(Index))
-	{
-		return false;
-	}
+	return TryGetSlot({false, HotbarIndex}, OutSlot);
+}
 
-	OutDescriptor = Items[Index];
+bool UCastleBackpackComponent::TryGetFirstHotbarCard(int32& OutHotbarIndex, FCastleBuildingDescriptor& OutDescriptor) const
+{
+	OutDescriptor = {};
+	OutHotbarIndex = FindFirstHotbarSlot();
+	return TryGetItemAt(OutHotbarIndex, OutDescriptor);
+}
+
+int32 UCastleBackpackComponent::CountOccupiedSlots() const
+{
+	int32 Count = 0;
+	for (const auto* Slots : {&Inventory.Hotbar, &Inventory.Storage})
+	{
+		for (const FCastleInventorySlot& Slot : *Slots) { Count += Slot.IsEmpty() ? 0 : 1; }
+	}
+	return Count;
+}
+
+int32 UCastleBackpackComponent::FindFirstHotbarSlot() const
+{
+	return Inventory.Hotbar.IndexOfByPredicate([](const FCastleInventorySlot& Slot) { return !Slot.IsEmpty(); });
+}
+
+bool UCastleBackpackComponent::TryGetItemAt(const int32 Index, FCastleBuildingDescriptor& OutDescriptor) const
+{
+	const FCastleInventorySlot* Slot = Inventory.Find({false, Index});
+	if (!Slot || Slot->IsEmpty()) { return false; }
+	OutDescriptor = Slot->Descriptor;
 	return true;
 }
 
-bool UCastleBackpackComponent::TryAddItem(const FCastleBuildingDescriptor& Descriptor, int32& OutIndex, FText& OutFailureReason)
+TArray<FCastleBuildingDescriptor> UCastleBackpackComponent::GetItems() const
 {
-	OutIndex = INDEX_NONE;
-	OutFailureReason = FText::GetEmpty();
-
-	if (!ValidateDescriptorForStorage(Descriptor, OutFailureReason))
-	{
-		return false;
-	}
-
-	if (Capacity < 1)
-	{
-		OutFailureReason = FText::FromString(TEXT("背包容量必须大于 0。"));
-		return false;
-	}
-
-	if (Items.Num() >= Capacity)
-	{
-		OutFailureReason = FText::FromString(TEXT("背包已满，无法加入建筑卡牌。"));
-		UE_LOG(LogMoving_Castle, Warning, TEXT("背包 %s 建筑栏已满，拒绝通过普通入口加入资产 %s。"),
-			*GetPathName(), *GetPathNameSafe(Descriptor.Definition.Get()));
-		return false;
-	}
-
-	OutIndex = Items.Add(Descriptor);
-	// 商店随后才提交扣款。保留底层插入语义，避免监听者读到未提交的商品状态。
-	return true;
+	TArray<FCastleBuildingDescriptor> Result;
+	Result.Reserve(HotbarSize);
+	for (const FCastleInventorySlot& Slot : Inventory.Hotbar) { Result.Add(Slot.Descriptor); }
+	return Result;
 }
 
-bool UCastleBackpackComponent::TryAddItemAllowOverflow(const FCastleBuildingDescriptor& Descriptor,
-	bool& bOutWentToTempBar, int32& OutIndex, FText& OutFailureReason)
+bool UCastleBackpackComponent::RejectInventory(const FText& Reason, FText& OutReason,
+	const UCastleBuildingDefinition* Definition) const
 {
-	bOutWentToTempBar = IsFull();
-	OutIndex = bOutWentToTempBar ? TempItems.Num() : Items.Num();
-	if (!TryAddItemsAllowOverflow(MakeArrayView(&Descriptor, 1), OutFailureReason))
+	OutReason = Reason;
+	UE_LOG(LogMoving_Castle, Error, TEXT("背包 %s 的建筑资产 %s 操作失败：%s"),
+		*GetPathName(), *GetPathNameSafe(Definition), *OutReason.ToString());
+	return false;
+}
+
+bool UCastleBackpackComponent::ValidateDescriptorForStorage(const FCastleBuildingDescriptor& Descriptor,
+	FText& OutReason) const
+{
+	if (Descriptor.Level != 1)
 	{
-		bOutWentToTempBar = false;
-		OutIndex = INDEX_NONE;
-		return false;
+		return RejectInventory(INVTEXT("建筑栏仅允许一级单格建筑卡。"), OutReason, Descriptor.Definition.Get());
+	}
+	if (!Descriptor.Validate(OutReason) || !CastleRoomCards::ValidateTrait(Descriptor, OutReason))
+	{
+		const FText Reason = OutReason;
+		return RejectInventory(Reason, OutReason, Descriptor.Definition.Get());
 	}
 	return true;
 }
 
-bool UCastleBackpackComponent::TryAddItemsAllowOverflow(const TConstArrayView<FCastleBuildingDescriptor> Descriptors,
-	FText& OutFailureReason)
+bool UCastleBackpackComponent::TryMergeStack(FCastleInventorySlot& Destination, const FCastleInventorySlot& Stack,
+	FText& OutReason) const
 {
-	if (!CanApplyItemBatch(Descriptors, nullptr, false, OutFailureReason)) { return false; }
-	ApplyValidatedItemBatch(Descriptors, nullptr, false);
-	OnBackpackChanged.Broadcast();
+	// 在整型相加前比较剩余容量。溢出时保留目标栈和来源栈，禁止把余量分散到下一槽。
+	if (Stack.Count <= 0 || Destination.Count < 0 || Stack.Count > MAX_int32 - Destination.Count)
+	{
+		return RejectInventory(INVTEXT("堆叠张数无效或超过整数上限。"), OutReason, Stack.Descriptor.Definition.Get());
+	}
+	if (Destination.IsEmpty()) { Destination = Stack; }
+	else { Destination.Count += Stack.Count; }
 	return true;
 }
 
-bool UCastleBackpackComponent::CanApplyItemBatch(const TConstArrayView<FCastleBuildingDescriptor> Descriptors,
-	const TArray<FCastleBuildingDescriptor>* MainBarAfter, const bool bRefill, FText& OutFailureReason) const
+bool UCastleBackpackComponent::TryNormalizeStorage(FCastleInventoryState& Candidate, FText& OutReason) const
 {
-	OutFailureReason = FText::GetEmpty();
-	if (!IsInGameThread() || Capacity < 1 || Items.Num() > Capacity
-		|| (MainBarAfter ? MainBarAfter->Num() > Capacity : Descriptors.IsEmpty()))
+	const int32 Last = Candidate.Storage.FindLastByPredicate([](const FCastleInventorySlot& Slot) { return !Slot.IsEmpty(); });
+	const int64 Rows = Last == INDEX_NONE ? MinStorageRows : FMath::Max(MinStorageRows, Last / StorageColumns + 2);
+	const int64 Slots = Rows * StorageColumns;
+	if (Slots > MAX_int32 - HotbarSize)
 	{
-		OutFailureReason = INVTEXT("建筑卡牌必须在游戏线程发放，且背包容量有效、卡牌批次非空。");
-		UE_LOG(LogMoving_Castle, Error, TEXT("背包 %s 发放失败：容量 %d，批次张数 %d。%s"),
-			*GetPathName(), Capacity, Descriptors.Num(), *OutFailureReason.ToString());
-		return false;
+		return RejectInventory(INVTEXT("存储区索引超过整数上限。"), OutReason);
 	}
-	const auto ValidateBatch = [this, &OutFailureReason](const TConstArrayView<FCastleBuildingDescriptor> Batch)
+	// 候选状态尾端只删空槽，可保留从首行到最高非空行之间的所有空洞。
+	Candidate.Storage.SetNum(static_cast<int32>(Slots), EAllowShrinking::No);
+	return true;
+}
+
+bool UCastleBackpackComponent::TryAddStack(FCastleInventoryState& Candidate, const FCastleInventorySlot& Stack,
+	FCastleInventorySlotRef& OutSlot, FText& OutReason) const
+{
+	OutSlot = {};
+	if (!ValidateDescriptorForStorage(Stack.Descriptor, OutReason)) { return false; }
+	const auto Matches = [&Stack](const FCastleInventorySlot& Other)
 	{
-		for (const FCastleBuildingDescriptor& Descriptor : Batch)
-		{
-			if (ValidateDescriptorForStorage(Descriptor, OutFailureReason)) { continue; }
-			if (Descriptor.Level == 1)
-			{
-				UE_LOG(LogMoving_Castle, Error, TEXT("背包 %s 拒绝整批建筑卡牌：资产 %s，%s"),
-					*GetPathName(), *GetPathNameSafe(Descriptor.Definition.Get()), *OutFailureReason.ToString());
-			}
-			return false;
-		}
-		return true;
+		return !Other.IsEmpty() && CastleRoomCards::HaveSameIdentity(Other.Descriptor, Stack.Descriptor);
 	};
-	if (MainBarAfter && !ValidateBatch(*MainBarAfter)) { return false; }
-	if (bRefill)
+	// 按身份查找优先于填空。储物区始终留有空行，故候选状态必有一个可寻址的空位。
+	const int32 HotbarMatch = Candidate.Hotbar.IndexOfByPredicate(Matches);
+	const int32 StorageMatch = Candidate.Storage.IndexOfByPredicate(Matches);
+	if (HotbarMatch != INDEX_NONE) { OutSlot = {false, HotbarMatch}; }
+	else if (StorageMatch != INDEX_NONE) { OutSlot = {true, StorageMatch}; }
+	else
 	{
-		const int32 FreeSlots = Capacity - (MainBarAfter ? MainBarAfter->Num() : Items.Num());
-		const int32 RefillCount = FMath::Min(FreeSlots, TempItems.Num());
-		if (!ValidateBatch(MakeArrayView(TempItems.GetData(), RefillCount))) { return false; }
+		const int32 EmptyHotbar = Candidate.Hotbar.IndexOfByPredicate([](const FCastleInventorySlot& Slot) { return Slot.IsEmpty(); });
+		OutSlot = EmptyHotbar != INDEX_NONE ? FCastleInventorySlotRef{false, EmptyHotbar}
+			: FCastleInventorySlotRef{true, Candidate.Storage.IndexOfByPredicate([](const FCastleInventorySlot& Slot) { return Slot.IsEmpty(); })};
 	}
-	return ValidateBatch(Descriptors);
+	FCastleInventorySlot* Destination = Candidate.Find(OutSlot);
+	if (!Destination)
+	{
+		return RejectInventory(INVTEXT("存储区没有可寻址的空槽。"), OutReason, Stack.Descriptor.Definition.Get());
+	}
+	return TryMergeStack(*Destination, Stack, OutReason)
+		&& (!OutSlot.bStorage || TryNormalizeStorage(Candidate, OutReason));
 }
 
-void UCastleBackpackComponent::ApplyValidatedItemBatch(const TConstArrayView<FCastleBuildingDescriptor> Descriptors,
-	const TArray<FCastleBuildingDescriptor>* MainBarAfter, const bool bRefill)
+bool UCastleBackpackComponent::TryAddBatch(FCastleInventoryState& Candidate,
+	const TConstArrayView<FCastleBuildingDescriptor> Descriptors, FText& OutReason) const
 {
-	// 本段没有可失败回调。主栏变换、补位与临时栏追加结束后由事务入口统一广播。
-	if (MainBarAfter) { Items = *MainBarAfter; }
-	if (bRefill) { RefillFromTempBar(); }
-	const int32 PreviousTempCount = TempItems.Num();
+	OutReason = FText::GetEmpty();
+	if (!IsInGameThread())
+	{
+		return RejectInventory(INVTEXT("发放卡牌必须在游戏线程执行。"), OutReason);
+	}
 	for (const FCastleBuildingDescriptor& Descriptor : Descriptors)
 	{
-		AppendValidatedItem(Descriptor);
+		FCastleInventorySlotRef Slot;
+		if (!TryAddStack(Candidate, {Descriptor, 1}, Slot, OutReason)) { return false; }
 	}
-	if (TempItems.Num() > PreviousTempCount)
-	{
-		UE_LOG(LogMoving_Castle, Display, TEXT("背包 %s 有 %d 张新卡进入临时建筑栏，当前共 %d 张。"),
-			*GetPathName(), TempItems.Num() - PreviousTempCount, TempItems.Num());
-	}
+	return true;
 }
 
-void UCastleBackpackComponent::AppendValidatedItem(const FCastleBuildingDescriptor& Descriptor)
+bool UCastleBackpackComponent::TryAddCards(const TConstArrayView<FCastleBuildingDescriptor> Descriptors, FText& OutReason)
 {
-	TArray<FCastleBuildingDescriptor>& Destination = IsFull() ? TempItems : Items;
-	Destination.Add(Descriptor);
+	FCastleInventoryState Candidate = Inventory;
+	if (!TryAddBatch(Candidate, Descriptors, OutReason)) { return false; }
+	if (!Descriptors.IsEmpty())
+	{
+		Inventory = MoveTemp(Candidate);
+		OnBackpackChanged.Broadcast();
+	}
+	return true;
+}
+
+bool UCastleBackpackComponent::TryAddCard(const FCastleBuildingDescriptor& Descriptor, const int32 Count, FText& OutReason)
+{
+	OutReason = FText::GetEmpty();
+	if (!IsInGameThread()) { return RejectInventory(INVTEXT("发放卡牌必须在游戏线程执行。"), OutReason, Descriptor.Definition.Get()); }
+	FCastleInventoryState Candidate = Inventory;
+	FCastleInventorySlotRef Destination;
+	if (!TryAddStack(Candidate, {Descriptor, Count}, Destination, OutReason)) { return false; }
+	Inventory = MoveTemp(Candidate);
+	NotifyBackpackChanged();
+	return true;
+}
+
+bool UCastleBackpackComponent::TrySetSlot(const FCastleInventorySlotRef& Ref, const FCastleInventorySlot& NewSlot, FText& OutReason)
+{
+	const TPair<FCastleInventorySlotRef, FCastleInventorySlot> Edit(Ref, NewSlot);
+	return TryApplySlotEdits(MakeArrayView(&Edit, 1), OutReason);
+}
+
+bool UCastleBackpackComponent::TryApplySlotEdits(
+	const TConstArrayView<TPair<FCastleInventorySlotRef, FCastleInventorySlot>> Edits, FText& OutReason)
+{
+	OutReason = FText::GetEmpty();
+	if (!IsInGameThread()) { return RejectInventory(INVTEXT("编辑背包必须在游戏线程执行。"), OutReason); }
+	if (Edits.IsEmpty()) { return true; }
+	FCastleInventoryState Candidate = Inventory;
+	for (const auto& Edit : Edits)
+	{
+		FCastleInventorySlot* Slot = Candidate.Find(Edit.Key);
+		if (!Slot || Edit.Value.Count < 0 || (Edit.Value.IsEmpty() && Edit.Value.Descriptor.Definition))
+		{
+			return RejectInventory(INVTEXT("编辑的背包槽位无效或栈数量与牌面不符。"), OutReason, Edit.Value.Descriptor.Definition.Get());
+		}
+		if (!Edit.Value.IsEmpty() && !ValidateDescriptorForStorage(Edit.Value.Descriptor, OutReason)) { return false; }
+		*Slot = Edit.Value;
+	}
+	if (!TryNormalizeStorage(Candidate, OutReason)) { return false; }
+	Inventory = MoveTemp(Candidate);
+	NotifyBackpackChanged();
+	return true;
+}
+
+void UCastleBackpackComponent::EnsureStorageRows(const int32 MinRows)
+{
+	const int64 Slots = static_cast<int64>(MinRows) * StorageColumns;
+	FText Reason;
+	if (!IsInGameThread() || MinRows < 0 || Slots > MAX_int32 - HotbarSize)
+	{
+		RejectInventory(INVTEXT("预留存储区行数无效，或调用不在游戏线程。"), Reason);
+		return;
+	}
+	Inventory.Storage.Reserve(static_cast<int32>(Slots));
+}
+
+void UCastleBackpackComponent::NormalizeStorageRows()
+{
+	FText Reason;
+	if (!IsInGameThread())
+	{
+		RejectInventory(INVTEXT("整理存储区行数必须在游戏线程执行。"), Reason);
+		return;
+	}
+	const int32 Before = Inventory.Storage.Num();
+	if (TryNormalizeStorage(Inventory, Reason) && Inventory.Storage.Num() != Before) { NotifyBackpackChanged(); }
+}
+
+bool UCastleBackpackComponent::TryAddItem(const FCastleBuildingDescriptor& Descriptor, FCastleInventorySlotRef& OutSlot,
+	FText& OutReason, const bool bNotify)
+{
+	OutSlot = {};
+	OutReason = FText::GetEmpty();
+	if (!IsInGameThread())
+	{
+		return RejectInventory(INVTEXT("发放卡牌必须在游戏线程执行。"), OutReason, Descriptor.Definition.Get());
+	}
+	FCastleInventoryState Candidate = Inventory;
+	FCastleInventorySlotRef CandidateSlot;
+	if (!TryAddStack(Candidate, {Descriptor, 1}, CandidateSlot, OutReason)) { return false; }
+	Inventory = MoveTemp(Candidate);
+	OutSlot = CandidateSlot;
+	if (bNotify) { OnBackpackChanged.Broadcast(); }
+	return true;
+}
+
+bool UCastleBackpackComponent::TryAddItem(const FCastleBuildingDescriptor& Descriptor, int32& OutIndex, FText& OutReason)
+{
+	OutIndex = INDEX_NONE;
+	FCastleInventorySlotRef Slot;
+	if (!TryAddItem(Descriptor, Slot, OutReason)) { return false; }
+	OutIndex = Slot.bStorage ? HotbarSize + Slot.Index : Slot.Index;
+	return true;
+}
+
+bool UCastleBackpackComponent::TryAddBuilding(UCastleBuildingDefinition* Definition, const int32 Level,
+	const ECastleTileColor Color, const ECastleItemRarity Rarity, int32& OutIndex, FText& OutReason)
+{
+	OutIndex = INDEX_NONE;
+	if (!IsValid(Definition) || Level != 1)
+	{
+		return RejectInventory(INVTEXT("发放建筑卡需要有效定义，建筑栏仅允许一级单格建筑卡。"), OutReason, Definition);
+	}
+	FCastleBuildingDescriptor Descriptor;
+	return Definition->CreateDescriptor(Level, Color, Rarity, Descriptor, OutReason)
+		&& TryAddItem(Descriptor, OutIndex, OutReason);
+}
+
+bool UCastleBackpackComponent::TryTakeOneFromHotbarSilent(const int32 Index, FCastleBuildingDescriptor& OutDescriptor, FText& OutReason)
+{
+	OutDescriptor = {};
+	OutReason = FText::GetEmpty();
+	if (!IsInGameThread()) { return RejectInventory(INVTEXT("取牌必须在游戏线程执行。"), OutReason); }
+	FCastleInventorySlot* Slot = Inventory.Find({false, Index});
+	if (!Slot) { return RejectInventory(INVTEXT("快捷栏索引无效。"), OutReason); }
+	if (Slot->IsEmpty())
+	{
+		OutReason = INVTEXT("当前快捷栏槽位为空");
+		UE_LOG(LogMoving_Castle, Display, TEXT("背包 %s 快捷栏第 %d 格为空。"), *GetPathName(), Index + 1);
+		return false;
+	}
+	OutDescriptor = Slot->Descriptor;
+	if (--Slot->Count == 0) { *Slot = {}; }
+	return true;
+}
+
+bool UCastleBackpackComponent::TryRestoreOneToHotbarSilent(const int32 Index, const FCastleBuildingDescriptor& Descriptor, FText& OutReason)
+{
+	OutReason = FText::GetEmpty();
+	if (!IsInGameThread()) { return RejectInventory(INVTEXT("恢复卡牌必须在游戏线程执行。"), OutReason, Descriptor.Definition.Get()); }
+	FCastleInventorySlot* Slot = Inventory.Find({false, Index});
+	if (!Slot || (!Slot->IsEmpty() && !CastleRoomCards::HaveSameIdentity(Slot->Descriptor, Descriptor)))
+	{
+		return RejectInventory(INVTEXT("原快捷栏槽位无效或已变更。"), OutReason, Descriptor.Definition.Get());
+	}
+	return ValidateDescriptorForStorage(Descriptor, OutReason) && TryMergeStack(*Slot, {Descriptor, 1}, OutReason);
+}
+
+bool UCastleBackpackComponent::TryConsumeOneFromHotbar(const int32 Index, FCastleBuildingDescriptor& OutDescriptor, FText& OutReason)
+{
+	if (!TryTakeOneFromHotbarSilent(Index, OutDescriptor, OutReason)) { return false; }
+	OnBackpackChanged.Broadcast();
+	return true;
 }
 
 bool UCastleBackpackComponent::TryPrepareSelfOrbitingRound(
@@ -191,185 +370,40 @@ bool UCastleBackpackComponent::TryPrepareSelfOrbitingRound(
 {
 	OutRound = {};
 	OutReason = FText::GetEmpty();
-	// 本轮资格取决于已有主栏。此处不访问临时栏或棋盘 Actor，奖励牌也不会加入本轮遍历。
-	if (!Items.ContainsByPredicate([](const FCastleBuildingDescriptor& Card)
-		{ return Card.RoomTrait == ECastleRoomTrait::SelfOrbiting; })) { return true; }
+	if (!IsInGameThread()) { return RejectInventory(INVTEXT("结算自环绕炮塔必须在游戏线程执行。"), OutReason); }
+
+	FCastleInventoryState Candidate = Inventory;
+	int64 Rewards = 0;
+	for (auto* Slots : {&Candidate.Hotbar, &Candidate.Storage})
+	{
+		for (FCastleInventorySlot& Slot : *Slots)
+		{
+			if (Slot.IsEmpty() || Slot.Descriptor.RoomTrait != ECastleRoomTrait::SelfOrbiting) { continue; }
+			if (!ValidateDescriptorForStorage(Slot.Descriptor, OutReason)) { return false; }
+			Rewards += Slot.Count;
+			// 只更新本轮开始时已有的卡，发放的牌在后续循环中统一入包。
+			if (--Slot.Descriptor.TraitRemainingRounds == 0) { Slot.Descriptor.RoomTrait = ECastleRoomTrait::None; }
+		}
+	}
+	if (Rewards == 0) { return true; }
 
 	CastleRoomCards::FDefinitionPool Pool;
 	TArray<TObjectPtr<UCastleBuildingDefinition>> Functions;
 	if (!Pool.TryInitialize(DefinitionPool, OutReason) || !Pool.TryCollect(false, Functions, OutReason)) { return false; }
 
 	FRandomStream CandidateRandom = Random;
-	FPreparedSelfOrbitingRound Candidate;
-	Candidate.MainBarAfter = Items;
 	const auto Colors = CastleTileColors::GetPlayable();
-	for (FCastleBuildingDescriptor& Card : Candidate.MainBarAfter)
+	for (int64 Index = 0; Index < Rewards; ++Index)
 	{
-		if (Card.RoomTrait != ECastleRoomTrait::SelfOrbiting) { continue; }
-		if (!ValidateDescriptorForStorage(Card, OutReason)) { return false; }
 		const UCastleBuildingDefinition* Function = Functions[CandidateRandom.RandRange(0, Functions.Num() - 1)];
 		const ECastleTileColor Color = Colors[CandidateRandom.RandRange(0, Colors.Num() - 1)];
 		FCastleBuildingDescriptor Reward;
-		if (!Function->CreateDescriptor(1, Color, ECastleItemRarity::Legendary, Reward, OutReason)) { return false; }
-		Candidate.Rewards.Add(MoveTemp(Reward));
-		if (--Card.TraitRemainingRounds == 0)
-		{
-			// 五轮结束后清除特质，传说炮塔的定义、颜色和稀有度不变。
-			Card.RoomTrait = ECastleRoomTrait::None;
-		}
+		FCastleInventorySlotRef Slot;
+		if (!Function->CreateDescriptor(1, Color, ECastleItemRarity::Legendary, Reward, OutReason)
+			|| !TryAddStack(Candidate, {Reward, 1}, Slot, OutReason)) { return false; }
 	}
-	if (!CanApplyItemBatch(Candidate.Rewards, &Candidate.MainBarAfter, false, OutReason)) { return false; }
-	OutRound = MoveTemp(Candidate);
+	OutRound.After = MoveTemp(Candidate);
+	OutRound.GrantedCount = Rewards;
 	Random = CandidateRandom;
 	return true;
-}
-
-bool UCastleBackpackComponent::TryInsertItemAt(int32 Index, const FCastleBuildingDescriptor& Descriptor, FText& OutFailureReason)
-{
-	OutFailureReason = FText::GetEmpty();
-
-	if (!ValidateDescriptorForStorage(Descriptor, OutFailureReason))
-	{
-		return false;
-	}
-
-	if (Capacity < 1)
-	{
-		OutFailureReason = FText::FromString(TEXT("背包容量必须大于 0。"));
-		return false;
-	}
-
-	if (Items.Num() >= Capacity)
-	{
-		OutFailureReason = FText::FromString(TEXT("背包已满，无法插入建筑卡牌。"));
-		return false;
-	}
-
-	if (Index < 0 || Index > Items.Num())
-	{
-		OutFailureReason = FText::FromString(TEXT("要插入的背包槽位索引无效。"));
-		return false;
-	}
-
-	Items.Insert(Descriptor, Index);
-	return true;
-}
-
-bool UCastleBackpackComponent::TryAddBuilding(UCastleBuildingDefinition* Definition, int32 Level, ECastleTileColor Color, ECastleItemRarity Rarity, int32& OutIndex, FText& OutFailureReason)
-{
-	OutIndex = INDEX_NONE;
-	if (Level != 1)
-	{
-		// 在定义资产创建描述前拒绝等级，连超出资产等级表的值也留下同一错误。
-		FCastleBuildingDescriptor Rejected;
-		Rejected.Definition = Definition;
-		Rejected.Level = Level;
-		return ValidateDescriptorForStorage(Rejected, OutFailureReason);
-	}
-	if (!IsValid(Definition))
-	{
-		OutFailureReason = FText::FromString(TEXT("没有指定要加入背包的建筑 Data Asset。"));
-		return false;
-	}
-	// 工厂只生成携带同一资产引用的描述，存入时仍经过背包容量与属性校验。
-	FCastleBuildingDescriptor Descriptor;
-	return Definition->CreateDescriptor(Level, Color, Rarity, Descriptor, OutFailureReason)
-		&& TryAddItem(Descriptor, OutIndex, OutFailureReason);
-}
-
-bool UCastleBackpackComponent::TryRemoveItemAt(int32 Index, FCastleBuildingDescriptor& OutDescriptor, FText& OutFailureReason)
-{
-	OutDescriptor = FCastleBuildingDescriptor();
-	OutFailureReason = FText::GetEmpty();
-
-	if (!Items.IsValidIndex(Index))
-	{
-		OutFailureReason = FText::FromString(TEXT("要取出的背包槽位无效。"));
-		return false;
-	}
-
-	OutDescriptor = Items[Index];
-	Items.RemoveAt(Index);
-	return true;
-}
-
-int32 UCastleBackpackComponent::CommitAutoRefillFromTempBar()
-{
-	if (!IsInGameThread() || Capacity < 1 || Items.Num() > Capacity)
-	{
-		UE_LOG(LogMoving_Castle, Error, TEXT("背包 %s 不能提交补位：提交必须在游戏线程，容量 %d 必须有效且不小于建筑栏张数 %d。"),
-			*GetPathName(), Capacity, Items.Num());
-		return 0;
-	}
-
-	const int32 Count = RefillFromTempBar();
-	// 调用方已完成本次移除事务，即使临时栏为空也要发布主栏的最终变化。
-	OnBackpackChanged.Broadcast();
-	return Count;
-}
-
-int32 UCastleBackpackComponent::RefillFromTempBar()
-{
-	const int32 Count = FMath::Min(Capacity - Items.Num(), TempItems.Num());
-	if (Count > 0)
-	{
-		// 主栏末尾按临时栏原顺序追加，一次删除已转移的前缀，保留其余卡牌的 FIFO 顺序。
-		Items.Append(TempItems.GetData(), Count);
-		TempItems.RemoveAt(0, Count, EAllowShrinking::No);
-		UE_LOG(LogMoving_Castle, Display, TEXT("背包 %s 自动补入 %d 张建筑卡牌，临时栏剩余 %d 张。"),
-			*GetPathName(), Count, TempItems.Num());
-	}
-	return Count;
-}
-
-bool UCastleBackpackComponent::TryConsumeItemAt(const int32 Index, FCastleBuildingDescriptor& OutDescriptor,
-	FText& OutFailureReason)
-{
-	if (!IsInGameThread() || Capacity < 1 || Items.Num() > Capacity)
-	{
-		OutDescriptor = {};
-		OutFailureReason = INVTEXT("消费建筑卡牌需要在游戏线程操作，且背包容量有效。");
-		UE_LOG(LogMoving_Castle, Error, TEXT("背包 %s 消费槽位 %d 失败：%s"),
-			*GetPathName(), Index, *OutFailureReason.ToString());
-		return false;
-	}
-	if (!TryRemoveItemAt(Index, OutDescriptor, OutFailureReason))
-	{
-		return false;
-	}
-	CommitAutoRefillFromTempBar();
-	return true;
-}
-
-bool UCastleBackpackComponent::TrySetCapacity(int32 NewCapacity, FText& OutFailureReason)
-{
-	OutFailureReason = FText::GetEmpty();
-
-	if (NewCapacity < 1)
-	{
-		OutFailureReason = FText::FromString(TEXT("背包容量必须大于 0。"));
-		return false;
-	}
-
-	if (NewCapacity < Items.Num())
-	{
-		OutFailureReason = FText::FromString(TEXT("新容量小于当前卡牌数量，不能丢弃已有卡牌。"));
-		return false;
-	}
-
-	Capacity = NewCapacity;
-	return true;
-}
-
-bool UCastleBackpackComponent::ValidateDescriptorForStorage(const FCastleBuildingDescriptor& Descriptor, FText& OutFailureReason) const
-{
-	// 主栏、临时栏和指定索引写入共用等级约束，防止固定朝向的多格卡进入建造栏。
-	if (Descriptor.Level != 1)
-	{
-		OutFailureReason = INVTEXT("建筑栏仅允许一级单格建筑卡。");
-		UE_LOG(LogMoving_Castle, Error, TEXT("背包 %s 拒绝存入资产 %s（Lv%d）：%s"),
-			*GetPathName(), *GetPathNameSafe(Descriptor.Definition.Get()), Descriptor.Level, *OutFailureReason.ToString());
-		return false;
-	}
-	return Descriptor.Validate(OutFailureReason) && CastleRoomCards::ValidateTrait(Descriptor, OutFailureReason);
 }

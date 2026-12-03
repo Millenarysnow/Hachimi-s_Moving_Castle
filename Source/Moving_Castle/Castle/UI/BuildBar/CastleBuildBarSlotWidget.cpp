@@ -78,8 +78,8 @@ bool UCastleBuildBarSlotWidget::SetCard(const FCastleBuildingDescriptor* Card)
 
 void UCastleBuildBarSlotWidget::SetSelected(bool bSelected)
 {
-	// 即使库存变化早于按键更新，也不显示不存在的牌的选框。
-	SelectedFrame->SetVisibility(bHasCard && bSelected ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	// 选框跟随固定键位，空槽也能显示。
+	SelectedFrame->SetVisibility(bSelected ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 }
 
 FReply UCastleBuildBarSlotWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
@@ -88,15 +88,12 @@ FReply UCastleBuildBarSlotWidget::NativeOnMouseButtonDown(const FGeometry& InGeo
 	{
 		return Super::NativeOnMouseButtonDown(InGeometry, InMouseEvent);
 	}
-	// 空槽消费左键，阻止 HUD 区域中的点击继续触发世界交互。
-	if (bHasCard)
+	// 空槽也响应选择，整块快捷栏消费左键以避免同帧点到世界。
+	if (SlotIndex == INDEX_NONE)
 	{
-		if (SlotIndex == INDEX_NONE)
-		{
-			UE_LOG(LogMoving_Castle, Error, TEXT("建造槽位 WBP %s 收到卡牌点击，但父建造栏尚未分配槽位索引。"), *GetClass()->GetPathName());
-			return FReply::Handled();
-		}
-		OnSlotClicked.Broadcast(SlotIndex);
+		UE_LOG(LogMoving_Castle, Error, TEXT("建造槽位 WBP %s 尚未分配槽位索引。"), *GetClass()->GetPathName());
+		return FReply::Handled();
 	}
+	OnSlotClicked.Broadcast(SlotIndex);
 	return FReply::Handled();
 }

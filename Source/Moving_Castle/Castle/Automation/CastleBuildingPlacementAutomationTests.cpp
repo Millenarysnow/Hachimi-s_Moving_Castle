@@ -217,12 +217,12 @@ bool FCastleDirectedPlacementTest::RunTest(const FString& Parameters)
 	if (!Board->PrototypeBackpack->TryAddItem(RedCard, CardIndex, Reason)) { return false; }
 	TestNull(TEXT("点击不匹配的地面实际不建成"), Board->PlaceBackpackBuildingAtCursor(FloorTarget, CardIndex, Reason));
 	TestFalse(TEXT("拒绝建造有明确反馈原因"), Reason.IsEmpty());
-	TestEqual(TEXT("拒绝建造保留背包卡牌"), Board->PrototypeBackpack->GetItemCount(), 1);
+	TestEqual(TEXT("拒绝建造保留背包卡牌"), Board->PrototypeBackpack->GetItemCount(), int64{1});
 	TestEqual(TEXT("拒绝建造不增加占用格"), Board->GetOccupiedRoomCellCount(), 2);
 	TestEqual(TEXT("拒绝建造不增加房间数"), Board->GetPlacedBuildingCount(), 2);
 	ACastleBuildingBase* Placed = Board->PlaceBackpackBuildingAtCursor(LeftTarget, CardIndex, Reason);
 	if (!TestNotNull(TEXT("点击匹配的建筑面实际建成"), Placed)) { AddError(Reason.ToString()); return false; }
-	TestEqual(TEXT("成功后扣除背包卡牌"), Board->PrototypeBackpack->GetItemCount(), 0);
+	TestEqual(TEXT("成功后扣除背包卡牌"), Board->PrototypeBackpack->GetItemCount(), int64{0});
 	TestTrue(TEXT("实际占用的是原先同一落点"), Placed->GetOccupiedCoordinates().Contains(Destination));
 	if (!CastleBuildingTests::CompletePlacement(Placed) || !Board->RemoveBuilding(Placed, Reason)) { return false; }
 
@@ -256,7 +256,7 @@ bool FCastleDirectedPlacementTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("悬空部分保留实际占格"), FloatingWide->GetOccupiedCoordinates().Contains(FIntVector(1, 1, 1)));
 	TestEqual(TEXT("双格建筑正确登记两格占用"), Board->GetOccupiedRoomCellCount(), 4);
 	TestFalse(TEXT("双格建筑第二格正下方确实为空"), HasPlacedCell(Destination));
-	TestEqual(TEXT("直接生成不变更背包库存"), Board->PrototypeBackpack->GetItemCount(), 0);
+	TestEqual(TEXT("直接生成不变更背包库存"), Board->PrototypeBackpack->GetItemCount(), int64{0});
 
 	// 从已完成的上层建筑真实侧面解析光标，再走背包入口生成下方完全没有建筑的普通房间。
 	FCastleGridCursorTarget FloatingSide;

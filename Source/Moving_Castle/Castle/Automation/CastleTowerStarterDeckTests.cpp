@@ -9,6 +9,7 @@
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/AutomationTest.h"
+#include "Items/Tests/CastleInventoryTestAccess.h"
 #include "Misc/ScopeExit.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCastleTowerStarterDeckTest, "MovingCastle.Placement.TowerStarterDeck",
@@ -68,25 +69,20 @@ bool FCastleTowerStarterDeckTest::RunTest(const FString& Parameters)
 			}
 			Material->SetVectorParameterValue(TEXT("BackgroundColor"), Tint);
 		}
-		while (Board->PrototypeBackpack->GetItemCount() > 0)
+		// 逐槽清理保留原槽索引，允许一个开局栈内有多张同款。
+		auto* Backpack = Board->PrototypeBackpack.Get();
+		for (int32 Slot = 0; Slot < UCastleBackpackComponent::HotbarSize; ++Slot)
 		{
 			FCastleBuildingDescriptor Removed;
-			const int32 LastIndex = Board->PrototypeBackpack->GetItemCount() - 1;
-			if (!Board->PrototypeBackpack->TryRemoveItemAt(LastIndex, Removed, Reason))
+			while (Backpack->TryGetItemAt(Slot, Removed))
 			{
-				AddError(Reason.ToString());
-				return false;
+				if (!Backpack->TryTakeOneFromHotbarSilent(Slot, Removed, Reason)) { AddError(Reason.ToString()); return false; }
 			}
 		}
-		while (Board->PrototypeBackpack->GetTempItemCount() > 0)
-		{
-			AddError(TEXT("单组起始牌意外溢出到临时栏。"));
-			return false;
-		}
 		Board->InitializePrototypeDeck();
-		const TArray<FCastleBuildingDescriptor> Hand = Board->PrototypeBackpack->GetItems();
+		const auto Hand = FCastleInventoryTestAccess::Expand(Backpack->GetInventory().Hotbar);
 		if (!TestEqual(Label + TEXT("主栏整批发五张"), Hand.Num(), 5)
-			|| !TestEqual(Label + TEXT("临时栏为空"), Board->PrototypeBackpack->GetTempItemCount(), 0))
+			|| !TestEqual(Label + TEXT("临时栏为空"), Board->PrototypeBackpack->GetStorageItemCount(), int64{0}))
 		{
 			return false;
 		}

@@ -73,9 +73,9 @@ bool UCastlePendingRoomReward::TryCancelClaim(FText& OutFailureReason)
 }
 
 bool UCastlePendingRoomReward::TryConfirmClaim(UCastleBuildingDefinition* Definition, const ECastleTileColor Color,
-	const ECastleItemRarity Rarity, bool& bOutWentToTempBar, int32& OutIndex, FText& OutFailureReason)
+	const ECastleItemRarity Rarity, bool& bOutStoredInGrid, int32& OutIndex, FText& OutFailureReason)
 {
-	bOutWentToTempBar = false;
+	bOutStoredInGrid = false;
 	OutIndex = INDEX_NONE;
 	OutFailureReason = FText::GetEmpty();
 	UCastleBackpackComponent* Target = Backpack.Get();
@@ -98,13 +98,16 @@ bool UCastlePendingRoomReward::TryConfirmClaim(UCastleBuildingDefinition* Defini
 		State = EClaimState::Choosing;
 		return false;
 	}
-	if (!Target->TryAddItemAllowOverflow(Descriptor, bOutWentToTempBar, OutIndex, OutFailureReason))
+	FCastleInventorySlotRef Slot;
+	if (!Target->TryAddItem(Descriptor, Slot, OutFailureReason, true))
 	{
 		// 先回滚调用方的扣款，再重新开放按钮。回滚回调也不得重入本次领取。
 		if (OnClaimCompleted) { OnClaimCompleted(EClaimResult::WriteFailed); }
 		State = EClaimState::Choosing;
 		return false;
 	}
+	bOutStoredInGrid = Slot.bStorage;
+	OutIndex = Slot.Index;
 	State = EClaimState::Claimed;
 	UCastleAudioSubsystem::PlaySFX(Target->GetWorld(), ECastleSFXEvent::Reward);
 	if (OnClaimCompleted) { OnClaimCompleted(EClaimResult::Granted); }

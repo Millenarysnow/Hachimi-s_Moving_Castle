@@ -19,7 +19,6 @@ class ACastleGroundTileActor;
 class ACastleMassEnemySpawner;
 class UAssemblyFlightComponent;
 class UCastleBackpackComponent;
-class UCastleShopComponent;
 class UCastleCombatDataAsset;
 class UCastleGroundGenerator;
 class UCastleMainTowerComponent;
@@ -445,10 +444,12 @@ protected:
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "棋盘|建筑")
 	TMap<FIntVector, TObjectPtr<ACastleBuildingBase>> BuildingByCoordinate;
 
-	/** 独立棋盘只受显式初始化并绑定到自己的商店约束。 */
-	friend class UCastleShopComponent;
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UCastleShopComponent>> BoundShops;
+public:
+	/** 无正式导演时使用独立上限，零表示不限。 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "棋盘|尺寸")
+	int32 StandaloneRoomLimit = 0;
+
+private:
 
 	/** 获取六个面相邻坐标，不包含斜角坐标。 */
 	void GetFaceNeighborCoordinates(const FIntVector& Coordinate, TArray<FIntVector>& OutNeighbors) const;

@@ -235,24 +235,24 @@ bool FCastleBackpackAutomationTest::RunTest(const FString& Parameters)
 	FText FailureReason;
 	int32 AddedIndex = INDEX_NONE;
 	TestTrue(TEXT("合法箭塔卡牌应能加入背包"), Backpack->TryAddBuilding(CastleBuildingTests::MakeDefinition(ECastleBuildingType::ArcherTower), 1, ECastleTileColor::Red, ECastleItemRarity::Rare, AddedIndex, FailureReason));
-	TestEqual(TEXT("加入第一张卡牌后数量应为 1"), Backpack->GetItemCount(), 1);
+	TestEqual(TEXT("加入第一张卡牌后数量应为 1"), Backpack->GetItemCount(), int64{1});
 
 	// 灰色输入专门验证正式颜色约束，描述创建会明确记录错误。
 	AddExpectedError(TEXT("颜色、稀有度或等级无效（颜色=0，稀有度=0，等级=1）"), EAutomationExpectedErrorFlags::Contains, 1);
 	TestFalse(TEXT("普通房间拒绝灰色"), Backpack->TryAddBuilding(CastleBuildingTests::MakeDefinition(ECastleBuildingType::NormalRoom), 1, ECastleTileColor::Gray, ECastleItemRarity::None, AddedIndex, FailureReason));
 	TestTrue(TEXT("普通房间接受合法颜色与无稀有度牌面"), Backpack->TryAddBuilding(CastleBuildingTests::MakeDefinition(ECastleBuildingType::NormalRoom), 1, ECastleTileColor::Red, ECastleItemRarity::None, AddedIndex, FailureReason));
 
-	for (int32 Index = Backpack->GetItemCount(); Index < Backpack->Capacity; ++Index)
+	for (int64 Index = Backpack->GetItemCount(); Index < UCastleBackpackComponent::HotbarSize; ++Index)
 	{
 		TestTrue(TEXT("容量未满时应能继续加入合法卡牌"), Backpack->TryAddBuilding(CastleBuildingTests::MakeDefinition(ECastleBuildingType::Farm), 1, ECastleTileColor::Blue, ECastleItemRarity::Uncommon, AddedIndex, FailureReason));
 	}
-	TestEqual(TEXT("背包应达到策划案规定的 10 格上限"), Backpack->GetItemCount(), 10);
-	TestFalse(TEXT("背包满后不能继续加入卡牌"), Backpack->TryAddBuilding(CastleBuildingTests::MakeDefinition(ECastleBuildingType::CannonTower), 1, ECastleTileColor::Green, ECastleItemRarity::Epic, AddedIndex, FailureReason));
+	TestEqual(TEXT("背包累计十张卡"), Backpack->GetItemCount(), int64{10});
+	TestTrue(TEXT("超过十张仍可继续入包"), Backpack->TryAddBuilding(CastleBuildingTests::MakeDefinition(ECastleBuildingType::CannonTower), 1, ECastleTileColor::Green, ECastleItemRarity::Epic, AddedIndex, FailureReason));
 
 	FCastleBuildingDescriptor RemovedDescriptor;
-	TestTrue(TEXT("应能取出第一个槽位"), Backpack->TryRemoveItemAt(0, RemovedDescriptor, FailureReason));
-	TestTrue(TEXT("取出后应能按原槽位插回卡牌"), Backpack->TryInsertItemAt(0, RemovedDescriptor, FailureReason));
-	TestEqual(TEXT("插回后背包数量应恢复为 10"), Backpack->GetItemCount(), 10);
+	TestTrue(TEXT("应能取出第一个槽位"), Backpack->TryTakeOneFromHotbarSilent(0, RemovedDescriptor, FailureReason));
+	TestTrue(TEXT("取出后应能按原槽位插回卡牌"), Backpack->TryRestoreOneToHotbarSilent(0, RemovedDescriptor, FailureReason));
+	TestEqual(TEXT("插回后背包恢复为十一张"), Backpack->GetItemCount(), int64{11});
 
 	return true;
 }

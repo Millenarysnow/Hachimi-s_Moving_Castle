@@ -137,9 +137,6 @@ namespace CastleBoardAcceptance
    TEXT("D18b 棋盘位置或开局主塔不正确"))) { return; }
   UCastleBuildingDefinition* Definition=Board->FindBuildingDefinition(ECastleBuildingType::NormalRoom);
   if (!Check(IsValid(Definition) && IsValid(Board->PrototypeBackpack), TEXT("缺少正式普通房间定义或背包"))) { return; }
-  // 不清空玩家卡牌、不自动扩大容量：验收前必须由测试夹具显式留出一个空位。
-  if (!Check(Board->PrototypeBackpack->GetItemCount()<Board->PrototypeBackpack->Capacity,
-   TEXT("验收需要至少一个背包空位；请在本次 PIE 测试夹具中显式配置，正式默认容量不变"))) { return; }
   FText Reason;
   FCastleGroundCell Ground;
   if (!Check(Board->TryGetGroundCell(FIntVector(4,2,0),Ground), TEXT("边缘地块缺失"))) { return; }

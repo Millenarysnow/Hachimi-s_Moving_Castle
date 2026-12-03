@@ -188,13 +188,13 @@ bool FCastleDirectorStateTest::RunTest(const FString& Parameters)
 		|| !TestTrue(TEXT("完成普通房放置"), CastleBuildingTests::CompletePlacement(
 			Board->PlaceBuilding(NormalCell, NormalCard, false, Reason)))) { AddError(Reason.ToString()); return false; }
 	auto* Backpack = Board->PrototypeBackpack.Get();
-	const int32 BeforeMainCount = Backpack->GetItemCount();
+	const int64 BeforeMainCount = Backpack->GetItemCount();
 	TestFalse(TEXT("普通房不能启用复制按钮"), Director->CanChooseCopyFunctionalBuildingReward(Reason));
 	TestEqual(TEXT("普通房时提供禁用原因"), Reason.ToString(), FString(TEXT("当前没有可复制的功能建筑")));
 	TestFalse(TEXT("普通房不能直接提交复制奖励"), Director->TryChooseReward(ECastleDirectorReward::CopyFunctionalBuilding, Reason));
 	TestEqual(TEXT("无目标仍保留奖励阶段"), Director->GetPhase(), ECastleDirectorPhase::Reward);
 	TestEqual(TEXT("无目标保留主栏"), Backpack->GetItemCount(), BeforeMainCount);
-	TestEqual(TEXT("无目标保留临时栏"), Backpack->GetTempItemCount(), 0);
+	TestEqual(TEXT("无目标保留临时栏"), Backpack->GetStorageItemCount(), int64{0});
 	TestEqual(TEXT("自动化夹具始终使用配置种子"), Director->ActiveRunSeed, Config->RunSeed);
 
 	// 施工中塔不具资格。完工后同一座二级塔必须可有放回复制，生成的牌一律还原为一级单格。
@@ -219,21 +219,10 @@ bool FCastleDirectorStateTest::RunTest(const FString& Parameters)
 		Director->SetPhaseForAutomation(ECastleDirectorPhase::Reward);
 		TestEqual(TEXT("每档文案含当期复制数量"), Director->GetRewardLabel(ECastleDirectorReward::CopyFunctionalBuilding).ToString(),
 			FString::Printf(TEXT("随机复制 %d 张场上功能建筑"), Tier));
-		const int32 MainBefore = Backpack->GetItemCount();
-		const int32 TempBefore = Backpack->GetTempItemCount();
-		if (Tier == 1)
-		{
-			TestTrue(TEXT("还原清场时的隐藏建造面"), Board->SetPlacementSurfacePresentationHidden(true, Reason));
-			// 容量错误发生在下一批节点与本轮背包准备过程中，验证同关重试可提交。
-			TGuardValue<int32> InvalidCapacity(Backpack->Capacity, 0);
-			AddExpectedError(TEXT("发放失败"), EAutomationExpectedErrorFlags::Contains, 1);
-			AddExpectedError(TEXT("导演奖励失败"), EAutomationExpectedErrorFlags::Contains, 1);
-			TestFalse(TEXT("无效容量拒绝复制"), Director->TryChooseReward(ECastleDirectorReward::CopyFunctionalBuilding, Reason));
-			TestEqual(TEXT("失败不推进阶段"), Director->GetPhase(), ECastleDirectorPhase::Reward);
-			TestEqual(TEXT("失败不改主栏"), Backpack->GetItemCount(), MainBefore);
-			TestEqual(TEXT("失败不改临时栏"), Backpack->GetTempItemCount(), TempBefore);
-			TestTrue(TEXT("失败保持建造面隐藏"), Board->IsPlacementSurfacePresentationHidden());
-		}
+		const int64 MainBefore = Backpack->GetItemCount();
+		FCastleBuildingDescriptor CopyDescriptor = TowerCard;
+		CopyDescriptor.Level = 1;
+		const int64 CopyBefore = Backpack->CountMatchingCards(CopyDescriptor);
 		if (!TestTrue(TEXT("单座功能塔可有放回抽满"), Director->TryChooseReward(ECastleDirectorReward::CopyFunctionalBuilding, Reason)))
 		{
 			AddError(Reason.ToString());
@@ -241,20 +230,10 @@ bool FCastleDirectorStateTest::RunTest(const FString& Parameters)
 		}
 		TestEqual(TEXT("复制直接返回编辑"), Director->GetPhase(), ECastleDirectorPhase::Editing);
 		TestFalse(TEXT("复制奖励不打开商店"), Controller->GetShop()->IsShopOpen());
-		TestEqual(TEXT("复制卡数量按等级增长且包含临时栏"), Backpack->GetItemCount() + Backpack->GetTempItemCount(),
-			MainBefore + TempBefore + Tier);
-		const auto VerifyCopy = [&](const FCastleBuildingDescriptor& Card)
-		{
-			TestTrue(TEXT("复制保留建筑定义、颜色、数字且生成无特质一级牌"), Card.Definition == TowerCard.Definition
-				&& Card.Color == TowerCard.Color && Card.Rarity == TowerCard.Rarity && Card.Level == 1
-				&& Card.RoomTrait == ECastleRoomTrait::None && Card.TraitRemainingRounds == 0);
-		};
-		const auto Main = Backpack->GetItems();
-		const auto Temp = Backpack->GetTempItems();
-		for (int32 Index = MainBefore; Index < Main.Num(); ++Index) { VerifyCopy(Main[Index]); }
-		for (int32 Index = TempBefore; Index < Temp.Num(); ++Index) { VerifyCopy(Temp[Index]); }
+		TestEqual(TEXT("复制卡数量按等级增长"), Backpack->GetItemCount(), MainBefore + Tier);
+		TestEqual(TEXT("新增牌保留定义、颜色与稀有度，且为无特质的一级牌"),
+			Backpack->CountMatchingCards(CopyDescriptor), CopyBefore + Tier);
 	}
-	TestTrue(TEXT("满栏时复制奖励进入临时栏"), Backpack->GetTempItemCount() > 0);
 	TestEqual(TEXT("复制不会增加或扣除金币"), Economy->GetGold(), BeforeGold);
 	TestEqual(TEXT("复制不会修改主塔生命"), Tower->CurrentHealth, BeforeHealth);
 	Director->SetPhaseForAutomation(ECastleDirectorPhase::Reward);

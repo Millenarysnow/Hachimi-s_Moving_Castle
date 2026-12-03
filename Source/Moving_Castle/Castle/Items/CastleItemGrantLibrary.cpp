@@ -326,17 +326,14 @@ bool UCastleItemGrantLibrary::TryPrepareRoomGroup(const UCastleRoomGroupDataAsse
 		return RejectGrant(Group, INVTEXT("准备房间组需要游戏线程、有效资产和目标背包。"), OutFailureReason);
 	}
 	if (!Group->ValidateGrantConfiguration(OutFailureReason)) { return false; }
-	const TArray<FCastleBuildingDescriptor>& CurrentMainBar = Backpack->Items;
-	if (Backpack->Capacity < 1 || CurrentMainBar.Num() > Backpack->Capacity)
-	{
-		return RejectGrant(Group, INVTEXT("目标背包的主建筑栏容量无效。"), OutFailureReason);
-	}
-	const FCastleBuildingDescriptor* First = CurrentMainBar.IsEmpty() ? nullptr : &CurrentMainBar[0];
+	const FCastleInventoryState& Current = Backpack->GetInventory();
+	const int32 FirstIndex = Backpack->FindFirstHotbarSlot();
+	const FCastleBuildingDescriptor* First = FirstIndex == INDEX_NONE ? nullptr : &Current.Hotbar[FirstIndex].Descriptor;
 	const ECastleRoomGroupMainBarAction Action = Group->MainBarAction;
 	const bool bConsumeFirst = Action == ECastleRoomGroupMainBarAction::ConsumeFirst;
-	if (!First && (bConsumeFirst || Action == ECastleRoomGroupMainBarAction::RecolorAllRandom))
+	if ((!First && bConsumeFirst) || (Action == ECastleRoomGroupMainBarAction::RecolorAllRandom && Backpack->GetItemCount() == 0))
 	{
-		return RejectGrant(Group, INVTEXT("主建筑栏为空，无法消耗首卡或执行整栏颜色转变。"), OutFailureReason);
+		return RejectGrant(Group, INVTEXT("需要可消耗的快捷栏首卡或可染色的库存。"), OutFailureReason);
 	}
 	CastleRoomCards::FDefinitionPool Pool;
 	if (!Pool.TryInitialize(DefinitionPool, OutFailureReason)) { return RejectGrant(Group, OutFailureReason, OutFailureReason); }
@@ -385,29 +382,40 @@ bool UCastleItemGrantLibrary::TryPrepareRoomGroup(const UCastleRoomGroupDataAsse
 				return RejectGrant(Group, Reason, OutFailureReason);
 			}
 		}
+		FCastleInventoryState TestInventory = Current;
 		if (Action != ECastleRoomGroupMainBarAction::None)
 		{
-			// 主栏始终从原样快照变换。刚生成的牌和临时栏牌不会参与本次染色。
-			FCastlePreparedMainBarChange& Change = Candidate.MainBarChange.Emplace();
-			Change.Before = CurrentMainBar;
-			Change.After = CurrentMainBar;
-			if (bConsumeFirst) { Change.After.RemoveAt(0); }
-			else if (Action == ECastleRoomGroupMainBarAction::RecolorMatching)
+			// 消耗首槽中的一张卡。染色只改现有栈的牌面，不压缩槽位或合并染成同款的栈。
+			auto& Change = Candidate.MainBarChange.Emplace();
+			Change.Before = Current;
+			if (bConsumeFirst)
 			{
-				for (FCastleBuildingDescriptor& Card : Change.After)
-				{
-					if (Card.Color == Group->RecolorFrom) { Card.Color = Group->RecolorTo; }
-				}
+				FCastleInventorySlot& Slot = TestInventory.Hotbar[FirstIndex];
+				if (--Slot.Count == 0) { Slot = {}; }
 			}
 			else
 			{
-				const TConstArrayView<ECastleTileColor> Colors = CastleTileColors::GetPlayable();
-				const ECastleTileColor Color = Colors[CandidateRandom.RandRange(0, Colors.Num() - 1)];
-				for (FCastleBuildingDescriptor& Card : Change.After) { Card.Color = Color; }
+				const auto Colors = CastleTileColors::GetPlayable();
+				const bool bRandom = Action == ECastleRoomGroupMainBarAction::RecolorAllRandom;
+				const ECastleTileColor Color = bRandom ? Colors[CandidateRandom.RandRange(0, Colors.Num() - 1)] : Group->RecolorTo;
+				for (auto* Slots : {&TestInventory.Hotbar, &TestInventory.Storage})
+				{
+					for (FCastleInventorySlot& Slot : *Slots)
+					{
+						if (!Slot.IsEmpty() && (bRandom || Slot.Descriptor.Color == Group->RecolorFrom))
+						{
+							Slot.Descriptor.Color = Color;
+							if (!Backpack->ValidateDescriptorForStorage(Slot.Descriptor, OutFailureReason))
+							{
+								return RejectGrant(Group, OutFailureReason, OutFailureReason);
+							}
+						}
+					}
+				}
 			}
+			Change.After = TestInventory;
 		}
-		const TArray<FCastleBuildingDescriptor>* After = Candidate.MainBarChange ? &Candidate.MainBarChange->After : nullptr;
-		if (!Backpack->CanApplyItemBatch(Candidate.Cards, After, bConsumeFirst, OutFailureReason))
+		if (!Backpack->TryAddBatch(TestInventory, Candidate.Cards, OutFailureReason))
 		{
 			return RejectGrant(Group, OutFailureReason, OutFailureReason);
 		}
@@ -425,29 +433,35 @@ bool UCastleItemGrantLibrary::TryCommitPreparedRoomGroup(const FCastlePreparedRo
 	{
 		return RejectGrant(Prepared.Group, INVTEXT("需要尚未提交的直接发牌事务及其原目标背包。"), OutFailureReason);
 	}
-	const TArray<FCastleBuildingDescriptor>* After = nullptr;
-	bool bRefill = false;
+	FCastleInventoryState Candidate = Backpack->GetInventory();
 	if (Prepared.MainBarChange.IsSet())
 	{
-		const FCastlePreparedMainBarChange& Change = Prepared.MainBarChange.GetValue();
-		const auto& Current = Backpack->Items;
-		bool bSame = Current.Num() == Change.Before.Num();
-		for (int32 Index = 0; bSame && Index < Current.Num(); ++Index)
+		const auto& Change = Prepared.MainBarChange.GetValue();
+		const auto IsUnchanged = [](const TArray<FCastleInventorySlot>& Actual, const TArray<FCastleInventorySlot>& Before)
 		{
-			bSame = CastleRoomCards::HaveSameIdentity(Current[Index], Change.Before[Index]);
-		}
-		if (!bSame)
+			if (Actual.Num() != Before.Num()) { return false; }
+			for (int32 Index = 0; Index < Actual.Num(); ++Index)
+			{
+				const FCastleInventorySlot& Slot = Actual[Index];
+				if (Slot.Count != Before[Index].Count
+					|| (!Slot.IsEmpty() && !CastleRoomCards::HaveSameIdentity(Slot.Descriptor, Before[Index].Descriptor)))
+				{
+					return false;
+				}
+			}
+			return true;
+		};
+		if (!IsUnchanged(Candidate.Hotbar, Change.Before.Hotbar) || !IsUnchanged(Candidate.Storage, Change.Before.Storage))
 		{
-			return RejectGrant(Prepared.Group, INVTEXT("主建筑栏已变化，必须重新准备本次房间组。"), OutFailureReason);
+			return RejectGrant(Prepared.Group, INVTEXT("背包已变化，必须重新准备本次房间组。"), OutFailureReason);
 		}
-		After = &Change.After;
-		bRefill = Change.After.Num() < Change.Before.Num();
+		Candidate = Change.After;
 	}
-	if (!Backpack->CanApplyItemBatch(Prepared.Cards, After, bRefill, OutFailureReason))
+	if (!Backpack->TryAddBatch(Candidate, Prepared.Cards, OutFailureReason))
 	{
 		return RejectGrant(Prepared.Group, OutFailureReason, OutFailureReason);
 	}
-	Backpack->ApplyValidatedItemBatch(Prepared.Cards, After, bRefill);
+	Backpack->Inventory = MoveTemp(Candidate);
 	Prepared.bCommitted = true;
 	UCastleAudioSubsystem::PlaySFX(Backpack->GetWorld(), ECastleSFXEvent::Reward);
 	UE_LOG(LogMoving_Castle, Display, TEXT("已发放房间组 %s（%s）：新增 %d 张建筑卡。"),

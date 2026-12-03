@@ -230,12 +230,12 @@ void UCastleWildcardRoomPickerWidget::Confirm()
 		UE_LOG(LogMoving_Castle, Warning, TEXT("万能卡弹窗 %s 必须选定全部属性后才能确认。"), *GetPathName());
 		return;
 	}
-	bool bWentToTempBar;
+	bool bStoredInGrid;
 	int32 ItemIndex;
 	FText Failure;
 	if (!Reward->TryConfirmClaim(Options.Definitions[DefinitionIndex], Options.Colors[ColorIndex],
 		Options.Definitions[DefinitionIndex]->BuildingType == ECastleBuildingType::NormalRoom
-			? ECastleItemRarity::None : Options.Rarities[RarityIndex], bWentToTempBar, ItemIndex, Failure))
+			? ECastleItemRarity::None : Options.Rarities[RarityIndex], bStoredInGrid, ItemIndex, Failure))
 	{
 		StatusText->SetText(Failure);
 		return;

@@ -135,14 +135,6 @@ bool ACastleBoard::DemolishBuildingCellToBackpack(ACastleBuildingBase* Building,
 			*GetPathName(), *Building->GetPathName(), OriginalLevel, *OutFailureReason.ToString());
 		return false;
 	}
-	if (!Backpack->HasFreeSlots())
-	{
-		OutFailureReason = INVTEXT("建筑栏已满，无法回收拆除。");
-		UE_LOG(LogMoving_Castle, Warning, TEXT("棋盘 %s 无法拆除建筑 %s 的格 %s：%s"),
-			*GetPathName(), *Building->GetPathName(), *TargetCell.ToString(), *OutFailureReason.ToString());
-		return false;
-	}
-
 	const FString BuildingPath = Building->GetPathName();
 	const FVector ChangeOrigin = GetGridWorldLocation(TargetCell);
 	FCastleBuildingDescriptor Recovered = Building->GetBuildingDescriptor();

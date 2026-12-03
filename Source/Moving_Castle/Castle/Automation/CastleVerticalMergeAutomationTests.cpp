@@ -197,7 +197,7 @@ bool FCastleVerticalMergeShapesTest::RunTest(const FString& Parameters)
 			if (!TestNotNull(Context + TEXT("：回收卡可重新放置"), Replaced)) { AddError(Reason.ToString()); return false; }
 			if (!CastleBuildingTests::CompletePlacement(Replaced)) { return false; }
 			TestEqual(Context + TEXT("：回收卡重新放置是一级"), Replaced->GetBuildingLevel(), 1);
-			TestEqual(Context + TEXT("：重新放置仅消耗一张卡"), Board->PrototypeBackpack->GetItemCount(), 0);
+			TestEqual(Context + TEXT("：重新放置仅消耗一张卡"), Board->PrototypeBackpack->GetItemCount(), int64{0});
 			for (ACastleBuildingBase* Actor : Board->GetPlacedBuildings())
 			{
 				if (!Board->RemoveBuilding(Actor, Reason)) { AddError(Reason.ToString()); return false; }
@@ -314,7 +314,7 @@ bool FCastleDemolitionShapeTest::RunTest(const FString& Shape)
 	TestNull(TEXT("指定格被释放"), Board->GetBuildingAt(Target));
 	TestEqual(TEXT("其余占格数守恒"), Board->GetOccupiedRoomCellCount(), OriginalCellCount - 1);
 	TestEqual(TEXT("生成预期的降级 Actor 数量"), Board->GetPlacedBuildingCount(), Expected.Num());
-	TestEqual(TEXT("只回收一张牌"), Board->PrototypeBackpack->GetItemCount(), 1);
+	TestEqual(TEXT("只回收一张牌"), Board->PrototypeBackpack->GetItemCount(), int64{1});
 	FCastleBuildingDescriptor Returned;
 	TestTrue(TEXT("回收的是同定义同色同号一级卡"), Board->PrototypeBackpack->TryGetItemAt(0, Returned)
 		&& Returned.Level == 1 && Returned.Definition == Definition && Returned.Color == Card.Color && Returned.Rarity == Card.Rarity);
@@ -387,11 +387,9 @@ bool FCastleDemolitionNoBadgeRewardTest::RunTest(const FString&)
 	}
 	auto* Backpack = Board->PrototypeBackpack.Get();
 	int32 Index = INDEX_NONE;
-	bool bOverflow = false;
 	AddExpectedError(TEXT("建筑栏仅允许一级单格建筑卡"), EAutomationExpectedErrorFlags::Contains, 3);
 	TestFalse(TEXT("背包拒绝写入多格卡"), Backpack->TryAddItem(Level2, Index, Reason));
-	TestFalse(TEXT("背包拒绝插入多格卡"), Backpack->TryInsertItemAt(0, Level2, Reason));
-	TestFalse(TEXT("允许溢出的入口也拒绝多格卡"), Backpack->TryAddItemAllowOverflow(Level2, bOverflow, Index, Reason));
+	TestFalse(TEXT("背包拒绝插入多格卡"), Backpack->TryRestoreOneToHotbarSilent(0, Level2, Reason));
 	AddExpectedError(TEXT("拒绝无坐标回收建筑"), EAutomationExpectedErrorFlags::Contains, 1);
 	TestFalse(TEXT("无坐标回收整栋接口拒绝多格建筑"), Board->RemoveBuildingToBackpack(Original, Backpack, Reason));
 	// 刻意用只有一格的五级测试建筑覆盖 D9，验证按格数进入兼容接口也无法退成一级牌。
@@ -415,19 +413,18 @@ bool FCastleDemolitionNoBadgeRewardTest::RunTest(const FString&)
 	TestFalse(TEXT("指定格拆除拒绝单格五级建筑"), Board->DemolishBuildingCellToBackpack(HighLevel, HighLevelCell, Backpack, Reason));
 	TestFalse(TEXT("无坐标回收拒绝单格五级建筑"), Board->RemoveBuildingToBackpack(HighLevel, Backpack, Reason));
 	TestTrue(TEXT("单格五级拒绝后保留占格和空背包"), Board->GetBuildingAt(HighLevelCell) == HighLevel
-		&& Backpack->GetItemCount() == 0 && Backpack->GetTempItemCount() == 0);
-	if (!Backpack->TrySetCapacity(1, Reason) || !Backpack->TryAddItem(Level1, Index, Reason))
+		&& Backpack->GetItemCount() == 0 && Backpack->GetStorageItemCount() == 0);
+	if (!Backpack->TryAddItem(Level1, Index, Reason))
 	{
 		AddError(Reason.ToString());
 		return false;
 	}
-	TestFalse(TEXT("满背包时拒绝单格拆除"), Board->DemolishBuildingCellToBackpack(Original, Target, Backpack, Reason));
 	TestFalse(TEXT("不属于原建筑的坐标不可拆除"), Board->DemolishBuildingCellToBackpack(Original, NeighborCell, Backpack, Reason));
 	TestTrue(TEXT("拒绝保持两座 Actor、原有格子与唯一背包卡"), Board->GetBuildingAt(Target) == Original
 		&& Board->GetBuildingAt(SurvivingCell) == Original && Board->GetBuildingAt(NeighborCell) == Neighbor
-		&& Backpack->GetItemCount() == 1 && Backpack->GetTempItemCount() == 0);
+		&& Backpack->GetItemCount() == 1 && Backpack->GetStorageItemCount() == 0);
 	FCastleBuildingDescriptor RemovedCard;
-	if (!Backpack->TryRemoveItemAt(Index, RemovedCard, Reason)
+	if (!Backpack->TryTakeOneFromHotbarSilent(Index, RemovedCard, Reason)
 		|| !Board->DemolishBuildingCellToBackpack(Original, Target, Backpack, Reason))
 	{
 		AddError(Reason.ToString());
@@ -437,8 +434,8 @@ bool FCastleDemolitionNoBadgeRewardTest::RunTest(const FString&)
 	TestTrue(TEXT("降级一级与已落定外部相邻一级立即合成"), Combined && Combined != Original && Combined != Neighbor
 		&& Combined->GetBuildingLevel() == 2 && Board->GetBuildingAt(NeighborCell) == Combined);
 	TestNull(TEXT("只有目标格清空"), Board->GetBuildingAt(Target));
-	TestEqual(TEXT("建筑栏只有目标格退回的一张牌"), Backpack->GetItemCount(), 1);
-	TestEqual(TEXT("临时建筑栏没有升级赠牌"), Backpack->GetTempItemCount(), 0);
+	TestEqual(TEXT("建筑栏只有目标格退回的一张牌"), Backpack->GetItemCount(), int64{1});
+	TestEqual(TEXT("临时建筑栏没有升级赠牌"), Backpack->GetStorageItemCount(), int64{0});
 	return true;
 }
 

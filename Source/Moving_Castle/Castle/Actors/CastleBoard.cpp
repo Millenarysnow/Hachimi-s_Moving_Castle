@@ -23,7 +23,6 @@
 #include "CastleMainTowerBalloonComponent.h"
 #include "CastleMainTowerComponent.h"
 #include "CastleMassEnemySpawner.h"
-#include "CastleShopComponent.h"
 #include "CastleNavigationSubsystem.h"
 #include "CastleTowerDispatchConfigDataAsset.h"
 #include "CastleTowerDispatchSubsystem.h"
@@ -847,18 +846,9 @@ bool ACastleBoard::CanPlaceBuildingInternal(const FIntVector& Coordinate, const 
 	{
 		if (!WithinRoomLimit(Director->GetCurrentRoomLimit(), Director)) { return false; }
 	}
-	else
+	else if (StandaloneRoomLimit != 0)
 	{
-		for (const UCastleShopComponent* Shop : BoundShops)
-		{
-			if (!IsValid(Shop))
-			{
-				OutFailureReason = INVTEXT("棋盘绑定的商店无效，无法读取房间上限。");
-				UE_LOG(LogMoving_Castle, Error, TEXT("棋盘 %s 的绑定商店 %s 无效。"), *GetPathName(), *GetPathNameSafe(Shop));
-				return false;
-			}
-			if (!WithinRoomLimit(Shop->RoomLimit, Shop)) { return false; }
-		}
+		if (!WithinRoomLimit(StandaloneRoomLimit, this)) { return false; }
 	}
 	// 整座建筑只逐格检查高度、水平边界与占用，不要求下方存在地面或建筑。
 	// 悬空和多格建筑部分悬空都允许；属性仍必须匹配当前选中的唯一来源面。
@@ -1087,7 +1077,8 @@ ACastleBuildingBase* ACastleBoard::PlaceBuildingFromBackpackInternal(const FIntV
 	FCastleBuildingDescriptor Descriptor;
 	if (!Backpack->TryGetItemAt(BackpackIndex, Descriptor))
 	{
-		OutFailureReason = FText::FromString(TEXT("指定的背包槽位不存在。"));
+		OutFailureReason = INVTEXT("当前快捷栏槽位为空");
+		UE_LOG(LogMoving_Castle, Display, TEXT("棋盘 %s 拒绝从空快捷栏槽 %d 建造。"), *GetPathName(), BackpackIndex + 1);
 		return nullptr;
 	}
 	if (Descriptor.Level != 1)
@@ -1106,7 +1097,7 @@ ACastleBuildingBase* ACastleBoard::PlaceBuildingFromBackpackInternal(const FIntV
 
 	FCastleBuildingDescriptor RemovedDescriptor;
 	FText RemoveReason;
-	if (!Backpack->TryRemoveItemAt(BackpackIndex, RemovedDescriptor, RemoveReason))
+	if (!Backpack->TryTakeOneFromHotbarSilent(BackpackIndex, RemovedDescriptor, RemoveReason))
 	{
 		OutFailureReason = RemoveReason;
 		return nullptr;
@@ -1116,13 +1107,13 @@ ACastleBuildingBase* ACastleBoard::PlaceBuildingFromBackpackInternal(const FIntV
 	if (PlacedBuilding != nullptr)
 	{
 		// 建筑放置成功后才提交消费，失败时仍可将卡牌回插原槽。
-		Backpack->CommitAutoRefillFromTempBar();
+		Backpack->OnBackpackChanged.Broadcast();
 		return PlacedBuilding;
 	}
 
 	// 生成失败时恢复卡牌；恢复失败属于严重状态错误，必须显式记录而不是静默丢牌。
 	FText RestoreReason;
-	if (!Backpack->TryInsertItemAt(BackpackIndex, RemovedDescriptor, RestoreReason))
+	if (!Backpack->TryRestoreOneToHotbarSilent(BackpackIndex, RemovedDescriptor, RestoreReason))
 	{
 		UE_LOG(LogMoving_Castle, Error, TEXT("从背包放置失败后的卡牌恢复失败：%s"), *RestoreReason.ToString());
 	}
@@ -2134,7 +2125,7 @@ ACastleBuildingBase* ACastleBoard::MergeBuildings(ACastleBuildingBase* First, AC
 		OutFailureReason = RegisterReason;
 		return nullptr;
 	}
-	if (!RewardCards.IsEmpty() && !PrototypeBackpack->TryAddItemsAllowOverflow(RewardCards, OutFailureReason))
+	if (!RewardCards.IsEmpty() && !PrototypeBackpack->TryAddCards(RewardCards, OutFailureReason))
 	{
 		// 发牌入口一次校验完整批次，失败时库存未变，因此可以恢复双方原有占用。
 		FText RestoreReason;
@@ -2352,10 +2343,9 @@ bool ACastleBoard::HasPlacementMatch(const FIntVector& Coordinate, const FCastle
 bool ACastleBoard::InitializeTowerSideStarterDeck(FText& OutReason)
 {
 	constexpr int32 HandSize = 5;
-	if (PrototypeBackpack->GetItemCount() != 0 || PrototypeBackpack->GetTempItemCount() != 0
-		|| !PrototypeBackpack->HasFreeSlots(HandSize))
+	if (PrototypeBackpack->GetItemCount() != 0)
 	{
-		OutReason = INVTEXT("开局建筑栏和临时栏须为空，建筑栏须至少有五个空槽。");
+		OutReason = INVTEXT("开局背包须为空。");
 		return false;
 	}
 	if (!ValidatePlacementSurface(OutReason) || !ValidateBuildingDefinitions(OutReason)) { return false; }
@@ -2446,8 +2436,8 @@ bool ACastleBoard::InitializeTowerSideStarterDeck(FText& OutReason)
 		}
 	}
 	Algo::RandomShuffle(Hand, Random);
-	// 已检查主栏容量且两栏均为空，批量写入只占主栏，并一次发布背包变动。
-	if (!PrototypeBackpack->TryAddItemsAllowOverflow(Hand, OutReason)) { return false; }
+	// 从空背包开始统一按入包优先级发放手牌，并一次发布背包变动。
+	if (!PrototypeBackpack->TryAddCards(Hand, OutReason)) { return false; }
 	PrototypePalette = MoveTemp(Hand);
 	SelectedPrototypeSlot = 0;
 	return true;
@@ -2518,7 +2508,7 @@ void ACastleBoard::InitializePrototypeDeck()
 		PrototypePalette.Add(Descriptor);
 	}
 
-	// 五种样例卡各放两张，盾塔位于第 9、10 槽；同属性盾塔可直接验证一级升二级。
+	// 五种样例卡各有两张，同款在对应快捷栏槽位叠放。
 	for (int32 PaletteIndex = 0; PaletteIndex < PrototypePalette.Num(); ++PaletteIndex)
 	{
 		const int32 CardCount = 2;

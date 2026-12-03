@@ -22,7 +22,6 @@ class UCastleBadgeBarWidget;
 class UCastleBadgeReplaceModalWidget;
 class UCastleControlSettingsWidget;
 class UCastleBuildingDemolishMenuWidget;
-class UCastleTempBuildBarWidget;
 
 /** 提供给准星、设置界面及教程的即时模式变更事件。 */
 DECLARE_MULTICAST_DELEGATE_OneParam(FCastleControlModeChanged, ECastleControlMode);
@@ -113,7 +112,7 @@ public:
 	void UnregisterShopFocusWidget(const UUserWidget& Widget);
 	/** 正式导演启动时挂接道具 HUD；三个 WBP 全部绑定成功才加入视口。 */
 	/** 临时建筑栏总是挂载，徽章栏与替换弹窗由调用方按关卡显式选择。 */
-	bool MountDirectorItemHUD(UCastleBackpackComponent* Backpack, bool bIncludeBadges, FText& OutReason);
+	bool MountDirectorItemHUD(bool bIncludeBadges, FText& OutReason);
 	/** 资产配置的交互键在导演完成启动校验时绑定。 */
 	bool BindSkyIslandInput(const FKey& Key, FText& OutReason);
 	/** 空岛完成初始化才接管当前岛引用，销毁时按实例注销。 */
@@ -301,8 +300,6 @@ protected:
 	TSubclassOf<UCastleControlSettingsWidget> ControlSettingsClass;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "移动城堡|界面")
 	TSubclassOf<UCastleBuildingDemolishMenuWidget> BuildingDemolishMenuClass;
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "移动城堡|界面")
-	TSubclassOf<UCastleTempBuildBarWidget> TempBuildBarWidgetClass;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "移动城堡|界面")
 	TSubclassOf<UCastleBadgeBarWidget> BadgeBarWidgetClass;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "移动城堡|界面")

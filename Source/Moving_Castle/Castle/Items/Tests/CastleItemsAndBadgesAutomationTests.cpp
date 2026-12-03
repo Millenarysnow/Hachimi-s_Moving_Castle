@@ -29,7 +29,8 @@
 #include "Tests/AutomationCommon.h"
 #include "UI/Items/CastleBadgeBarWidget.h"
 #include "UI/Items/CastleBadgeReplaceModalWidget.h"
-#include "UI/Items/CastleTempBuildBarWidget.h"
+#include "Items/Tests/CastleInventoryTestAccess.h"
+#include "Items/CastleInventorySession.h"
 #include "UI/Items/CastleWildcardRoomPickerWidget.h"
 #include "UI/Cards/CastleShopCardWidget.h"
 
@@ -41,108 +42,100 @@ namespace CastleItemTests
 			TEXT("/Game/MovingCastle/Data/Buildings/DA_%s.DA_%s"), Name, Name));
 	}
 
-	/** 所有入库测试用正式定义，确保与游戏的描述符校验一致。 */
-	bool FillBackpack(UCastleBackpackComponent& Backpack, UCastleBuildingDefinition& Definition, FText& Reason)
-	{
-		int32 Index;
-		for (int32 Slot = 0; Slot < 10; ++Slot)
-		{
-			if (!Backpack.TryAddBuilding(&Definition, 1, ECastleTileColor::Red, Definition.BuildingType == ECastleBuildingType::NormalRoom ? ECastleItemRarity::None : ECastleItemRarity::Epic, Index, Reason))
-			{
-				return false;
-			}
-		}
-		return true;
-	}
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCastleTempBackpackTest, "MovingCastle.Items.Backpack.OverflowFIFO",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCastleInfiniteBackpackTest, "MovingCastle.Items.Backpack.InfiniteStacks",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FCastleTempBackpackTest::RunTest(const FString& Parameters)
+bool FCastleInfiniteBackpackTest::RunTest(const FString& Parameters)
 {
-	auto* Definition = CastleItemTests::LoadDefinition(TEXT("NormalRoom"));
+	auto* Definition = CastleItemTests::LoadDefinition(TEXT("ArcherTower"));
 	auto* Backpack = NewObject<UCastleBackpackComponent>();
 	FText Reason;
-	if (!TestNotNull(TEXT("正式房间定义"), Definition)
-		|| !TestTrue(TEXT("建筑栏填满十张"), CastleItemTests::FillBackpack(*Backpack, *Definition, Reason)))
-	{
-		AddError(Reason.ToString());
-		return false;
-	}
+	if (!TestNotNull(TEXT("正式箭塔定义"), Definition)) { return false; }
 
-	bool bTemp;
-	int32 Index;
-	FCastleBuildingDescriptor First;
-	FCastleBuildingDescriptor Second;
-	// 两张普通房都没有稀有度，通过不同颜色判断临时栏是否按入队顺序补位。
-	if (!Definition->CreateDescriptor(1, ECastleTileColor::Blue, ECastleItemRarity::None, First, Reason)
-		|| !Definition->CreateDescriptor(1, ECastleTileColor::Green, ECastleItemRarity::None, Second, Reason))
+	// 使用二十个合法身份和三个不同定义填充存储区，验证跨越最小行数后的扩行。
+	TArray<FCastleBuildingDescriptor> Cards;
+	for (const TCHAR* Name : {TEXT("ArcherTower"), TEXT("CannonTower"), TEXT("Farm")})
 	{
-		AddError(Reason.ToString());
-		return false;
+		auto* Building = CastleItemTests::LoadDefinition(Name);
+		if (!TestNotNull(TEXT("有效发牌定义"), Building)) { return false; }
+		for (const ECastleTileColor Color : CastleTileColors::GetPlayable())
+		{
+			for (int32 Rarity = 1; Rarity <= 5; ++Rarity)
+			{
+				if (!Building->CreateDescriptor(1, Color, static_cast<ECastleItemRarity>(Rarity),
+					Cards.AddDefaulted_GetRef(), Reason)) { AddError(Reason.ToString()); return false; }
+			}
+		}
 	}
-	TestFalse(TEXT("商店入口在满包时拒绝"), Backpack->TryAddItem(First, Index, Reason));
-	TestEqual(TEXT("拒绝购买后临时栏未变"), Backpack->GetTempItemCount(), 0);
-	TestTrue(TEXT("道具入口把第一张追加到临时栏"), Backpack->TryAddItemAllowOverflow(First, bTemp, Index, Reason));
-	TestTrue(TEXT("第一张进临时栏"), bTemp);
-	TestEqual(TEXT("返回临时栏队首索引"), Index, 0);
-	TestTrue(TEXT("道具入口继续追加第二张"), Backpack->TryAddItemAllowOverflow(Second, bTemp, Index, Reason));
-	TestEqual(TEXT("临时栏张数为二"), Backpack->GetTempItemCount(), 2);
-
-	FCastleBuildingDescriptor Unspecified = First;
-	Unspecified.Color = ECastleTileColor::Gray;
-	const FCastleBuildingDescriptor InvalidBatch[] = {First, Unspecified};
-	// 整批日志包含底层坏牌原因，先登记更具体的前缀，避免两个日志命中同一条期望。
-	AddExpectedError(TEXT("拒绝整批建筑卡牌"), EAutomationExpectedErrorFlags::Contains, 1);
-	AddExpectedError(TEXT("颜色、稀有度或等级无效（颜色=0，稀有度=0，等级=1）"), EAutomationExpectedErrorFlags::Contains, 1);
-	TestFalse(TEXT("未确定颜色的描述拒绝整批入库"), Backpack->TryAddItemsAllowOverflow(InvalidBatch, Reason));
-	TestEqual(TEXT("失败批次不增加临时栏张数"), Backpack->GetTempItemCount(), 2);
+	if (!TestTrue(TEXT("不同身份填入两区"), Backpack->TryAddCards(Cards, Reason))) { return false; }
+	TestEqual(TEXT("十栏加五个存储实占行与一个尾空行"), Backpack->GetStorageRowCount(), 6);
 
 	FCastleBuildingDescriptor Removed;
-	FCastleBuildingDescriptor Promoted;
-	auto* Observer = NewObject<UCastleBackpackTestObserver>();
-	Observer->Backpack = Backpack;
-	Backpack->OnBackpackChanged.AddDynamic(Observer, &UCastleBackpackTestObserver::Observe);
-	TestTrue(TEXT("事务暂取原槽卡牌"), Backpack->TryRemoveItemAt(0, Removed, Reason));
-	TestEqual(TEXT("暂取阶段不补位"), Backpack->GetItemCount(), 9);
-	TestEqual(TEXT("暂取阶段不减少临时栏"), Backpack->GetTempItemCount(), 2);
-	TestTrue(TEXT("失败后可以回插原卡"), Backpack->TryInsertItemAt(0, Removed, Reason));
-	TestEqual(TEXT("回滚后建筑栏仍有十张"), Backpack->GetItemCount(), 10);
-	TestEqual(TEXT("回滚后不改临时栏"), Backpack->GetTempItemCount(), 2);
-	FCastleBuildingDescriptor Restored;
-	if (TestTrue(TEXT("回滚可读原槽"), Backpack->TryGetItemAt(0, Restored)))
-	{
-		TestEqual(TEXT("原槽恢复原定义"), Restored.Definition, Removed.Definition);
-		TestEqual(TEXT("原槽恢复原色"), Restored.Color, Removed.Color);
-		TestEqual(TEXT("原槽恢复无稀有度牌面"), Restored.Rarity, Removed.Rarity);
-	}
-	TestEqual(TEXT("暂取与回滚均不广播"), Observer->ObservedCounts.Num(), 0);
+	TestTrue(TEXT("消费快捷栏第一格"), Backpack->TryConsumeOneFromHotbar(0, Removed, Reason));
+	TestTrue(TEXT("后续槽位不会前移"), Backpack->GetInventory().Hotbar[0].IsEmpty()
+		&& CastleRoomCards::HaveSameIdentity(Backpack->GetInventory().Hotbar[1].Descriptor, Cards[1]));
+	int32 Slot = INDEX_NONE;
+	TestTrue(TEXT("同款存储栈优先于快捷栏空槽"), Backpack->TryAddItem(Cards[10], Slot, Reason));
+	TestEqual(TEXT("同身份进入存储区原栈"), Backpack->GetInventory().Storage[0].Count, 2);
+	FCastleInventoryTestAccess::SetCount(*Backpack, {true, 0}, MAX_int32);
+	const int64 Before = Backpack->GetItemCount();
+	const FCastleBuildingDescriptor Overflow[] = {Cards[0], Cards[10]};
+	AddExpectedError(TEXT("堆叠张数无效或超过整数上限"), EAutomationExpectedErrorFlags::Contains, 1);
+	TestFalse(TEXT("第二项溢出使第一项一起回滚"), Backpack->TryAddCards(Overflow, Reason));
+	TestEqual(TEXT("失败不增加任何牌"), Backpack->GetItemCount(), Before);
+	TestTrue(TEXT("第一项候选槽仍为空"), Backpack->GetInventory().Hotbar[0].IsEmpty());
+	return true;
+}
 
-	TestTrue(TEXT("重新取出第一个建筑栏槽位"), Backpack->TryRemoveItemAt(0, Removed, Reason));
-	TestEqual(TEXT("提交前不通知"), Observer->ObservedCounts.Num(), 0);
-	TestEqual(TEXT("成功提交填补一张卡"), Backpack->CommitAutoRefillFromTempBar(), 1);
-	TestEqual(TEXT("补位后建筑栏依然有十张"), Backpack->GetItemCount(), 10);
-	TestEqual(TEXT("补位后临时栏剩一张"), Backpack->GetTempItemCount(), 1);
-	if (TestEqual(TEXT("提交时只广播一次"), Observer->ObservedCounts.Num(), 1))
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCastleInventoryInteractionsTest, "MovingCastle.Inventory.MCInteractions",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCastleInventoryInteractionsTest::RunTest(const FString& Parameters)
+{
+	auto* Definition = CastleItemTests::LoadDefinition(TEXT("ArcherTower"));
+	auto* Backpack = NewObject<UCastleBackpackComponent>();
+	auto* Session = NewObject<UCastleInventorySession>();
+	FCastleBuildingDescriptor Card;
+	FText Reason;
+	int32 Index = INDEX_NONE;
+	if (!TestNotNull(TEXT("正式箭塔定义"), Definition)
+		|| !Definition->CreateDescriptor(1, ECastleTileColor::Blue, ECastleItemRarity::Rare, Card, Reason)
+		|| !Backpack->TryAddItem(Card, Index, Reason) || !Session->Open(Backpack, Reason))
 	{
-		TestEqual(TEXT("提交事件只能观察到完成补位的库存"), Observer->ObservedCounts[0], FIntPoint(10, 1));
+		AddError(Reason.ToString());
+		return false;
 	}
-	if (TestTrue(TEXT("读取补入的最后一格"), Backpack->TryGetItemAt(9, Promoted)))
-	{
-		TestEqual(TEXT("第一张以 FIFO 顺序补入"), Promoted.Color, First.Color);
-	}
-	Observer->ObservedCounts.Reset();
-	TestTrue(TEXT("使用不可回滚入口消费一张卡"), Backpack->TryConsumeItemAt(0, Removed, Reason));
-	TestEqual(TEXT("第二次补位清空临时栏"), Backpack->GetTempItemCount(), 0);
-	if (TestEqual(TEXT("单步消费只广播一次"), Observer->ObservedCounts.Num(), 1))
-	{
-		TestEqual(TEXT("消费事件收到最终库存"), Observer->ObservedCounts[0], FIntPoint(10, 0));
-	}
-	if (TestTrue(TEXT("读取第二次补入的最后一格"), Backpack->TryGetItemAt(9, Promoted)))
-	{
-		TestEqual(TEXT("第二张按进入顺序补入"), Promoted.Color, Second.Color);
-	}
+	FCastleInventoryTestAccess::SetCount(*Backpack, {false, 0}, 13);
+	TestTrue(TEXT("右击拿起向上取整一半"), Session->Click({false, 0}, true, Reason));
+	TestEqual(TEXT("光标七张"), Session->GetCursor().Count, 7);
+	TestTrue(TEXT("开始左键分摊"), Session->BeginDrag({true, 0}, false, Reason));
+	Session->VisitDragSlot({true, 1});
+	Session->VisitDragSlot({true, 2});
+	FCastleInventoryState Preview;
+	FCastleInventorySlot PreviewCursor;
+	TestTrue(TEXT("预览候选库存"), Session->PreviewDrag(Preview, PreviewCursor, Reason));
+	TestEqual(TEXT("左键均分后光标剩一张"), PreviewCursor.Count, 1);
+	TestEqual(TEXT("预览时未修改真实库存"), Backpack->GetStorageItemCount(), int64{0});
+	TestTrue(TEXT("原子提交分摊"), Session->ReleaseDrag(Reason));
+	TestEqual(TEXT("存储区三格各获得两张"), Backpack->GetStorageItemCount(), int64{6});
+	TestTrue(TEXT("双击从两区聚合同款"), Session->Collect({true, 1}, Reason));
+	TestEqual(TEXT("重新收集全部十三张"), Session->GetCursor().Count, 13);
+	TestTrue(TEXT("开始右键分摊"), Session->BeginDrag({true, 0}, true, Reason));
+	Session->VisitDragSlot({true, 1});
+	Session->VisitDragSlot({true, 2});
+	TestTrue(TEXT("右拖每个划过槽只放一张"), Session->ReleaseDrag(Reason));
+	TestEqual(TEXT("右拖总计放三张"), Backpack->GetStorageItemCount(), int64{3});
+	TestTrue(TEXT("关闭后归还光标牌"), Session->Close(Reason));
+	TestEqual(TEXT("关闭后数量守恒"), Backpack->GetItemCount(), int64{13});
+	TestTrue(TEXT("重新打开继续调整"), Session->Open(Backpack, Reason));
+	TestTrue(TEXT("Shift 双击同款全部跨区"), Session->QuickMove({true, 0}, true, Reason));
+	TestEqual(TEXT("全部进入快捷栏原栈"), Backpack->GetInventory().Hotbar[0].Count, 13);
+	TestTrue(TEXT("Shift 点击转回存储区"), Session->QuickMove({false, 0}, false, Reason));
+	TestTrue(TEXT("悬停数字键允许换至空快捷栏槽"), Session->SwapHotbar({true, 0}, 9, Reason));
+	TestEqual(TEXT("数字键 0 对应第十槽"), Backpack->GetInventory().Hotbar[9].Count, 13);
+	TestTrue(TEXT("关闭会话"), Session->Close(Reason));
 	return true;
 }
 
@@ -186,7 +179,7 @@ bool FCastleWildcardItemTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	TestEqual(TEXT("点击前不改变库存"), Backpack->GetItemCount(), 0);
+	TestEqual(TEXT("点击前不改变库存"), Backpack->GetItemCount(), int64{0});
 	AddExpectedError(TEXT("当前奖励没有打开的属性选择"), EAutomationExpectedErrorFlags::Contains, 1);
 	bool bTemp;
 	int32 Index;
@@ -198,11 +191,11 @@ bool FCastleWildcardItemTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("未选颜色不能入库"), Reward->TryConfirmClaim(Definition, ECastleTileColor::Gray, ECastleItemRarity::Legendary, bTemp, Index, Reason));
 	TestFalse(TEXT("配置以外的稀有度不能入库"), Reward->TryConfirmClaim(Definition, ECastleTileColor::Red, ECastleItemRarity::Common, bTemp, Index, Reason));
 	TestTrue(TEXT("取消使奖励回到待领取"), Reward->TryCancelClaim(Reason));
-	TestEqual(TEXT("取消时库存仍为空"), Backpack->GetItemCount(), 0);
+	TestEqual(TEXT("取消时库存仍为空"), Backpack->GetItemCount(), int64{0});
 	TestTrue(TEXT("取消后可以再次打开"), Reward->TryBeginClaim(Options, Reason));
 	TestTrue(TEXT("以合法组合确认领取"), Reward->TryConfirmClaim(Definition, ECastleTileColor::Blue, ECastleItemRarity::Legendary, bTemp, Index, Reason));
 	TestTrue(TEXT("奖励句柄全局标记为已领取"), Reward->IsClaimed());
-	TestEqual(TEXT("库存只获得一张确定牌"), Backpack->GetItemCount(), 1);
+	TestEqual(TEXT("库存只获得一张确定牌"), Backpack->GetItemCount(), int64{1});
 
 	FCastleBuildingDescriptor Card;
 	if (TestTrue(TEXT("读取具体卡牌"), Backpack->TryGetItemAt(0, Card)))
@@ -354,8 +347,6 @@ bool FCastleItemWidgetAssetTest::RunTest(const FString& Parameters)
 			}
 		}
 	};
-	Verify(TEXT("WBP_TempBuildBar"), UCastleTempBuildBarWidget::StaticClass(),
-		{TEXT("StackCount"), TEXT("FrontCard")});
 	Verify(TEXT("WBP_BadgeBar"), UCastleBadgeBarWidget::StaticClass(),
 		{TEXT("BadgeSlots")});
 	// 直接核对正式 WBP 的布局，确保可命中的子槽不会被根容器屏蔽。
@@ -420,23 +411,14 @@ bool FCastleItemWidgetAssetTest::RunTest(const FString& Parameters)
 		auto* Backpack = NewObject<UCastleBackpackComponent>(World->GetGameInstance());
 		const auto PickerClass = LoadClass<UCastleWildcardRoomPickerWidget>(nullptr,
 			TEXT("/Game/MovingCastle/UI/Items/WBP_WildcardRoomPicker.WBP_WildcardRoomPicker_C"));
-		const auto TempClass = LoadClass<UCastleTempBuildBarWidget>(nullptr,
-			TEXT("/Game/MovingCastle/UI/Items/WBP_TempBuildBar.WBP_TempBuildBar_C"));
-		if (!Definition || !PickerClass || !TempClass)
+		if (!Definition || !PickerClass)
 		{
-			AddError(TEXT("缺少验收使用的普通房间或已保存的 WBP 类。"));
+			AddError(TEXT("缺少验收使用的箭塔或已保存的 WBP 类。"));
 			return true;
 		}
 		auto* Picker = CreateWidget<UCastleWildcardRoomPickerWidget>(Player, PickerClass);
-		auto* Temp = CreateWidget<UCastleTempBuildBarWidget>(Player, TempClass);
 		FText Reason;
-		if (!TestNotNull(TEXT("实例化 WBP 万能卡"), Picker) || !TestNotNull(TEXT("实例化 WBP 临时栏"), Temp)
-			|| !TestTrue(TEXT("WBP 临时栏的完整绑定"), Temp->BindBackpack(Backpack))
-			|| !TestTrue(TEXT("建筑栏填满十张"), CastleItemTests::FillBackpack(*Backpack, *Definition, Reason)))
-		{
-			return true;
-		}
-		TestEqual(TEXT("没有临时卡时折叠"), Temp->GetVisibility(), ESlateVisibility::Collapsed);
+		if (!TestNotNull(TEXT("实例化 WBP 万能卡"), Picker)) { return true; }
 
 		FCastleWildcardRoomSpec Spec;
 		Spec.AllowedRarities = {ECastleItemRarity::Rare};
@@ -478,7 +460,7 @@ bool FCastleItemWidgetAssetTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("唯一数字按钮自动锁定"), Numbers->GetChildAt(0)->GetIsEnabled());
 		Close->OnClicked.Broadcast();
 		TestEqual(TEXT("右上关闭取消本次选择"), Claim->GetVisibility(), ESlateVisibility::Visible);
-		TestEqual(TEXT("取消后无卡进入临时栏"), Backpack->GetTempItemCount(), 0);
+		TestEqual(TEXT("取消后无卡进入临时栏"), Backpack->GetStorageItemCount(), int64{0});
 		Claim->OnClicked.Broadcast();
 		UButton* Yellow = Cast<UButton>(Colors->GetChildAt(1));
 		if (!TestNotNull(TEXT("第二个选项是可点击颜色按钮"), Yellow))
@@ -496,20 +478,12 @@ bool FCastleItemWidgetAssetTest::RunTest(const FString& Parameters)
 		Confirm->OnClicked.Broadcast();
 		TestTrue(TEXT("WBP 确认后奖励已领取"), Reward->IsClaimed());
 		TestNull(TEXT("领取后释放预览卡"), PreviewSlot->GetContent());
-		if (TestEqual(TEXT("满包时 WBP 确认发入临时栏"), Backpack->GetTempItemCount(), 1))
+		FCastleBuildingDescriptor Card;
+		if (TestTrue(TEXT("WBP 确认后卡牌可在快捷栏读取"), Backpack->TryGetItemAt(0, Card)))
 		{
-			const FCastleBuildingDescriptor Card = Backpack->GetTempItems()[0];
 			TestEqual(TEXT("颜色选项提交实际牌面"), Card.Color, ECastleTileColor::Yellow);
 			TestEqual(TEXT("入库数字保留锁定值"), Card.Rarity, ECastleItemRarity::Rare);
 		}
-		TestEqual(TEXT("临时栏收到事件后显示"), Temp->GetVisibility(), ESlateVisibility::HitTestInvisible);
-		if (auto* Count = Cast<UTextBlock>(Temp->GetWidgetFromName(TEXT("StackCount"))))
-		{
-			TestEqual(TEXT("叠牌文本显示当前数量"), Count->GetText().ToString(), FString(TEXT("临时建筑栏 (1)")));
-		}
-		FCastleBuildingDescriptor Removed;
-		TestTrue(TEXT("单步消费自动补位"), Backpack->TryConsumeItemAt(0, Removed, Reason));
-		TestEqual(TEXT("队列清空后 WBP 恢复隐藏"), Temp->GetVisibility(), ESlateVisibility::Collapsed);
 		// 使用与房间组 19 相同的混合候选，在同一个选择器中切换普通房与功能房。
 		auto* Ordinary = CastleItemTests::LoadDefinition(TEXT("NormalRoom"));
 		auto* CustomPicker = CreateWidget<UCastleWildcardRoomPickerWidget>(Player, PickerClass);

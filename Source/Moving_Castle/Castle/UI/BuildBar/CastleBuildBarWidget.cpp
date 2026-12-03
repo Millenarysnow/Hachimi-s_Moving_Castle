@@ -255,10 +255,10 @@ bool UCastleBuildBarWidget::SyncBackpack()
 	}
 
 	const auto Slots = GetSlots();
-	const int32 Capacity = Backpack->Capacity;
-	const TArray<FCastleBuildingDescriptor> Cards = Backpack->GetItems();
+	constexpr int32 Capacity = UCastleBackpackComponent::HotbarSize;
+	const auto& Cards = Backpack->GetInventory().Hotbar;
 	const int32 Selection = Controller->GetSelectedBackpackIndex();
-	if (Capacity < 1 || Capacity > Slots.Num() || Cards.Num() > Capacity)
+	if (Slots.Num() != Capacity || Cards.Num() != Capacity)
 	{
 		UE_LOG(LogMoving_Castle, Error, TEXT("建造栏 WBP %s 无法显示背包 %s：卡牌 %d、容量 %d、WBP 键位 %d。"),
 			*GetClass()->GetPathName(), *Backpack->GetPathName(), Cards.Num(), Capacity, Slots.Num());
@@ -269,8 +269,8 @@ bool UCastleBuildBarWidget::SyncBackpack()
 	bool bPresentationChanged = bFirstSync || Capacity != DisplayedCapacity || Selection != DisplayedSelection;
 	for (int32 Index = 0; Index < Slots.Num(); ++Index)
 	{
-		const FCastleBuildingDescriptor* Card = Cards.IsValidIndex(Index) ? &Cards[Index] : nullptr;
-		const bool bHadCard = DisplayedCards.IsValidIndex(Index);
+		const FCastleBuildingDescriptor* Card = Cards[Index].IsEmpty() ? nullptr : &Cards[Index].Descriptor;
+		const bool bHadCard = DisplayedCards.IsValidIndex(Index) && DisplayedCards[Index].Definition != nullptr;
 		const bool bCardChanged = bFirstSync || (Card != nullptr) != bHadCard
 			|| (Card != nullptr && bHadCard && !IsSameCard(*Card, DisplayedCards[Index]));
 		if (bCardChanged && !Slots[Index]->SetCard(Card))
@@ -287,12 +287,13 @@ bool UCastleBuildBarWidget::SyncBackpack()
 
 	if (bPresentationChanged)
 	{
-		// 消耗、购买或销售后更新容量；没有选中的卡牌时只显示容量，不伪造建筑名称。
-		BuildBarStatus->SetText(Cards.IsValidIndex(Selection)
+		// 空槽选中时保留高亮，状态栏显示已占用快捷栏槽位数。
+		const int32 StackCount = Cards.FilterByPredicate([](const FCastleInventorySlot& CardStack) { return !CardStack.IsEmpty(); }).Num();
+		BuildBarStatus->SetText(Cards.IsValidIndex(Selection) && !Cards[Selection].IsEmpty()
 			? FText::Format(NSLOCTEXT("CastleBuildBar", "SelectedStatus", "建造  {0}/{1}   ·   {2}"),
-				Cards.Num(), Capacity, Cards[Selection].Definition->DisplayName)
-			: FText::Format(NSLOCTEXT("CastleBuildBar", "EmptyStatus", "建造  {0}/{1}"), Cards.Num(), Capacity));
-		DisplayedCards = Cards;
+				StackCount, Capacity, Cards[Selection].Descriptor.Definition->DisplayName)
+			: FText::Format(NSLOCTEXT("CastleBuildBar", "EmptyStatus", "建造  {0}/{1}"), StackCount, Capacity));
+		DisplayedCards = Backpack->GetItems();
 		DisplayedCapacity = Capacity;
 		DisplayedSelection = Selection;
 	}

@@ -35,7 +35,7 @@ public:
 
 	/** 校验全部选项并向指定背包提交，失败时允许用户留在领取界面修正。 */
 	bool TryConfirmClaim(UCastleBuildingDefinition* Definition, ECastleTileColor Color, ECastleItemRarity Rarity,
-		bool& bOutWentToTempBar, int32& OutIndex, FText& OutFailureReason);
+		bool& bOutStoredInGrid, int32& OutIndex, FText& OutFailureReason);
 
 private:
 	friend class UCastleItemGrantLibrary;

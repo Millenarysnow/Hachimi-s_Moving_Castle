@@ -328,7 +328,7 @@ public:
 					return Wait(*FString::Printf(TEXT("对话关闭后商店未恢复启用及键盘焦点（Open=%d, Enabled=%d, Focus=%s）"),
 						Shop->IsShopOpen(), ShopWidget->GetIsEnabled(), Focused ? *Focused->ToString() : TEXT("无")));
 				}
-				const int32 Before = Backpack->GetItemCount();
+				const int64 Before = Backpack->GetItemCount();
 				PressPIEKey(EKeys::One);
 				if (!Test.TestEqual(TEXT("S5 通过商店快捷键 1 买入箭塔"), Backpack->GetItemCount(), Before + 1)) { return true; }
 				++Action;
@@ -339,7 +339,7 @@ public:
 			if (Action == 0)
 			{
 				auto* Room = Board->GetBuildingAt(Archer);
-				const int32 Before = Backpack->GetItemCount();
+				const int64 Before = Backpack->GetItemCount();
 				if (!Room || !Controller->OpenBuildingDemolishMenu(*Room, Archer, FVector2D(200, 200)))
 				{
 					return Fail(TEXT("正式拆除菜单打开失败"));
@@ -498,7 +498,7 @@ public:
 					return Wait(*FString::Printf(TEXT("缺货剧情关闭后商店未恢复启用及焦点（Open=%d, Enabled=%d, Focus=%s）"),
 						Shop->IsShopOpen(), ShopWidget->GetIsEnabled(), Focused ? *Focused->ToString() : TEXT("无")));
 				}
-				const int32 Before = Backpack->GetItemCount();
+				const int64 Before = Backpack->GetItemCount();
 				Test.TestFalse(TEXT("教学固定货架拒绝出售"), Shop->TrySellBackpackItem(0, Reason));
 				Test.TestEqual(TEXT("禁售提示"), Reason.ToString(), FString(TEXT("新手教程期间暂不可出售房间卡")));
 				Test.TestEqual(TEXT("拒绝出售后卡牌数量不变"), Backpack->GetItemCount(), Before);
@@ -521,7 +521,7 @@ public:
 				const FGeometry& Geometry = Price->GetCachedGeometry();
 				const FVector2D Position = Geometry.LocalToAbsolute(Geometry.GetLocalSize() * 0.5f);
 				const FWidgetPath Hit = FSlateApplication::Get().LocateWindowUnderMouse(Position, {Window.ToSharedRef()});
-				const int32 Before = Backpack->GetItemCount();
+				const int64 Before = Backpack->GetItemCount();
 				if (!Hit.ContainsWidget(Price->GetCachedWidget().Get()) || !ClickPIEWindow(Hit, Position)
 					|| !Test.TestEqual(TEXT("S13 点击价格按钮买入农田"), Backpack->GetItemCount(), Before + 1))
 				{

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "CastleGameplayTypes.h"
+#include "CastleBackpackComponent.h"
 #include "CastleItemTypes.generated.h"
 
 class UCastlePendingRoomReward;
@@ -174,8 +175,8 @@ enum class ECastleRoomGroupMainBarAction : uint8
 /** 准备时记录主栏原样和转换后的牌序，提交时据此检查准备结果是否仍可用。 */
 struct MOVING_CASTLE_API FCastlePreparedMainBarChange
 {
-	TArray<FCastleBuildingDescriptor> Before;
-	TArray<FCastleBuildingDescriptor> After;
+	FCastleInventoryState Before;
+	FCastleInventoryState After;
 };
 
 /** 单次交易的准备结果。跨帧保留待领取句柄时，调用方沿用现有的 UPROPERTY 持有方式。 */

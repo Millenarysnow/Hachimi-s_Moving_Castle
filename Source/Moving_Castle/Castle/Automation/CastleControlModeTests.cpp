@@ -852,7 +852,7 @@ namespace
 		{
 			FCastleBuildingDescriptor Removed;
 			FText Reason;
-			if (Board->PrototypeBackpack->TryRemoveItemAt(9, Removed, Reason)) { return true; }
+			if (Board->PrototypeBackpack->TryTakeOneFromHotbarSilent(9, Removed, Reason)) { return true; }
 			Test.AddError(Reason.ToString());
 			return false;
 		}

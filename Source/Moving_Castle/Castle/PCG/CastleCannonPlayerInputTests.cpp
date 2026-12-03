@@ -214,7 +214,7 @@ namespace CastleCannonPlayerInputTests
 			FText Error; FCastleBuildingDescriptor Card;
 			while (Board->PrototypeBackpack->GetItemCount()>0)
 			{
-				if (!Board->PrototypeBackpack->TryRemoveItemAt(0,Card,Error)) { Test->AddError(Error.ToString()); return false; }
+				if (!Board->PrototypeBackpack->TryTakeOneFromHotbarSilent(0,Card,Error)) { Test->AddError(Error.ToString()); return false; }
 			}
 			return true;
 		}

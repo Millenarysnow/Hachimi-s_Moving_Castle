@@ -23,7 +23,6 @@
 #include "TimerManager.h"
 #include "UI/Items/CastleBadgeBarWidget.h"
 #include "UI/Items/CastleBadgeReplaceModalWidget.h"
-#include "UI/Items/CastleTempBuildBarWidget.h"
 #include "UI/Items/CastleWildcardRoomPickerWidget.h"
 
 namespace CastleItemsDebug
@@ -180,31 +179,26 @@ namespace CastleItemsDebug
 		{
 			return;
 		}
-		if (CountWidgets<UCastleTempBuildBarWidget>(World) || CountWidgets<UCastleBadgeBarWidget>(World)
+		if (CountWidgets<UCastleBadgeBarWidget>(World)
 			|| CountWidgets<UCastleBadgeReplaceModalWidget>(World))
 		{
 			UE_LOG(LogMoving_Castle, Display, TEXT("道具验收控件已挂载。"));
 			return;
 		}
-		const auto TempClass = LoadWidget<UCastleTempBuildBarWidget>(TEXT("WBP_TempBuildBar"));
 		const auto BadgeClass = LoadWidget<UCastleBadgeBarWidget>(TEXT("WBP_BadgeBar"));
 		const auto ReplaceClass = LoadWidget<UCastleBadgeReplaceModalWidget>(TEXT("WBP_BadgeReplaceModal"));
-		if (!TempClass || !BadgeClass || !ReplaceClass)
+		if (!BadgeClass || !ReplaceClass)
 		{
 			return;
 		}
-		auto* Temp = CreateWidget<UCastleTempBuildBarWidget>(Player, TempClass);
 		auto* Bar = CreateWidget<UCastleBadgeBarWidget>(Player, BadgeClass);
 		auto* Modal = CreateWidget<UCastleBadgeReplaceModalWidget>(Player, ReplaceClass);
-		if (!Temp || !Bar || !Modal || !Temp->BindBackpack(Board->PrototypeBackpack)
+		if (!Bar || !Modal
 			|| !Bar->BindBadges(Badges) || !Modal->BindBadges(Badges))
 		{
 			UE_LOG(LogMoving_Castle, Error, TEXT("未能绑定完整的道具验收 HUD。"));
 			return;
 		}
-		FVector2D ViewportSize;
-		GEngine->GameViewport->GetViewportSize(ViewportSize);
-		Present(*Temp, FVector2D(24.0, ViewportSize.Y * 0.60), 45);
 		Present(*Bar, FVector2D(24.0, 50.0), 45);
 		// 替换弹窗和正式入口使用同一视口范围，居中与等比缩放由 WBP 自己决定。
 		Modal->AddToViewport(60);
@@ -317,8 +311,8 @@ namespace CastleItemsDebug
 			return;
 		}
 
-		const FText Message = FText::Format(INVTEXT("已发放房间组 {0}。建筑栏 {1} 张，临时栏 {2} 张。"),
-			Asset->DisplayName, FText::AsNumber(Backpack->GetItemCount()), FText::AsNumber(Backpack->GetTempItemCount()));
+		const FText Message = FText::Format(INVTEXT("已发放房间组 {0}。背包共 {1} 张，存储区 {2} 张。"),
+			Asset->DisplayName, FText::AsNumber(Backpack->GetItemCount()), FText::AsNumber(Backpack->GetStorageItemCount()));
 		UE_LOG(LogMoving_Castle, Display, TEXT("%s：%s"), *Asset->GetPathName(), *Message.ToString());
 		Player->ShowDirectorMessage(Message);
 	}
@@ -357,7 +351,7 @@ namespace CastleItemsDebug
 		{
 			FCastleBuildingDescriptor Removed;
 			FText Reason;
-			if (!Board->PrototypeBackpack->TryConsumeItemAt(Index, Removed, Reason))
+			if (!Board->PrototypeBackpack->TryConsumeOneFromHotbar(Index, Removed, Reason))
 			{
 				UE_LOG(LogMoving_Castle, Error, TEXT("移除第 %d 张验收卡失败：%s"), Index + 1, *Reason.ToString());
 			}
@@ -367,26 +361,34 @@ namespace CastleItemsDebug
 	void FillBackpack(UWorld* World)
 	{
 		ACastleBoard* Board = FindBoard(World);
-		auto* Room = LoadObject<UCastleBuildingDefinition>(nullptr,
-			TEXT("/Game/MovingCastle/Data/Buildings/DA_NormalRoom.DA_NormalRoom"));
-		if (!Board || !Room)
+		if (!Board) { return; }
+		TArray<FCastleBuildingDescriptor> Cards;
+		FText Reason;
+		// 每类每色生成一张可摆放房间卡，一次填入十格以上的不同身份。
+		for (const UCastleBuildingDefinition* Definition : Board->BuildingDefinitions)
 		{
-			UE_LOG(LogMoving_Castle, Error, TEXT("填充验收背包需要棋盘和 DA_NormalRoom。"));
-			return;
-		}
-		auto& Backpack = *Board->PrototypeBackpack;
-		while (Backpack.HasFreeSlots())
-		{
-			FText Reason;
-			int32 Index;
-			if (!Backpack.TryAddBuilding(Room, 1, ECastleTileColor::Red, ECastleItemRarity::None, Index, Reason))
+			if (!IsValid(Definition))
 			{
-				UE_LOG(LogMoving_Castle, Error, TEXT("填充验收背包失败：%s"), *Reason.ToString());
+				UE_LOG(LogMoving_Castle, Error, TEXT("棋盘 %s 的验收牌定义为空。"), *Board->GetPathName());
 				return;
 			}
+			const ECastleItemRarity Rarity = Definition->BuildingType == ECastleBuildingType::NormalRoom
+				? ECastleItemRarity::None : ECastleItemRarity::Common;
+			for (const ECastleTileColor Color : CastleTileColors::GetPlayable())
+			{
+				if (!Definition->CreateDescriptor(1, Color, Rarity, Cards.AddDefaulted_GetRef(), Reason))
+				{
+					UE_LOG(LogMoving_Castle, Error, TEXT("无法生成验收牌 %s：%s"), *Definition->GetPathName(), *Reason.ToString());
+					return;
+				}
+			}
 		}
-		UE_LOG(LogMoving_Castle, Display, TEXT("验收背包建筑栏 %d 张，临时栏 %d 张。"),
-			Backpack.GetItemCount(), Backpack.GetTempItemCount());
+		auto& Backpack = *Board->PrototypeBackpack;
+		if (Backpack.TryAddCards(Cards, Reason))
+		{
+			UE_LOG(LogMoving_Castle, Display, TEXT("验收背包共 %lld 张，存储区 %lld 张。"),
+				Backpack.GetItemCount(), Backpack.GetStorageItemCount());
+		}
 	}
 
 	void ResetBadges(UWorld* World)

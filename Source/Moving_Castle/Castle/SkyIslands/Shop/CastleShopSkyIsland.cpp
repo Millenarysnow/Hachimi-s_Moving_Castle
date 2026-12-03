@@ -458,7 +458,7 @@ bool ACastleShopSkyIsland::Purchase(UCastleShopSkyIslandOffer& Offer, FText& Out
 		}, OutReason);
 	}
 	auto* Backpack = Board.IsValid() ? Board->PrototypeBackpack.Get() : nullptr;
-	if (!IsValid(Backpack) || Backpack->Capacity < 1)
+	if (!IsValid(Backpack))
 	{
 		return RejectOffer(INVTEXT("本局背包已失效或容量配置无效。"), OutReason);
 	}
